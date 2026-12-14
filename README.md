@@ -3,12 +3,14 @@
 Two small multiplayer games for the browser, for friends with a link. No accounts, no game
 engine.
 
-- **Kingbreaker**: one to six rulers. You hold four cards and play one each season, keeping
-  Treasury, Army, People and Nobles away from both empty and full, on a land with its own
-  factions and its own crisis. Gifts, pacts, raids and rumours land on top of other rulers'
-  hands as cards, and everyone has a secret goal. It can be played alone, or against rivals
-  run by the computer. It has a look of its own (vellum, gold and blackletter) and the
-  screen to itself. Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
+- **Kingbreaker**: one to six rulers on a shared map of provinces. Each season you face one
+  event, chosen for you, then take one action: claim land, build a fort, march on a
+  neighbour, or move against a rival or a faction. Land fills your stores with grain, timber
+  and gold, and you can offer any ruler a deal for them, or for soldiers, at any moment.
+  Keep Treasury, Army, People and Nobles away from both empty and full, on a land with its
+  own factions and its own crisis. Everyone has a secret goal. It can be played alone, or
+  against rivals run by the computer, and has a look of its own (vellum, gold and
+  blackletter). Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises. Rules: [docs/TRADE.md](docs/TRADE.md).
 
@@ -74,15 +76,18 @@ src/game/
 
 The rules are plain functions over plain objects, with no networking, so they are tested
 without a server. **Hidden information never leaves the server**: each browser is sent only
-what its player is allowed to see (in Kingbreaker, its own bars, traits, goal and hand; never
-the numbers behind a choice, and never another ruler's bars unless there is a pact or a spy).
+what its player is allowed to see (in Kingbreaker, its own bars, stores, traits, goal and
+event; never the numbers behind a choice, never what its earlier choices have set in motion,
+and never another ruler's bars or stores unless there is a pact or a spy).
 
 ## Tuning the balance
 
 Every number that matters is at the top of the rules file for its game: `KING` in
-`src/game/king.ts` (hand size, how hard a card hits, income, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
+`src/game/king.ts` (how hard an event hits, what land gives, what things cost, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
 
 Kingbreaker's cards are plain data in `src/game/king-cards.ts`. A card is a sentence and two
 or three choices, and each choice's effect is a short code such as `"T-8 P+6 fav:temple+1"`.
 To add a card, copy one and change the title and the words; the tests check that it is well formed, and
-`scripts/sim-king.ts` shows whether the game still balances.
+`scripts/sim-king.ts` shows whether the game still balances. The same file holds the two
+tables nobody playing ever sees: `FLAGS` (choices that come back later as events of their
+own) and `LEANS` (events that come looking for a ruler whose bars or stores are low or high).

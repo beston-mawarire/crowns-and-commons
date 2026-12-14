@@ -363,18 +363,18 @@ function kingLobby(host) {
   return `
     <h3>Game settings</h3>
     <div class="field"><label for="klen">Length of the game</label><select id="klen" ${host ? "" : "disabled"}>${r.lengths.map((v) => `<option value="${v}" ${v === rounds ? "selected" : ""}>${v} seasons${v === r.lengths[0] ? ", short" : v === r.lengths.at(-1) ? ", long" : ""}</option>`).join("")}</select></div>
-    <div class="field"><label for="ktimer">Time for each season</label><select id="ktimer" ${host ? "" : "disabled"}>${r.timers.map((v) => `<option value="${v}" ${v === timer ? "selected" : ""}>${v ? `${v} seconds` : "No clock: wait for everyone"}</option>`).join("")}</select></div>
+    <div class="field"><label for="ktimer">Time for each season</label><select id="ktimer" ${host ? "" : "disabled"}>${r.timers.map((v) => `<option value="${v}" ${v === timer ? "selected" : ""}>${v ? `${v} seconds` : "No clock: wait until everyone has ended their turn"}</option>`).join("")}</select></div>
     ${host ? `<button class="btn ghost wide" id="addbot" ${full ? "disabled" : ""}>Add a rival played by the computer</button>` : ""}
     ${startButton(host, true, r.minPlayers)}
     ${host && alone ? `<p class="hint">You can rule alone against the land, add computer rivals, or send friends the link.</p>` : ""}
     <details class="k-how"><summary>How to play</summary>
     <ol class="plain-list">
-      <li>You rule a kingdom with four bars: <b>Treasury, Army, People and Nobles</b>.</li>
-      <li>You hold ${r.hand} cards. Each season you <b>play one</b>: pick it up and choose an answer. Every answer moves some bars.</li>
-      <li>A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
-      <li>After your card you may make one <b>decree</b>: gold, a pact, raiders, rumours, a spy. What you send lands on top of another ruler's hand next season.</li>
+      <li>You rule a kingdom with four bars: <b>Treasury, Army, People and Nobles</b>. A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
+      <li>Each season you are dealt <b>one event</b>, and choose what to do about it.</li>
+      <li>Then you may take <b>one action</b> on the shared map: claim land, build a fort, march on a neighbour, or deal with a rival or a faction.</li>
+      <li>Your land fills your stores with <b>grain, timber and gold</b>. You can offer any ruler a deal for them, or for soldiers, at any time.</li>
       <li>The land has <b>factions</b> and a <b>crisis</b> of its own, different every game, and everyone has a <b>secret goal</b>.</li>
-      <li>Most <b>glory</b> at the end wins.</li>
+      <li>The season moves on when everyone has ended their turn. Most <b>glory</b> at the end wins.</li>
     </ol></details>`;
 }
 
