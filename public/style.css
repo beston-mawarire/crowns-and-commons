@@ -503,12 +503,13 @@ body.king-mode #centre { padding: 0; }
 .kb-store b { font: 400 30px/1 var(--num); color: var(--vellum-hi); min-width: 1.2em; text-align: right; }
 .kb-store span { display: grid; font-size: 17px; line-height: 1.15; }
 .kb-store small { font: italic 400 14px var(--num); color: #cdbb8f; }
+#kb-season small { font-size: 1em; }
 .kb-store.low { border-color: #ff8d78; } .kb-store.low b, .kb-store.low small { color: #ff8d78; }
 .kb-arrow.kb-g { color: #7d5a0e; } .kb-arrow.kb-w { color: #5a4326; }
 
 /* the map: a painted sheet of vellum, one hexagon for each province */
 .kb-mapbox { width: 100%; max-width: 600px; padding: 14px; background: var(--grain), radial-gradient(ellipse at 50% 30%, var(--vellum-hi), var(--vellum) 70%, var(--vellum-lo)); border: 1px solid #6b4c10; box-shadow: inset 0 0 0 5px var(--vellum), inset 0 0 0 6.5px var(--gold), 0 16px 40px rgba(0, 0, 0, 0.6); }
-.kb-map { display: block; width: 100%; height: auto; max-height: min(46vh, 440px); }
+.kb-map { display: block; width: 100%; height: auto; max-height: min(42vh, 420px); }
 .kb-prov { cursor: pointer; outline: none; }
 .kb-hex { stroke: #6b4c10; stroke-width: 1; stroke-linejoin: round; }
 .kb-prov.farm .kb-hex { fill: #e6d08a; } .kb-prov.forest .kb-hex { fill: #a9bb8b; } .kb-prov.hills .kb-hex { fill: #cfb195; }
@@ -611,6 +612,7 @@ body.king-mode #centre { padding: 0; }
   .kb-page { padding: 24px 20px 22px; font-size: 17px; } .kb-text { font-size: 19px; } .kb-page h2 { font-size: 26px; }
   .kb-seals { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; gap: 0; justify-content: space-around; padding: 8px 0 10px; background: linear-gradient(180deg, transparent, rgba(15, 9, 4, 0.92) 30%); }
   .kb-seals .kb-ico { width: 42px; height: 42px; padding: 10px; } .kb-seals button { font-size: 13.5px; gap: 3px; }
+  #kb-season small { display: none; }
   .kb-time { gap: 2px; margin-bottom: 8px; } .kb-time button { height: 22px; font-size: 12px; } .kb-time button.now { height: 28px; }
   .kb-stores { gap: 7px; } .kb-store { padding: 5px 7px; gap: 6px; } .kb-store .kb-ico { width: 20px; height: 20px; } .kb-store b { font-size: 24px; min-width: 0; } .kb-store span { font-size: 14px; } .kb-store small { font-size: 11.5px; }
   .kb-steps { gap: 6px; } .kb-steps li { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 6px 4px; row-gap: 2px; } .kb-steps .kb-ico { grid-row: auto; } .kb-steps span { font-size: 14.5px; } .kb-steps small { font-size: 12px; }

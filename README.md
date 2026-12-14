@@ -3,10 +3,10 @@
 Two small multiplayer games for the browser, for friends with a link. No accounts, no game
 engine.
 
-- **Kingbreaker**: one to six rulers on a shared map of provinces. Each season you face one
-  event, chosen for you, then take one action: claim land, build a fort, march on a
-  neighbour, or move against a rival or a faction. Land fills your stores with grain, timber
-  and gold, and you can offer any ruler a deal for them, or for soldiers, at any moment.
+- **Kingbreaker**: one to six rulers on a shared map of provinces. A turn has three steps:
+  an event, chosen for you; a map action (claim land, build a fort, march on a neighbour's
+  province or defend your own, raise soldiers, deal with a faction); and a move on another
+  ruler (a deal for grain, timber, gold or soldiers, a pact, raiders, rumours, a spy).
   Keep Treasury, Army, People and Nobles away from both empty and full, on a land with its
   own factions and its own crisis. Everyone has a secret goal. It can be played alone, or
   against rivals run by the computer, and has a look of its own (vellum, gold and

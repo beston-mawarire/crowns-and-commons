@@ -370,9 +370,10 @@ function kingLobby(host) {
     <details class="k-how"><summary>How to play</summary>
     <ol class="plain-list">
       <li>You rule a kingdom with four bars: <b>Treasury, Army, People and Nobles</b>. A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
-      <li>Each season you are dealt <b>one event</b>, and choose what to do about it.</li>
-      <li>Then you may take <b>one action</b> on the shared map: claim land, build a fort, march on a neighbour, or deal with a rival or a faction.</li>
-      <li>Your land fills your stores with <b>grain, timber and gold</b>. You can offer any ruler a deal for them, or for soldiers, at any time.</li>
+      <li>A turn has three steps. First <b>your event</b>: one is chosen for you, and you decide what to do.</li>
+      <li>Then, if you like, <b>a map action</b>: claim land, build a fort, march on a neighbour's province, defend your own, or raise soldiers.</li>
+      <li>Then, if you like, <b>a move on another ruler</b>: a deal for grain, timber, gold or soldiers, a pact, raiders, rumours or a spy.</li>
+      <li>Your land fills your stores with <b>grain, timber and gold</b>.</li>
       <li>The land has <b>factions</b> and a <b>crisis</b> of its own, different every game, and everyone has a <b>secret goal</b>.</li>
       <li>The season moves on when everyone has ended their turn. Most <b>glory</b> at the end wins.</li>
     </ol></details>`;

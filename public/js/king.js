@@ -540,7 +540,7 @@ function update() {
   // ---- the seasons still to come, and what is expected in them
   const ended = t.rulers.filter((r) => r.alive && r.done).length;
   const thrones = t.rulers.filter((r) => r.alive).length;
-  setHTML("kb-season", t.over ? "The age is over" : `Season ${t.round} of ${t.rounds}${thrones > 1 ? `, ${ended} of ${thrones} turns ended` : ""}`);
+  setHTML("kb-season", t.over ? "The age is over" : `Season ${t.round} of ${t.rounds}${thrones > 1 ? `<small>, ${ended} of ${thrones} turns ended</small>` : ""}`);
   setHTML(
     "kb-time",
     `<div class="kb-time" style="--n:${t.rounds}">${Array.from({ length: t.rounds }, (_, i) => {

@@ -28,21 +28,27 @@ Your kingdom uses 2 grain a season plus 1 for every province, and 2 timber. If t
 is empty the People and the Army suffer every season it stays empty; with no timber, the
 Nobles do. One soldier joins your Army by himself each season.
 
-## A season
+## A turn
 
-1. **Answer what other rulers sent you**, if anything: raiders, an army at your border, an
-   offer of a pact, rumours, or soldiers you borrowed that are due home.
-2. **Face your event.** One is chosen for you. It is a small problem with two or three
-   answers. Arrows show which bars and stores an answer moves and which way, never by how
-   much. Some answers are a **gamble**: hidden dice decide between a good outcome and a bad
-   one. Some reach your neighbours, or every other ruler.
-3. **Take one action**, if you like (see below).
-4. **End your turn.** Everyone is told when you have. When every ruler has ended their turn,
-   the season ends: the factions make their moves, the crisis creeps closer, thrones fall,
-   and the harvest comes in.
+Every turn has three steps. Three seals under the map show which are still open.
 
-At the start of the next season everyone hears what every ruler did about their event, and
-what the land did.
+1. **Your event.** First you answer anything other rulers have sent you (raiders, an offer
+   of a pact, rumours, borrowed soldiers that are due home). Then one event is laid over the
+   map, chosen for you: a small problem with two or three answers. Arrows show which bars
+   and stores an answer moves and which way, never by how much. Some answers are a
+   **gamble**: hidden dice decide between a good outcome and a bad one. Some reach your
+   neighbours, or every other ruler.
+2. **A map action**, if you want one. Tap the map.
+3. **A move on another ruler**, if you want one. Tap their shield.
+
+Steps 2 and 3 can be taken in either order, or skipped. Then you **end your turn**. Everyone
+is told when you have. When every ruler has ended their turn, the season ends: armies
+arrive, the factions make their moves, the crisis creeps closer, thrones fall, and the
+harvest comes in.
+
+The strip along the top of the screen has a mark for every season. It shows the season you
+are in, and a drawing on the seasons where something is expected: a blow from the crisis if
+nobody holds it back, a faction close to full power, and the last season.
 
 **Which event you are dealt is not chance alone.** A ruler whose People are low meets
 different trouble from one whose Treasury is overflowing. Land matters, and so do the
@@ -50,32 +56,40 @@ factions next door and how they feel about you. Some choices are remembered and 
 seasons later as events of their own: take Lord Vance's loan and he will come to collect.
 None of this is shown to anyone.
 
-## Your one action
+## Map actions
 
-Tap the map, a ruler or a faction to see what you can do there.
+| Tap | Action | Costs | What it does |
+| --- | --- | --- | --- |
+| Empty land beside yours | Claim it | 6 timber, 5 gold | It is yours, and feeds your stores from next season. |
+| Your own province | Build a fort | 8 timber | Makes it much harder to take. |
+| Your own province, under threat | Defend it | nothing | Your army goes to meet theirs. |
+| Your capital (the crown) | Raise soldiers | 6 grain, 5 gold | Army +8. |
+| A rival's province beside yours | March on it | Army 4, 4 gold | See below. Never a capital. |
+| A faction's province | Court them | 6 gold | It likes you more, and grows a little stronger. |
+| A faction's province | Strike them | Army 6 | It grows weaker and dislikes you. Strike it down to nothing and it is broken: its province is free to claim. |
 
-| Action | Costs | What it does |
+**Marching.** When you march on a province its owner is warned at once, everyone hears of
+it, and crossed swords appear on the map. Your army arrives at the end of the **next**
+season. Until then the owner can use a map action to **defend** it.
+
+- Nobody defends it: it is yours without a fight.
+- It is defended: hidden dice decide, your Army against theirs. Coming to defend counts for
+  something, and a fort counts for more. The loser's Army suffers.
+
+Marching on a pact partner is a betrayal: the pact ends on the spot, everybody is told, and
+you lose Nobles and People. But your soldiers have surprise on their side.
+
+## Moves on another ruler
+
+| Move | Costs | What it does |
 | --- | --- | --- |
-| Claim land | 6 timber, 5 gold | Take an empty province next to your own. |
-| Build a fort | 8 timber | Makes one of your provinces much harder to take. |
-| March on a province | Army 4 | A rival's province next to yours (never a capital). Next season they fight for it (hidden dice, your Army against theirs), give it up, or pay you to turn back. |
-| Raise soldiers | 6 grain, 5 gold | Army +8. |
-| Send soldiers home | Army 8 | 4 grain, and the People are pleased. |
+| Offer a deal | nothing | Any amount of grain, timber, gold or soldiers for any amount of the same. It appears on their screen at once, and they accept or refuse. |
 | Offer a pact | nothing | If they agree, both gain Nobles and People, and each sees the other's bars and stores. |
-| Send raiders | Army 3 | Only across a shared border. They fight (hidden dice), pay you off, or let their villages burn. |
+| Send raiders | Army 3 | Only across a shared border. Next season they fight (hidden dice), pay you off, or let their villages burn. |
 | Spread rumours | 4 gold | It hurts whatever they pick. It does not carry your name, unless they hunt for the source and get lucky. |
 | Send a spy | 4 gold | You see their exact bars and stores, and their secret goal narrowed down to two. |
-| Court a faction | 6 gold | It likes you more, and grows a little stronger. |
-| Strike a faction | Army 6 | It grows weaker and dislikes you. Strike it down to nothing and it is broken: its province is free to claim. |
 
-Attacking a pact partner is a betrayal: the pact ends, everybody is told, and you lose
-Nobles and People. But your soldiers have surprise on their side.
-
-## Deals
-
-At any moment, whatever stage of your turn you are at, you can **offer any ruler a deal**:
-any amount of grain, timber, gold or soldiers for any amount of the same. It appears on
-their screen at once and they accept or refuse. A deal does not use your action, and an
+**Deals.** Accepting someone else's offer is always free, at any stage of your turn. An
 offer of something for nothing is a gift.
 
 - Gold comes out of your Treasury and soldiers out of your Army, so a deal moves your bars.
