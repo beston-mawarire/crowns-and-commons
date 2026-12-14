@@ -50,6 +50,7 @@ const maxPlayers = (room: Room) => (modeOf(room) === "trade" ? TRADE.maxPlayers 
 export function heal(room: Room): Room {
   room.settings.mode = modeOf(room);
   delete (room as { naval?: unknown }).naval;
+  if (room.king && !Array.isArray(room.king.map)) room.king = null; // a game begun before Kingbreaker had a map
   const playing = room.phase === "trading" ? !!room.trade : room.phase === "reign" ? !!room.king : room.phase === "final" ? !!(room.trade || room.king) : room.phase === "lobby";
   if (!playing) backToLobby(room);
   for (const p of room.players) p.bot = !!p.bot;

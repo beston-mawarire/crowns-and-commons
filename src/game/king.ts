@@ -1,21 +1,29 @@
-// Kingbreaker: rule a kingdom one card at a time, on a shared land that does not wait for you.
+// Kingbreaker: rule a kingdom on a shared map, one event at a time.
 //
-// Every ruler has four bars: Treasury, Army, People and Nobles. You hold a hand of four
-// cards, each a short problem with two or three answers, and every season you play one of
-// them; every answer pushes the bars up or down. A bar that is empty OR full when the season
-// ends costs you the throne. Then, if you like, one decree: a gift, a pact, a raid, rumours,
-// a spy, or a move on one of the factions. What you send to another ruler arrives next
-// season as a card they must answer before anything else.
+// Every ruler has four bars (Treasury, Army, People, Nobles), two stores (grain and timber)
+// and a few provinces on a map everyone shares. Each season:
 //
-// The land lives without you. Factions grow, help their friends and hurt their enemies. A
-// crisis creeps closer every season unless the rulers pay to hold it back. Dice are rolled
-// where nobody can see them. Every ruler also has two traits and a secret goal, and each
-// game draws its own factions and crisis, so no two games are alike.
+//   1. You answer whatever other rulers have sent you (raiders, an army, a pact, rumours).
+//   2. You are dealt ONE event, chosen for you, and decide what to do about it.
+//   3. You may take ONE action: on the map (claim, fortify, attack), with your army, against
+//      a rival (pact, raid, rumours, spy) or with a faction.
+//   4. You end your turn. When every ruler has, the season ends.
+//
+// At any moment you may offer any other ruler a deal: grain, timber, gold or soldiers, for
+// whatever you can get, or soldiers on loan. Deals are struck on the spot.
+//
+// A bar that is empty OR full when the season ends costs you the throne.
+//
+// The land lives without you. Provinces feed your stores, factions hold land and act on
+// their neighbours, and a crisis spreads across the map. Which event you are dealt depends
+// on things nobody is shown: the state of your bars and stores, the land you hold, how the
+// factions feel about you, and choices you made seasons ago. Dice are rolled where nobody
+// can see them.
 //
 // Like the trading game, this file is plain functions over a plain object, so every rule
 // can be tested without a server. The writing lives in king-cards.ts.
 
-import { CARDS, CRISES, FACTIONS, GOALS, METERS, TRAITS, cardById, fx, type Choice, type Effects, type Meter } from "./king-cards";
+import { CARDS, CRISES, FACTIONS, FLAGS, GOALS, LEANS, METERS, PROVINCE_NAMES, TRAITS, cardById, fx, type Amounts, type Choice, type Effects, type Meter, type Stock } from "./king-cards";
 import { mulberry32, shuffle } from "./util";
 
 export const KING = {
@@ -24,49 +32,107 @@ export const KING = {
   /** How many seasons a game may last. */
   lengths: [10, 15, 20],
   defaultLength: 15,
-  /** Seconds for each season. 0 means no clock: the season ends when everyone is done. */
-  timers: [0, 45, 60, 90],
-  defaultTimer: 60,
+  /** Seconds for each season. 0 means no clock: the season ends when everyone has ended their turn. */
+  timers: [0, 60, 90, 120],
+  defaultTimer: 0,
   /** Every bar starts here, before traits. */
   start: 50,
-  /** Cards in a hand. One is played each season and another is drawn. Cards sent by other rulers come on top of these. */
-  hand: 4,
-  /** Only one card is played a season, so each one counts for more than the number written on it. */
+  /** There is one event a season, so each one counts for more than the number written on it. */
   cardScale: 1.5,
   factions: 4,
-  /** The chance that the card a ruler draws is about the crisis, while they hold none. */
-  crisisCard: 0.4,
+  /** The chance that a season's event is about the crisis. */
+  crisisCard: 0.3,
   /** How far one "help" pushes the crisis back, shared between the living rulers. */
   helpPush: 12,
   /** A bar this close to either end is a warning to everyone else. */
   shaky: 25,
   brink: 12,
-  /** What comes in by itself every season: taxes and recruits. Leave them alone and they pile up. */
-  income: "T+3 A+2",
-  /** How hard the crisis hits, the first, second and third time. */
-  blows: [1, 1.5, 2],
   /** How much an exile's whisper moves a bar. */
   whisper: 4,
-  glory: { season: 1, throne: 10, goal: 15, hero: 5, broke: 3, averted: 3 },
-  decrees: [
-    { id: "gift", name: "Send gold", needs: "ruler", cost: "T-8", text: "They get a card: take it (Treasury +10 for them) or send it back. A kindness, unless their vault is already too full." },
-    { id: "pact", name: "Offer a pact", needs: "ruler", cost: "", text: "If they agree, you both gain Nobles and People, and each of you can see the other's bars. Raiding a pact partner is a betrayal everyone hears about." },
-    { id: "raid", name: "Send raiders", needs: "ruler", cost: "A-3", text: "They get a card: fight (hidden dice, your Army against theirs), pay you off, or let their villages burn." },
-    { id: "rumours", name: "Spread rumours", needs: "ruler", cost: "T-4", text: "They get a card that hurts whatever they choose. Your name is not on it, unless they hunt for you and get lucky." },
-    { id: "spy", name: "Send a spy", needs: "ruler", cost: "T-4", text: "You see their exact bars, and their secret goal narrowed down to two." },
-    { id: "court", name: "Court a faction", needs: "faction", cost: "T-6", text: "It likes you more (and helps those it likes). It also grows a little stronger." },
-    { id: "strike", name: "Strike a faction", needs: "faction", cost: "A-6", text: "It grows weaker, and it will not forget who did it." },
+  /** How hard the crisis hits, the first, second and third time. */
+  blows: [1, 1.5, 2],
+  /** The stores every ruler starts with, and the most a store can hold. */
+  stock: { g: 16, w: 10 },
+  stockMax: 99,
+  /** What a province gives each season: farmland grain, forest timber, gold hills Treasury. */
+  yields: { farm: 4, forest: 3, hills: 2 },
+  /** What a kingdom uses each season: grain for the court plus some for every province, and timber for repairs. */
+  eat: { base: 2, province: 1 },
+  wood: 2,
+  /** Soldiers who join by themselves each season. */
+  recruits: 1,
+  /** What an empty granary or an empty timber yard costs, every season it stays empty. */
+  hunger: "P-4 A-2",
+  rot: "N-4",
+  cost: { claim: { w: 6, t: 5 }, fortify: { w: 8 }, attack: { a: 4 }, muster: { g: 6, t: 5, a: 8 }, disband: { a: 8, g: 4, p: 3 } },
+  /** What a fort adds to the dice of whoever defends it. */
+  fort: 15,
+  /** How long soldiers are lent for, and the most of anything in one deal. */
+  loanSeasons: 3,
+  dealMax: 40,
+  glory: { season: 1, throne: 10, goal: 15, hero: 5, broke: 3, averted: 3, province: 1 },
+  /** Everything a ruler can do with their one action. `on` says what it is aimed at. */
+  actions: [
+    { id: "claim", name: "Claim this land", on: "empty", cost: "6 timber, 5 gold", text: "Settle an empty province next to your own. It starts feeding your stores next season." },
+    { id: "fortify", name: "Build a fort", on: "own", cost: "8 timber", text: "A fort makes this province much harder to take." },
+    { id: "attack", name: "March on it", on: "rival", cost: "Army 4", text: "Next season they must fight for it (hidden dice, your Army against theirs), give it up, or pay you to turn back." },
+    { id: "muster", name: "Raise soldiers", on: "self", cost: "6 grain, 5 gold", text: "Army +8." },
+    { id: "disband", name: "Send soldiers home", on: "self", cost: "Army 8", text: "They go back to the fields: 4 grain, and the People are pleased." },
+    { id: "pact", name: "Offer a pact", on: "ruler", cost: "", text: "If they agree, you both gain Nobles and People, and each of you can see the other's bars and stores. Attacking a pact partner is a betrayal everyone hears about." },
+    { id: "raid", name: "Send raiders", on: "neighbour", cost: "Army 3", text: "Only against a ruler whose land touches yours. Next season they fight (hidden dice), pay you off, or let their villages burn." },
+    { id: "rumours", name: "Spread rumours", on: "ruler", cost: "4 gold", text: "Next season it hurts whatever they choose. Your name is not on it, unless they hunt for you and get lucky." },
+    { id: "spy", name: "Send a spy", on: "ruler", cost: "4 gold", text: "You see their exact bars and stores, and their secret goal narrowed down to two." },
+    { id: "court", name: "Court them", on: "faction", cost: "6 gold", text: "They like you more (and help those they like). They also grow a little stronger." },
+    { id: "strike", name: "Strike them", on: "faction", cost: "Army 6", text: "They grow weaker, and will not forget who did it. A faction with no power left is broken, and its land is free to claim." },
   ],
 };
 
 const M: Meter[] = ["t", "a", "p", "n"];
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const NAMES: Record<string, string> = { t: "Treasury", a: "Army", p: "People", n: "Nobles", g: "grain", w: "timber" };
+
+export type Terrain = "farm" | "forest" | "hills";
+
+export interface Province {
+  id: number;
+  q: number;
+  r: number;
+  name: string;
+  terrain: Terrain;
+  owner: string | null;
+  capital: boolean;
+  /** The faction that holds this province, if one does. */
+  seat: string | null;
+  fort: boolean;
+  /** The crisis has reached it: it gives nothing. */
+  blight: boolean;
+}
+
+/** What goes into one side of a deal. */
+export interface Pack {
+  g: number;
+  w: number;
+  t: number;
+  a: number;
+}
+
+export interface Offer {
+  id: number;
+  from: string;
+  to: string;
+  give: Pack;
+  want: Pack;
+  /** Any soldiers in the deal are lent, not sold. */
+  loan: boolean;
+}
 
 export interface Envoy {
-  type: "gift" | "pact" | "raid" | "rumours";
+  type: "pact" | "raid" | "rumours" | "attack" | "due";
   from: string;
-  /** A raid on a pact partner. */
+  /** A raid or an attack on a pact partner. */
   betray?: boolean;
+  province?: number;
+  amount?: number;
 }
 
 export interface HandCard {
@@ -77,24 +143,30 @@ export interface HandCard {
   /** Nobody chose in time, so the council chose. */
   auto?: boolean;
   say?: string;
-  d?: Partial<Record<Meter, number>>;
+  d?: Amounts;
   luck?: "win" | "lose";
 }
 
 export interface Ruler {
   m: Record<Meter, number>;
+  g: number;
+  w: number;
   traits: string[];
   goal: string;
   goalFaction?: string;
   alive: boolean;
   fellRound: number | null;
   fell: { meter: Meter; high: boolean } | null;
-  deck: string[];
+  /** Things this ruler's choices have set up, waiting to come back as events. Never shown to anyone. */
+  flags: string[];
+  /** Events already dealt, so they do not come round again too soon. */
+  seen: string[];
   crisisSeen: number;
+  /** This season: what other rulers sent, then the one event. */
   hand: HandCard[];
   /** What other rulers have sent: it becomes cards next season. */
   inbox: Envoy[];
-  /** This season's decree. null means not yet decided. */
+  /** This season's action. null means the turn is not over; kind "none" means it ended without one. */
   decree: { kind: string; target?: string } | null;
   /** An exile's move this season. null means not yet decided. */
   whisper: { target: string; meter: Meter; up: boolean } | "none" | null;
@@ -103,7 +175,7 @@ export interface Ruler {
   helps: number;
   broke: number;
   oathbreaker: boolean;
-  intel: Record<string, { round: number; m: Record<Meter, number>; goals: string[] }>;
+  intel: Record<string, { round: number; m: Record<Meter, number>; g: number; w: number; goals: string[] }>;
 }
 
 export interface KingState {
@@ -117,18 +189,24 @@ export interface KingState {
   over: boolean;
   order: string[];
   rulers: Record<string, Ruler>;
-  factions: { id: string; power: number; fav: Record<string, number> }[];
-  crisis: { id: string; threat: number; strikes: number; done: boolean; averted: boolean };
+  /** The map: a hexagon of provinces, `size` rings around the middle one. */
+  size: number;
+  map: Province[];
+  factions: { id: string; power: number; fav: Record<string, number>; broken?: boolean }[];
+  crisis: { id: string; threat: number; strikes: number; done: boolean; averted: boolean; origin: number; clearAt: number | null };
   pacts: { a: string; b: string }[];
-  news: { id: number; round: number; text: string; to: string | null; kind?: string; /** Whose deed it was. */ who?: string }[];
+  offers: Offer[];
+  loans: { from: string; to: string; a: number; due: number }[];
+  news: { id: number; round: number; text: string; to: string | null; kind?: string; who?: string }[];
   nextId: number;
   result: null | {
     winners: string[];
-    rows: { id: string; glory: number; seasons: number; alive: boolean; goalMet: boolean; hero: boolean; broke: number; averted: boolean }[];
+    rows: { id: string; glory: number; seasons: number; alive: boolean; goalMet: boolean; hero: boolean; broke: number; averted: boolean; land: number }[];
   };
 }
 
 type Who = { id: string; name: string; bot?: boolean; connected?: boolean };
+type Name = (id: string) => string;
 
 // ---------------------------------------------------------------- small helpers
 
@@ -139,19 +217,38 @@ function rnd(t: KingState): number {
   return r();
 }
 const pickOne = <T>(t: KingState, arr: T[]): T => arr[Math.floor(rnd(t) * arr.length)];
+function weighted<T>(t: KingState, items: T[], weight: (x: T) => number): T {
+  const ws = items.map(weight);
+  let roll = rnd(t) * ws.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < items.length; i++) if ((roll -= ws[i]) < 0) return items[i];
+  return items[items.length - 1];
+}
 
 function say(t: KingState, text: string, to: string | null = null, kind?: string, who?: string) {
   t.news.push({ id: t.nextId++, round: t.round, text, to, kind, who });
-  if (t.news.length > 400) t.news.splice(0, t.news.length - 400);
+  if (t.news.length > 500) t.news.splice(0, t.news.length - 500);
 }
 
-const label = (players: Who[]) => (id: string) => players.find((p) => p.id === id)?.name ?? "A ruler";
+const label = (players: Who[]): Name => (id) => players.find((p) => p.id === id)?.name ?? "A ruler";
 const living = (t: KingState) => t.order.filter((id) => t.rulers[id].alive);
 const has = (r: Ruler, trait: string) => r.traits.includes(trait);
 const faction = (t: KingState, id: string) => t.factions.find((f) => f.id === id);
+const liveFaction = (t: KingState, id: string) => t.factions.find((f) => f.id === id && !f.broken);
 const factionDef = (id: string) => FACTIONS.find((f) => f.id === id)!;
 const crisisDef = (t: KingState) => CRISES.find((c) => c.id === t.crisis.id)!;
 export const pacted = (t: KingState, a: string, b: string) => t.pacts.some((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+const signed = (n: number) => (n > 0 ? "+" : "") + n;
+const listed = (d: Amounts) => (Object.entries(d) as [string, number][]).filter(([, v]) => v).map(([k, v]) => `${NAMES[k][0].toUpperCase()}${NAMES[k].slice(1)} ${signed(v)}`).join(", ");
+
+// ---- the map
+
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const dist = (a: { q: number; r: number }, b: { q: number; r: number }) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+const touching = (a: Province, b: Province) => dist(a, b) === 1;
+export const land = (t: KingState, id: string) => t.map.filter((p) => p.owner === id);
+const nextTo = (t: KingState, id: string, p: Province) => t.map.some((mine) => mine.owner === id && touching(mine, p));
+/** The other rulers whose land touches this ruler's. */
+export const neighbours = (t: KingState, id: string) => living(t).filter((o) => o !== id && land(t, o).some((p) => nextTo(t, id, p)));
 
 /** A ruler's traits bend what happens to them. */
 function bend(r: Ruler, k: Meter, v: number): number {
@@ -164,28 +261,53 @@ function bend(r: Ruler, k: Meter, v: number): number {
   return v;
 }
 
-/** Make something happen to a ruler. Returns how far each bar really moved. */
-function apply(t: KingState, id: string, e: Effects, o: { jitter?: boolean; scale?: number } = {}): Partial<Record<Meter, number>> {
+/** Move a ruler's bars and stores. Returns how far each really moved. */
+function shift(t: KingState, id: string, amounts: Amounts, o: { jitter?: boolean; scale?: number; raw?: boolean } = {}): Amounts {
   const r = t.rulers[id];
-  const d: Partial<Record<Meter, number>> = {};
+  const d: Amounts = {};
   if (!r || !r.alive) return d;
   for (const k of M) {
-    const base = e.m[k];
+    const base = amounts[k];
     if (!base) continue;
     let v = base * (o.scale ?? 1);
     if (o.jitter && Math.abs(v) >= 4) v += Math.floor(rnd(t) * 5) - 2; // the dice add or take up to 2
-    v = Math.round(bend(r, k, v));
+    v = Math.round(o.raw ? v : bend(r, k, v));
     if (v === 0) v = base > 0 ? 1 : -1;
     const was = r.m[k];
     r.m[k] = clamp(was + v, 0, 100);
     d[k] = r.m[k] - was;
   }
+  for (const k of ["g", "w"] as Stock[]) {
+    const v = amounts[k];
+    if (!v) continue;
+    const was = r[k];
+    r[k] = clamp(was + v, 0, KING.stockMax);
+    d[k] = r[k] - was;
+  }
+  return d;
+}
+
+/** Make something happen to a ruler, and through them to their neighbours, the factions and the crisis. */
+function apply(t: KingState, id: string, e: Effects, o: { jitter?: boolean; scale?: number; name?: Name } = {}): Amounts {
+  const r = t.rulers[id];
+  if (!r || !r.alive) return {};
+  const d = shift(t, id, { ...e.m, ...e.s }, o);
+  const reach = (who: string[], amounts: Amounts) => {
+    if (!Object.keys(amounts).length) return;
+    for (const other of who) {
+      const moved = shift(t, other, amounts);
+      hit(t, other, id);
+      if (o.name && Object.keys(moved).length) say(t, `What ${o.name(id)} did reaches your realm: ${listed(moved)}.`, other, Object.values(moved).some((v) => v! < 0) ? "bad" : "good");
+    }
+  };
+  reach(neighbours(t, id), e.nbr);
+  reach(living(t).filter((x) => x !== id), e.all);
   for (const [fid, n] of Object.entries(e.fav)) {
-    const f = faction(t, fid);
+    const f = liveFaction(t, fid);
     if (f) f.fav[id] = clamp((f.fav[id] ?? 0) + n, -5, 5);
   }
   for (const [fid, n] of Object.entries(e.pow)) {
-    const f = faction(t, fid);
+    const f = liveFaction(t, fid);
     if (f) f.power = clamp(f.power + n, 0, 10);
   }
   const sharing = Math.max(1, living(t).length);
@@ -209,6 +331,61 @@ function breakPact(t: KingState, breaker: string, other: string) {
 
 // ---------------------------------------------------------------- start
 
+/** Every cell of a hexagon `size` rings wide, and its outer ring in order. */
+function hexagon(size: number) {
+  const cells: { q: number; r: number }[] = [];
+  for (let q = -size; q <= size; q++) for (let r = Math.max(-size, -q - size); r <= Math.min(size, -q + size); r++) cells.push({ q, r });
+  const ring: { q: number; r: number }[] = [];
+  let at = { q: DIRS[4][0] * size, r: DIRS[4][1] * size };
+  for (let side = 0; side < 6; side++) {
+    for (let step = 0; step < size; step++) {
+      ring.push(at);
+      at = { q: at.q + DIRS[side][0], r: at.r + DIRS[side][1] };
+    }
+  }
+  return { cells, ring };
+}
+
+function drawMap(t: KingState, players: Who[], rng: () => number) {
+  const size = players.length <= 2 ? 2 : 3;
+  const { cells, ring } = hexagon(size);
+  const names = shuffle(PROVINCE_NAMES, rng);
+  const kinds: Terrain[] = ["farm", "farm", "forest", "forest", "hills"];
+  t.size = size;
+  t.map = cells.map((c, i) => ({ id: i, q: c.q, r: c.r, name: names[i % names.length], terrain: kinds[Math.floor(rng() * kinds.length)], owner: null, capital: false, seat: null, fort: false, blight: false }));
+  const at = (c: { q: number; r: number }) => t.map.find((p) => p.q === c.q && p.r === c.r)!;
+  const centre = at({ q: 0, r: 0 });
+
+  // Capitals sit round the edge, as far apart as they can be. Each ruler starts with two more provinces beside it.
+  const first = Math.floor(rng() * ring.length);
+  const capitals = players.map((p, i) => {
+    const cap = at(ring[(first + Math.floor((i * ring.length) / players.length)) % ring.length]);
+    cap.owner = p.id;
+    cap.capital = true;
+    cap.terrain = "farm"; // nobody starts with no way to eat
+    return cap;
+  });
+  players.forEach((p, i) => {
+    const near = t.map.filter((x) => !x.owner && touching(x, capitals[i]) && !capitals.some((c) => c !== capitals[i] && touching(c, x)));
+    near.sort((a, b) => dist(a, centre) - dist(b, centre) || a.id - b.id);
+    for (const x of near.slice(0, 2)) x.owner = p.id;
+  });
+
+  // The factions each hold a province of their own, spread out and away from the capitals.
+  const seats: Province[] = [];
+  for (const f of t.factions) {
+    const free = t.map.filter((x) => !x.owner && !x.seat);
+    const roomy = free.filter((x) => capitals.every((c) => dist(c, x) >= 2));
+    const best = (roomy.length ? roomy : free).map((x) => ({ x, score: Math.min(99, ...seats.map((s) => dist(s, x))) * 10 + Math.min(...capitals.map((c) => dist(c, x))) + rng() })).sort((a, b) => b.score - a.score)[0];
+    best.x.seat = f.id;
+    seats.push(best.x);
+  }
+
+  // The crisis comes in from somewhere on the edge.
+  const edge = ring.map(at).filter((x) => !x.owner && !x.seat);
+  t.crisis.origin = (edge.length ? edge : ring.map(at))[Math.floor(rng() * (edge.length || ring.length))].id;
+}
+
 export function startKing(players: Who[], seed: number, now: number, opts: { rounds?: number; timerSec?: number } = {}): KingState {
   const t: KingState = {
     seed,
@@ -221,9 +398,13 @@ export function startKing(players: Who[], seed: number, now: number, opts: { rou
     over: false,
     order: players.map((p) => p.id),
     rulers: {},
+    size: 2,
+    map: [],
     factions: [],
-    crisis: { id: "", threat: 0, strikes: 0, done: false, averted: false },
+    crisis: { id: "", threat: 0, strikes: 0, done: false, averted: false, origin: 0, clearAt: null },
     pacts: [],
+    offers: [],
+    loans: [],
     news: [],
     nextId: 1,
     result: null,
@@ -242,13 +423,16 @@ export function startKing(players: Who[], seed: number, now: number, opts: { rou
     const goal = goals[i % goals.length].id;
     const r: Ruler = {
       m: { t: KING.start, a: KING.start, p: KING.start, n: KING.start },
+      g: KING.stock.g,
+      w: KING.stock.w,
       traits,
       goal,
       goalFaction: goal === "servant" ? t.factions[Math.floor(rng() * t.factions.length)].id : undefined,
       alive: true,
       fellRound: null,
       fell: null,
-      deck: [],
+      flags: [],
+      seen: [],
       crisisSeen: Math.floor(rng() * 2),
       hand: [],
       inbox: [],
@@ -270,6 +454,7 @@ export function startKing(players: Who[], seed: number, now: number, opts: { rou
       }
     }
   });
+  drawMap(t, players, rng);
   const c = crisisDef(t);
   say(t, `A new age begins. ${t.factions.map((f) => factionDef(f.id).name).join(", ")} share the land with ${players.length === 1 ? "you" : "the crowns"}.`, null, "season");
   say(t, c.intro, null, "crisis");
@@ -278,22 +463,60 @@ export function startKing(players: Who[], seed: number, now: number, opts: { rou
   return t;
 }
 
-/** The court cards one ruler can be dealt in this game. */
-function buildDeck(t: KingState, r: Ruler): string[] {
-  const ok = CARDS.filter((c) => !c.crisis && (!c.faction || faction(t, c.faction)) && (!c.trait || has(r, c.trait)));
-  const rng = mulberry32((t.seed ^ Math.imul(++t.rolls, 0x85ebca6b)) >>> 0);
-  return shuffle(ok, rng).map((c) => c.id);
+// ---------------------------------------------------------------- the season's event
+
+const isEvent = (h: HandCard) => !h.env;
+const eventOf = (r: Ruler) => r.hand.find(isEvent);
+const urgentLeft = (r: Ruler) => r.hand.some((h) => h.env && h.picked === null);
+const levelOf = (r: Ruler, k: Meter | Stock) => (k === "g" || k === "w" ? (r[k] <= 6 ? "low" : r[k] >= 25 ? "high" : "") : r.m[k] <= 35 ? "low" : r.m[k] >= 65 ? "high" : "");
+
+/**
+ * Choose this season's event for one ruler. Nobody sees how: the state of their bars and
+ * stores, the land they hold, how the factions feel about them and what they chose in
+ * earlier seasons all tilt the draw.
+ */
+function drawEvent(t: KingState, id: string): string {
+  const r = t.rulers[id];
+  if (!t.crisis.done && rnd(t) < KING.crisisCard) {
+    const mine = CARDS.filter((c) => c.crisis === t.crisis.id);
+    return mine[r.crisisSeen++ % mine.length].id;
+  }
+  const terrains = new Set(land(t, id).map((p) => p.terrain));
+  // What a ruler set in motion comes back within a few seasons.
+  const owed = CARDS.find((c) => c.needs && r.flags.includes(c.needs));
+  if (owed && rnd(t) < 0.5) {
+    r.flags = r.flags.filter((f) => f !== owed.needs);
+    r.seen.push(owed.id);
+    return owed.id;
+  }
+  const pool = CARDS.filter((c) => !c.crisis && (!c.faction || liveFaction(t, c.faction)) && (!c.trait || has(r, c.trait)) && (!c.needs || r.flags.includes(c.needs)) && (!c.terrain || terrains.has(c.terrain)));
+  let fresh = pool.filter((c) => !r.seen.includes(c.id));
+  if (!fresh.length) {
+    r.seen = [];
+    fresh = pool;
+  }
+  const card = weighted(t, fresh, (c) => {
+    let w = 1;
+    if (c.needs) w *= 4;
+    if (c.trait) w *= 2;
+    if (c.terrain) w *= 1.5;
+    const lean = LEANS[c.id];
+    if (lean && levelOf(r, lean[0]) === lean[1]) w *= 3;
+    if (c.faction) {
+      const f = faction(t, c.faction)!;
+      const seat = t.map.find((p) => p.seat === f.id);
+      w *= (1 + Math.abs(f.fav[id] ?? 0) * 0.3) * (seat && nextTo(t, id, seat) ? 2 : 1);
+    }
+    return w;
+  });
+  r.seen.push(card.id);
+  if (card.needs) r.flags = r.flags.filter((f) => f !== card.needs);
+  return card.id;
 }
 
-const isCourt = (h: HandCard) => !h.env;
-const playedCard = (r: Ruler) => r.hand.find((h) => isCourt(h) && h.picked !== null);
-const urgentLeft = (r: Ruler) => r.hand.some((h) => h.env && h.picked === null);
-
-/** A new season: whatever the other rulers sent goes on top, and the hand is filled back up from the court. */
+/** A new season: whatever the other rulers sent, then the one event. */
 function deal(t: KingState, id: string) {
   const r = t.rulers[id];
-  // Cards not played stay in the hand. A crisis that has passed takes its cards with it.
-  const kept = r.alive ? r.hand.filter((h) => isCourt(h) && h.picked === null && !(t.crisis.done && cardById(h.card!)?.crisis)) : [];
   r.hand = [];
   r.hitBy = [];
   r.decree = null;
@@ -302,30 +525,20 @@ function deal(t: KingState, id: string) {
   r.inbox = [];
   if (!r.alive) return;
   for (const env of inbox) {
-    if (env.type === "raid" && pacted(t, id, env.from)) env.betray = true;
+    if ((env.type === "raid" || env.type === "attack") && pacted(t, id, env.from)) env.betray = true;
     r.hand.push({ uid: t.nextId++, env, picked: null });
   }
-  r.hand.push(...kept);
-  for (let need = KING.hand - kept.length; need > 0; need--) {
-    const holdsCrisis = r.hand.some((h) => h.card && cardById(h.card)?.crisis);
-    if (!t.crisis.done && !holdsCrisis && rnd(t) < KING.crisisCard) {
-      const mine = CARDS.filter((c) => c.crisis === t.crisis.id);
-      r.hand.push({ uid: t.nextId++, card: mine[r.crisisSeen++ % mine.length].id, picked: null });
-      continue;
-    }
-    if (!r.deck.length) r.deck = buildDeck(t, r).filter((c) => !r.hand.some((h) => h.card === c));
-    r.hand.push({ uid: t.nextId++, card: r.deck.pop()!, picked: null });
-  }
+  r.hand.push({ uid: t.nextId++, card: drawEvent(t, id), picked: null });
 }
 
-/** A raid on a pact partner is found out the moment the raiders cross the border. */
-function unmask(t: KingState, name: (id: string) => string) {
+/** An attack on a pact partner is found out the moment the soldiers cross the border. */
+function unmask(t: KingState, name: Name) {
   for (const id of t.order) {
     for (const h of t.rulers[id].hand) {
       if (!h.env?.betray || !pacted(t, id, h.env.from)) continue;
       breakPact(t, h.env.from, id);
-      apply(t, h.env.from, fx("N-8 P-4"));
-      say(t, `${name(h.env.from)} has broken the pact with ${name(id)} and sent raiders across the border!`, null, "betray");
+      shift(t, h.env.from, fx("N-8 P-4").m);
+      say(t, `${name(h.env.from)} has broken the pact with ${name(id)} and sent soldiers across the border!`, null, "betray");
     }
   }
 }
@@ -333,13 +546,9 @@ function unmask(t: KingState, name: (id: string) => string) {
 // ---------------------------------------------------------------- cards
 
 /** A card sent by another ruler, written out. The effects here are what the bots and the arrows go by. */
-function envoySpec(env: Envoy, from: string): { title: string; text: string; choices: { label: string; e: Effects; risky?: boolean }[] } {
+function envoySpec(t: KingState, env: Envoy, from: string): { title: string; text: string; choices: { label: string; e: Effects; risky?: boolean }[] } {
+  const place = env.province !== undefined ? t.map[env.province].name : "";
   switch (env.type) {
-    case "gift":
-      return { title: `A gift from ${from}`, text: `A chest of gold arrives from ${from}. A gift, the envoy says, with no conditions.`, choices: [
-        { label: "Accept the gold", e: fx("T+10") },
-        { label: "Send it back", e: fx("N-3") },
-      ] };
     case "pact":
       return { title: `An offer from ${from}`, text: `${from} offers a pact: friendship between your crowns, and no secrets about the state of your realms.`, choices: [
         { label: "Agree to the pact", e: fx("N+5 P+3") },
@@ -351,6 +560,17 @@ function envoySpec(env: Envoy, from: string): { title: string; text: string; cho
         { label: "Pay them to leave", e: fx("T-10") },
         { label: "Let them burn the border villages", e: fx("P-10 N-3") },
       ] };
+    case "attack":
+      return { title: `${from} marches on ${place}`, text: `${env.betray ? `${from} has broken your pact. Their` : `${from}'s`} army is marching on ${place}${t.map[env.province!].fort ? ", and its fort" : ""}.`, choices: [
+        { label: `Fight for ${place}`, e: fx("A-5 P-2"), risky: true },
+        { label: `Give up ${place}`, e: fx("N-5") },
+        { label: "Pay them to turn back", e: fx("T-12") },
+      ] };
+    case "due":
+      return { title: `${from} wants the soldiers back`, text: `The ${env.amount} soldiers ${from} lent you are due home.`, choices: [
+        { label: "Send them home", e: fx(`A-${env.amount}`) },
+        { label: "Keep them", e: fx("N-6") },
+      ] };
     default:
       return { title: "Ugly rumours", text: "Somebody is spreading lies about you. They are in every tavern and every castle.", choices: [
         { label: "Crack down on the gossips", e: fx("P-8 A+2") },
@@ -360,89 +580,136 @@ function envoySpec(env: Envoy, from: string): { title: string; text: string; cho
   }
 }
 
-function resolveEnvoy(t: KingState, name: (id: string) => string, id: string, h: HandCard, choice: number) {
+function resolveEnvoy(t: KingState, name: Name, id: string, h: HandCard, choice: number) {
   const env = h.env!;
   const r = t.rulers[id];
   const from = t.rulers[env.from];
   const me = name(id);
   const them = name(env.from);
-  const add = (a: Partial<Record<Meter, number>>, b: Partial<Record<Meter, number>>) => {
-    for (const k of M) if (b[k]) a[k] = (a[k] ?? 0) + b[k]!;
+  const add = (a: Amounts, b: Amounts) => {
+    for (const k of Object.keys(b) as (Meter | Stock)[]) a[k] = (a[k] ?? 0) + b[k]!;
     return a;
   };
-  if (env.type === "gift") {
-    if (choice === 0) {
-      h.d = apply(t, id, fx("T+10"));
-      h.say = "You take the gold.";
-      hit(t, id, env.from);
-      say(t, `${me} accepted your gift of gold.`, env.from);
-    } else {
-      h.d = apply(t, id, fx("N-3"));
-      h.say = "You send the chest back unopened. Your court calls it rude.";
-      say(t, `${me} sent your gold back.`, env.from);
-    }
-  } else if (env.type === "pact") {
+  const move = (who: string, code: string) => shift(t, who, fx(code).m);
+  if (env.type === "pact") {
     if (choice === 0 && from?.alive && !pacted(t, id, env.from)) {
       t.pacts.push({ a: env.from, b: id });
-      h.d = apply(t, id, fx("N+5 P+3"));
-      apply(t, env.from, fx("N+5 P+3"));
+      h.d = move(id, "N+5 P+3");
+      move(env.from, "N+5 P+3");
       h.say = "The pact is sealed. You can now see the state of each other's realms.";
       say(t, `${them} and ${me} have sealed a pact.`, null, "pact");
     } else if (choice === 0) {
       h.d = {};
       h.say = "The envoy has already gone home. There is nobody left to sign with.";
     } else {
-      h.d = apply(t, id, fx("N-2"));
-      apply(t, env.from, fx("N-4"));
+      h.d = move(id, "N-2");
+      move(env.from, "N-4");
       h.say = "You send the envoy away.";
       say(t, `${me} refused your pact. Your court is embarrassed.`, env.from, "bad");
     }
   } else if (env.type === "raid") {
     hit(t, id, env.from);
     if (!from?.alive) {
-      h.d = apply(t, id, fx("P+2"));
+      h.d = move(id, "P+2");
       h.say = "The raiders hear that their own crown has fallen, and scatter.";
     } else if (choice === 0) {
       const attack = from.m.a + rnd(t) * 30 + (env.betray ? 15 : 0) + (has(from, "warlord") ? 10 : 0);
       const defence = r.m.a + rnd(t) * 30 + (has(r, "warlord") ? 5 : 0);
       if (defence >= attack) {
-        h.d = apply(t, id, fx("A-3 P+4 N+2"));
-        apply(t, env.from, fx("A-10 N-4"));
+        h.d = move(id, "A-3 P+4 N+2");
+        move(env.from, "A-10 N-4");
         h.luck = "win";
         h.say = "Your soldiers throw the raiders back across the border.";
         say(t, `${me} threw back ${them}'s raiders.`, null, "raid");
       } else {
-        h.d = apply(t, id, fx("T-12 P-6 A-5"));
-        apply(t, env.from, fx("T+12 A-2"));
+        h.d = move(id, "T-12 P-6 A-5");
+        move(env.from, "T+12 A-2");
         h.luck = "lose";
         h.say = "Your soldiers are beaten. The raiders take what they like.";
         say(t, `${them}'s raiders sacked ${me}'s border towns.`, null, "raid");
       }
     } else if (choice === 1) {
-      h.d = apply(t, id, fx("T-10"));
-      apply(t, env.from, fx("T+10"));
+      h.d = move(id, "T-10");
+      move(env.from, "T+10");
       h.say = "The raiders count the gold, and go home.";
       say(t, `${me} paid ${them}'s raiders to go home.`, null, "raid");
     } else {
-      h.d = apply(t, id, fx("P-10 N-3"));
-      apply(t, env.from, fx("T+5"));
+      h.d = move(id, "P-10 N-3");
+      move(env.from, "T+5");
       h.say = "You watch the smoke from the walls.";
       say(t, `${them}'s raiders burned ${me}'s border villages.`, null, "raid");
+    }
+  } else if (env.type === "attack") {
+    hit(t, id, env.from);
+    const p = t.map[env.province!];
+    const take = () => {
+      p.owner = env.from;
+      p.fort = false;
+    };
+    if (!from?.alive || p.owner !== id) {
+      h.d = {};
+      h.say = "The army never arrives. There is nothing left for it to fight over.";
+    } else if (choice === 0) {
+      const attack = from.m.a + rnd(t) * 30 + (env.betray ? 15 : 0) + (has(from, "warlord") ? 10 : 0);
+      const defence = r.m.a + rnd(t) * 30 + (has(r, "warlord") ? 5 : 0) + (p.fort ? KING.fort : 0);
+      if (defence >= attack) {
+        h.d = move(id, "A-4 N+3");
+        move(env.from, "A-10 N-4");
+        h.luck = "win";
+        h.say = `You hold ${p.name}. Their army limps home.`;
+        say(t, `${me} held ${p.name} against ${them}'s army.`, null, "raid");
+      } else {
+        take();
+        h.d = move(id, "A-6 P-5 N-4");
+        move(env.from, "A-3 N+3");
+        h.luck = "lose";
+        h.say = `${p.name} has fallen. Their banner flies over it now.`;
+        say(t, `${them} has taken ${p.name} from ${me}.`, null, "raid");
+      }
+    } else if (choice === 1) {
+      take();
+      h.d = move(id, "N-5");
+      move(env.from, "N+3");
+      h.say = `You give the order to leave ${p.name}. Your lords cannot look at you.`;
+      say(t, `${me} gave up ${p.name} to ${them} without a fight.`, null, "raid");
+    } else {
+      h.d = move(id, "T-12");
+      move(env.from, "T+12");
+      h.say = "Their army turns round, heavier by a chest of your gold.";
+      say(t, `${me} paid ${them}'s army to turn back from ${p.name}.`, null, "raid");
+    }
+  } else if (env.type === "due") {
+    const amount = env.amount ?? 0;
+    if (choice === 0) {
+      const sent = Math.min(amount, r.m.a);
+      h.d = shift(t, id, { a: -sent }, { raw: true });
+      shift(t, env.from, { a: sent }, { raw: true });
+      h.say = "The soldiers march home.";
+      say(t, `${me} sent ${them}'s soldiers home, as promised.`, null, "deal");
+    } else {
+      h.d = move(id, "N-6");
+      r.oathbreaker = true;
+      h.say = "The soldiers stay. So does the story of how you got them.";
+      say(t, `${me} has kept the soldiers ${them} lent. They are not coming home.`, null, "betray");
+      if (pacted(t, id, env.from)) {
+        breakPact(t, id, env.from);
+        say(t, `The pact between ${me} and ${them} is over.`, null, "betray");
+      }
     }
   } else {
     hit(t, id, env.from);
     if (choice === 0) {
-      h.d = apply(t, id, fx("P-8 A+2"));
+      h.d = move(id, "P-8 A+2");
       h.say = "The gossips go quiet. So does everybody else.";
     } else if (choice === 1) {
-      h.d = apply(t, id, fx("N-7"));
+      h.d = move(id, "N-7");
       h.say = "The lords repeat every word of it.";
     } else {
-      h.d = apply(t, id, fx("T-5"));
+      h.d = move(id, "T-5");
       if (has(r, "paranoid") || rnd(t) < 0.5) {
         h.luck = "win";
         h.say = `Your agents trace the lies back to ${them}. Now everyone knows.`;
-        apply(t, env.from, fx("N-8"));
+        move(env.from, "N-8");
         say(t, `${them} was caught spreading lies about ${me}.`, null, "betray");
         if (pacted(t, id, env.from)) {
           breakPact(t, env.from, id);
@@ -451,66 +718,69 @@ function resolveEnvoy(t: KingState, name: (id: string) => string, id: string, h:
       } else {
         h.luck = "lose";
         h.say = "Your agents find nothing, and the rumours do their work.";
-        add(h.d, apply(t, id, fx("N-4")));
+        add(h.d, move(id, "N-4"));
       }
     }
   }
 }
 
-function resolveCard(t: KingState, name: (id: string) => string, id: string, h: HandCard, choice: number, auto = false) {
+function resolveCard(t: KingState, name: Name, id: string, h: HandCard, choice: number, auto = false) {
   h.picked = choice;
   if (auto) h.auto = true;
   if (h.env) return resolveEnvoy(t, name, id, h, choice);
-  const c = cardById(h.card!)!.choices[choice];
+  const r = t.rulers[id];
+  const def = cardById(h.card!)!;
+  const c = def.choices[choice];
   let out = c.win;
   if (c.lose) {
-    const won = rnd(t) * 100 < (c.odds ?? 50) + (has(t.rulers[id], "lucky") ? 12 : 0);
+    const won = rnd(t) * 100 < (c.odds ?? 50) + (has(r, "lucky") ? 12 : 0);
     h.luck = won ? "win" : "lose";
     if (!won) out = c.lose;
   }
   h.say = out.say;
-  h.d = apply(t, id, out.e, { jitter: true, scale: KING.cardScale });
-  // What a ruler did about their card is no secret: the whole land talks about it.
-  const title = cardById(h.card!)!.title;
-  say(t, `${name(id)} faced ${title.startsWith("The ") ? "t" + title.slice(1) : title}: \u201c${c.label}\u201d.`, null, "deed", id);
+  // What a ruler did about their event is no secret: the whole land talks about it.
+  say(t, `${name(id)} faced ${def.title.startsWith("The ") ? "t" + def.title.slice(1) : def.title}: “${c.label}”.`, null, "deed", id);
+  h.d = apply(t, id, out.e, { jitter: true, scale: KING.cardScale, name });
+  // Some choices are remembered, and come back as events of their own.
+  const flag = FLAGS[`${def.id}:${choice}${h.luck ? ":" + h.luck : ""}`] ?? FLAGS[`${def.id}:${choice}`];
+  if (flag && !r.flags.includes(flag)) r.flags.push(flag);
 }
 
-const choicesOf = (h: HandCard, name: (id: string) => string): { label: string; e: Effects; risky?: boolean; c?: Choice }[] =>
-  h.env ? envoySpec(h.env, name(h.env.from)).choices : cardById(h.card!)!.choices.map((c) => ({ label: c.label, e: c.win.e, risky: !!c.lose, c }));
+const choicesOf = (t: KingState, h: HandCard, name: Name): { label: string; e: Effects; risky?: boolean; c?: Choice }[] =>
+  h.env ? envoySpec(t, h.env, name(h.env.from)).choices : cardById(h.card!)!.choices.map((c) => ({ label: c.label, e: c.win.e, risky: !!c.lose, c }));
 
 // ---------------------------------------------------------------- what players do
 
-/** A ruler is finished for the season once they have answered what was sent to them, played one card, and decreed (or passed). */
-const done = (r: Ruler) => (r.alive ? !urgentLeft(r) && !!playedCard(r) && r.decree !== null : r.whisper !== null);
+/** A ruler's turn is over once they have answered what was sent, faced their event, and acted (or chosen not to). */
+const done = (r: Ruler) => (r.alive ? !urgentLeft(r) && eventOf(r)?.picked !== null && r.decree !== null : r.whisper !== null);
 
 export function kingHandle(t: KingState, players: Who[], me: string, msg: any, now: number): string | null {
   if (t.over) return null;
   const r = t.rulers[me];
   if (!r) return "You are not a ruler in this game.";
   const name = label(players);
-  const error = act(t, name, me, r, msg);
+  const error = act(t, players, name, me, r, msg);
   if (!error) advance(t, players, now);
   return error;
 }
 
-function act(t: KingState, name: (id: string) => string, me: string, r: Ruler, msg: any): string | null {
+function act(t: KingState, players: Who[], name: Name, me: string, r: Ruler, msg: any): string | null {
   switch (msg?.type) {
     case "k.pick": {
       if (!r.alive) return "You have lost your throne.";
       const next = r.hand.find((h) => h.uid === msg.uid);
       if (!next || next.picked !== null) return null; // a double tap, or a card already answered
-      if (isCourt(next) && urgentLeft(r)) return "First answer what the other rulers have sent you.";
-      if (isCourt(next) && playedCard(r)) return "You have already played a card this season.";
+      if (isEvent(next) && urgentLeft(r)) return "First answer what the other rulers have sent you.";
       const n = Number(msg.choice);
-      if (!Number.isInteger(n) || n < 0 || n >= choicesOf(next, name).length) return "That is not one of the choices.";
+      if (!Number.isInteger(n) || n < 0 || n >= choicesOf(t, next, name).length) return "That is not one of the choices.";
       resolveCard(t, name, me, next, n);
       return null;
     }
     case "k.decree": {
       if (!r.alive) return "You have lost your throne.";
-      if (urgentLeft(r) || !playedCard(r)) return "Play a card first.";
-      if (r.decree) return "You have already made your decree this season.";
-      return decree(t, name, me, String(msg.kind ?? "none"), typeof msg.target === "string" ? msg.target : "");
+      if (urgentLeft(r) || eventOf(r)?.picked === null) return "Deal with your event first.";
+      if (r.decree) return "You have already ended your turn.";
+      return action(t, name, me, String(msg.kind ?? "none"), msg.target === undefined ? "" : String(msg.target));
     }
     case "k.whisper": {
       if (r.alive) return "Only a ruler who has lost their throne can whisper.";
@@ -524,52 +794,195 @@ function act(t: KingState, name: (id: string) => string, me: string, r: Ruler, m
       r.whisper = { target: String(msg.target), meter: msg.meter, up: !!msg.up };
       return null;
     }
+    case "k.offer":
+      return offer(t, players, name, me, msg);
+    case "k.accept":
+      return accept(t, name, me, Number(msg.id));
+    case "k.decline": {
+      const o = t.offers.find((x) => x.id === Number(msg.id) && (x.to === me || x.from === me));
+      if (!o) return null;
+      t.offers = t.offers.filter((x) => x !== o);
+      if (o.to === me) say(t, `${name(me)} turned down your offer.`, o.from);
+      return null;
+    }
     default:
       return "Unknown message.";
   }
 }
 
-function decree(t: KingState, name: (id: string) => string, me: string, kind: string, target: string): string | null {
+/** The one action of a turn. */
+function action(t: KingState, name: Name, me: string, kind: string, target: string): string | null {
   const r = t.rulers[me];
   if (kind === "none") {
     r.decree = { kind };
     return null;
   }
-  const def = KING.decrees.find((d) => d.id === kind);
-  if (!def) return "There is no such decree.";
-  if (def.needs === "faction") {
-    const f = faction(t, target);
-    if (!f) return "Choose one of the factions in this game.";
-    apply(t, me, fx(kind === "court" ? `T-6 fav:${f.id}+2 pow:${f.id}+1` : `A-6 fav:${f.id}-3 pow:${f.id}-2`));
-    if (kind === "strike") say(t, `${name(me)} sent soldiers against ${factionDef(f.id).name}.`, null, "faction");
-    else say(t, `Your gifts please ${factionDef(f.id).name}.`, me, "good");
-    r.decree = { kind, target };
-    return null;
-  }
-  const other = t.rulers[target];
-  if (!other || target === me || !other.alive) return "Choose another ruler who is still on a throne.";
-  if (kind === "pact") {
-    if (pacted(t, me, target)) return "You already have a pact with them.";
-    if (other.inbox.some((e) => e.type === "pact" && e.from === me)) return "Your envoy is already on the way.";
-  }
-  if (def.cost) apply(t, me, fx(def.cost));
-  if (kind === "spy") {
-    if (has(other, "paranoid")) {
-      say(t, `Your spy was caught at ${name(target)}'s court. You learn nothing.`, me, "bad");
-      say(t, `You caught a spy from ${name(me)} in your court.`, target, "good");
+  const def = KING.actions.find((d) => d.id === kind);
+  if (!def) return "There is no such action.";
+  const c = KING.cost;
+  const pay = (code: string) => shift(t, me, { ...fx(code).m, ...fx(code).s }, { raw: true });
+
+  if (def.on === "self") {
+    if (kind === "muster") {
+      if (r.g < c.muster.g) return `You need ${c.muster.g} grain to feed new soldiers.`;
+      pay(`G-${c.muster.g} T-${c.muster.t} A+${c.muster.a}`);
+      say(t, "New soldiers take the oath.", me, "good");
     } else {
-      const truth = GOALS.find((g) => g.id === other.goal)!.name;
-      const decoy = pickOne(t, GOALS.filter((g) => g.id !== other.goal && (!g.multi || t.order.length > 1))).name;
-      r.intel[target] = { round: t.round, m: { ...other.m }, goals: rnd(t) < 0.5 ? [truth, decoy] : [decoy, truth] };
-      say(t, `Your spy reports from ${name(target)}'s court.`, me, "good");
+      if (r.m.a <= c.disband.a) return "You have too few soldiers to send any home.";
+      pay(`A-${c.disband.a} G+${c.disband.g}`);
+      shift(t, me, { p: c.disband.p });
+      say(t, "Your soldiers go home to the fields.", me, "good");
+    }
+  } else if (def.on === "faction") {
+    const f = liveFaction(t, target);
+    if (!f) return "Choose one of the factions still standing.";
+    apply(t, me, fx(kind === "court" ? `T-6 fav:${f.id}+2 pow:${f.id}+1` : `A-6 fav:${f.id}-3 pow:${f.id}-2`));
+    const fname = factionDef(f.id).name;
+    if (kind === "court") say(t, `Your gifts please ${fname}.`, me, "good");
+    else if (f.power > 0) say(t, `${name(me)} sent soldiers against ${fname}.`, null, "faction");
+    else {
+      // A faction with no power left is finished, and its land is anyone's.
+      f.broken = true;
+      const seat = t.map.find((p) => p.seat === f.id);
+      if (seat) seat.seat = null;
+      say(t, `${name(me)} has broken ${fname}. ${seat ? `${seat.name} lies empty.` : ""}`, null, "fall");
+    }
+  } else if (def.on === "empty" || def.on === "own" || def.on === "rival") {
+    const p = t.map[Number(target)];
+    if (!p || !Number.isInteger(Number(target))) return "Choose a province on the map.";
+    if (kind === "claim") {
+      if (p.owner || p.seat) return "That land is already held.";
+      if (!nextTo(t, me, p)) return "You can only claim land next to your own.";
+      if (r.w < c.claim.w) return `You need ${c.claim.w} timber to settle new land.`;
+      if (r.m.t <= c.claim.t) return `You need more than ${c.claim.t} gold to settle new land.`;
+      pay(`W-${c.claim.w} T-${c.claim.t}`);
+      shift(t, me, { n: 2 });
+      p.owner = me;
+      say(t, `${name(me)} has claimed ${p.name}.`, null, "land", me);
+    } else if (kind === "fortify") {
+      if (p.owner !== me) return "You can only build on your own land.";
+      if (p.fort) return "There is already a fort there.";
+      if (r.w < c.fortify.w) return `You need ${c.fortify.w} timber to build a fort.`;
+      pay(`W-${c.fortify.w}`);
+      p.fort = true;
+      say(t, `${name(me)} has built a fort at ${p.name}.`, null, "land", me);
+    } else {
+      const owner = p.owner ? t.rulers[p.owner] : null;
+      if (!owner?.alive || p.owner === me) return "Choose a province held by another ruler.";
+      if (p.capital) return "A capital cannot be taken by force. Only its own people can bring a crown down.";
+      if (!nextTo(t, me, p)) return "You can only march on land next to your own.";
+      if (r.m.a <= c.attack.a) return "You have no army to send.";
+      if (owner.inbox.some((e) => e.type === "attack" && e.province === p.id)) return "An army is already marching on it.";
+      pay(`A-${c.attack.a}`);
+      owner.inbox.push({ type: "attack", from: me, province: p.id });
+      say(t, `Your army marches on ${p.name}.`, me);
     }
   } else {
-    other.inbox.push({ type: kind as Envoy["type"], from: me });
-    const sent: Record<string, string> = { gift: `Your gold is on its way to ${name(target)}.`, pact: `Your envoy rides to ${name(target)} with the offer of a pact.`, raid: `Your raiders ride for ${name(target)}'s border.`, rumours: `Your whisperers set to work on ${name(target)}'s good name.` };
-    say(t, sent[kind], me);
+    const other = t.rulers[target];
+    if (!other || target === me || !other.alive) return "Choose another ruler who is still on a throne.";
+    if (kind === "pact") {
+      if (pacted(t, me, target)) return "You already have a pact with them.";
+      if (other.inbox.some((e) => e.type === "pact" && e.from === me)) return "Your envoy is already on the way.";
+    }
+    if (kind === "raid" && !neighbours(t, me).includes(target)) return "You can only raid a ruler whose land touches yours.";
+    if (kind === "raid") pay("A-3");
+    if (kind === "rumours" || kind === "spy") pay("T-4");
+    if (kind === "spy") {
+      if (has(other, "paranoid")) {
+        say(t, `Your spy was caught at ${name(target)}'s court. You learn nothing.`, me, "bad");
+        say(t, `You caught a spy from ${name(me)} in your court.`, target, "good");
+      } else {
+        const truth = GOALS.find((g) => g.id === other.goal)!.name;
+        const decoy = pickOne(t, GOALS.filter((g) => g.id !== other.goal && (!g.multi || t.order.length > 1))).name;
+        r.intel[target] = { round: t.round, m: { ...other.m }, g: other.g, w: other.w, goals: rnd(t) < 0.5 ? [truth, decoy] : [decoy, truth] };
+        say(t, `Your spy reports from ${name(target)}'s court.`, me, "good");
+      }
+    } else {
+      other.inbox.push({ type: kind as Envoy["type"], from: me });
+      const sent: Record<string, string> = { pact: `Your envoy rides to ${name(target)} with the offer of a pact.`, raid: `Your raiders ride for ${name(target)}'s border.`, rumours: `Your whisperers set to work on ${name(target)}'s good name.` };
+      say(t, sent[kind], me);
+    }
   }
   r.decree = { kind, target };
   return null;
+}
+
+// ---------------------------------------------------------------- deals
+
+const PACK: (keyof Pack)[] = ["g", "w", "t", "a"];
+const packOf = (x: any): Pack => {
+  const out: Pack = { g: 0, w: 0, t: 0, a: 0 };
+  for (const k of PACK) out[k] = clamp(Math.floor(Number(x?.[k]) || 0), 0, KING.dealMax);
+  return out;
+};
+const empty = (p: Pack) => PACK.every((k) => !p[k]);
+const packText = (p: Pack, lent = false) => PACK.filter((k) => p[k]).map((k) => `${p[k]} ${k === "t" ? "gold" : k === "a" ? (lent ? "soldiers on loan" : "soldiers") : NAMES[k]}`).join(", ") || "nothing";
+/** Nobody may hand over their last coin or their last soldier: that would be giving away the throne. */
+const affords = (r: Ruler, p: Pack) => r.g >= p.g && r.w >= p.w && r.m.t > p.t && r.m.a > p.a;
+
+function offer(t: KingState, players: Who[], name: Name, me: string, msg: any): string | null {
+  const r = t.rulers[me];
+  const to = String(msg.to);
+  const other = t.rulers[to];
+  if (!r.alive) return "You have lost your throne.";
+  if (!other?.alive || to === me) return "Choose another ruler who is still on a throne.";
+  const give = packOf(msg.give);
+  const want = packOf(msg.want);
+  if (empty(give) && empty(want)) return "Put something in the deal.";
+  if (!affords(r, give)) return "You do not have that much to give.";
+  if (t.offers.filter((o) => o.from === me).length >= 3) return "You have three offers out already. Withdraw one first.";
+  const o: Offer = { id: t.nextId++, from: me, to, give, want, loan: !!msg.loan && (give.a > 0 || want.a > 0) };
+  t.offers = t.offers.filter((x) => !(x.from === me && x.to === to)); // a new offer replaces the last one to the same ruler
+  t.offers.push(o);
+  // The computer makes up its mind at once.
+  if (players.find((p) => p.id === to)?.bot) {
+    if (botLikes(t, to, o)) accept(t, name, to, o.id);
+    else {
+      t.offers = t.offers.filter((x) => x !== o);
+      say(t, `${name(to)} turned down your offer.`, me);
+    }
+  }
+  return null;
+}
+
+function accept(t: KingState, name: Name, me: string, id: number): string | null {
+  const o = t.offers.find((x) => x.id === id && x.to === me);
+  if (!o) return "That offer is no longer on the table.";
+  const a = t.rulers[o.from];
+  const b = t.rulers[me];
+  t.offers = t.offers.filter((x) => x !== o);
+  if (!a.alive || !b.alive) return "That offer is no longer on the table.";
+  if (!affords(a, o.give)) return `${name(o.from)} no longer has what they offered.`;
+  if (!affords(b, o.want)) return "You do not have what they are asking for.";
+  const send = (from: string, to: string, p: Pack) => {
+    shift(t, from, { g: -p.g, w: -p.w, t: -p.t, a: -p.a }, { raw: true });
+    shift(t, to, { g: p.g, w: p.w, t: p.t, a: p.a }, { raw: true });
+    // The people notice grain leaving, and the lords notice timber leaving.
+    if (p.g >= 5) (shift(t, from, { p: -2 }), shift(t, to, { p: 2 }));
+    if (p.w >= 5) (shift(t, from, { n: -2 }), shift(t, to, { n: 2 }));
+    if (!empty(p)) hit(t, to, from);
+  };
+  send(o.from, me, o.give);
+  send(me, o.from, o.want);
+  if (o.loan) {
+    if (o.give.a) t.loans.push({ from: o.from, to: me, a: o.give.a, due: t.round + KING.loanSeasons });
+    if (o.want.a) t.loans.push({ from: me, to: o.from, a: o.want.a, due: t.round + KING.loanSeasons });
+  }
+  const A = name(o.from);
+  const B = name(me);
+  say(t, empty(o.want) ? `${A} sent ${B} ${packText(o.give, o.loan)}.` : empty(o.give) ? `${B} sent ${A} ${packText(o.want, o.loan)}.` : `${A} and ${B} struck a deal: ${packText(o.give, o.loan)} for ${packText(o.want, o.loan)}.`, null, "deal");
+  return null;
+}
+
+/** Would a computer ruler take this deal? Only if it is fair and leaves them safe. */
+function botLikes(t: KingState, id: string, o: Offer): boolean {
+  const r = t.rulers[id];
+  if (!affords(r, o.want)) return false;
+  const worth = (p: Pack) => p.g + p.w + p.t * 1.2 + p.a * 1.5;
+  const after = { ...r.m, t: r.m.t + o.give.t - o.want.t, a: r.m.a + o.give.a - o.want.a };
+  if (M.some((k) => after[k] < 22 || after[k] > 78)) return false;
+  if (r.g - o.want.g + o.give.g < 8) return false;
+  return worth(o.give) >= worth(o.want);
 }
 
 // ---------------------------------------------------------------- the bots
@@ -577,40 +990,57 @@ function decree(t: KingState, name: (id: string) => string, me: string, kind: st
 /** How dangerous a set of bars is: nothing in the middle, a lot near either end. */
 const danger = (m: Record<Meter, number>) => M.reduce((sum, k) => sum + ((m[k] - 50) / 50) ** 2, 0);
 
-function botTurn(t: KingState, name: (id: string) => string, id: string) {
+function botTurn(t: KingState, name: Name, id: string, bots: Set<string>) {
   const r = t.rulers[id];
+  // Short of grain with gold to spare, a computer ruler looks for someone to buy from.
+  if (r.g < 8 && r.m.t > 40) {
+    const sellers = living(t).filter((o) => o !== id && !t.offers.some((x) => x.from === id));
+    if (sellers.length) {
+      const to = pickOne(t, sellers);
+      const o: Offer = { id: t.nextId++, from: id, to, give: { g: 0, w: 0, t: 8, a: 0 }, want: { g: 8, w: 0, t: 0, a: 0 }, loan: false };
+      t.offers.push(o);
+      if (bots.has(to)) botLikes(t, to, o) ? accept(t, name, to, o.id) : (t.offers = t.offers.filter((x) => x !== o));
+    }
+  }
   const weigh = (h: HandCard) =>
-    choicesOf(h, name).map((o, i) => {
+    choicesOf(t, h, name).map((o, i) => {
       const after = { ...r.m };
       const p = o.c?.lose ? (o.c.odds ?? 50) / 100 : 1;
       const scale = h.env ? 1 : KING.cardScale;
       for (const k of M) after[k] += ((o.e.m[k] ?? 0) * p + (o.c?.lose?.e.m[k] ?? 0) * (1 - p)) * scale;
-      return { h, i, score: danger(after) + rnd(t) * 0.08 };
+      const hungry = r.g + (o.e.s.g ?? 0) < 6 ? 0.15 : 0;
+      return { i, score: danger(after) + hungry + rnd(t) * 0.08 };
     });
-  const best = (list: ReturnType<typeof weigh>) => list.sort((a, b) => a.score - b.score)[0];
-  for (const h of r.hand) if (h.env && h.picked === null) resolveCard(t, name, id, h, best(weigh(h)).i);
-  if (!playedCard(r)) {
-    const pick = best(r.hand.filter((h) => isCourt(h) && h.picked === null).flatMap(weigh));
-    if (pick) resolveCard(t, name, id, pick.h, pick.i);
-  }
+  for (const h of r.hand) if (h.picked === null) resolveCard(t, name, id, h, weigh(h).sort((a, b) => a.score - b.score)[0].i);
   if (r.decree) return;
+
+  const c = KING.cost;
   const others = living(t).filter((o) => o !== id);
   const strangers = others.filter((o) => !pacted(t, id, o));
+  const near = neighbours(t, id).filter((o) => !pacted(t, id, o));
+  const open = t.map.filter((p) => !p.owner && !p.seat && nextTo(t, id, p));
+  const mine = land(t, id);
   const roll = rnd(t);
   let error: string | null = "none";
-  if (roll < 0.3) error = "none";
-  else if (others.length && r.m.t > 68) error = decree(t, name, id, "gift", pickOne(t, others));
-  else if (strangers.length && r.m.a > 60) error = decree(t, name, id, "raid", pickOne(t, strangers));
-  else if (strangers.length && roll < 0.5) error = decree(t, name, id, "pact", pickOne(t, strangers));
-  else if (strangers.length && roll < 0.8 && r.m.t > 30) error = decree(t, name, id, "rumours", pickOne(t, strangers));
-  else if (r.m.a > 62) error = decree(t, name, id, "strike", pickOne(t, t.factions).id);
-  else if (r.m.t > 40) error = decree(t, name, id, "court", pickOne(t, t.factions).id);
+  // Land first if it can be afforded, and the kind it is short of.
+  const wanted = open.sort((a, b) => Number(b.terrain === (r.g < 12 ? "farm" : "forest")) - Number(a.terrain === (r.g < 12 ? "farm" : "forest")))[0];
+  if (wanted && r.w >= c.claim.w && r.m.t > 40 && mine.length < 7 && roll < 0.7) error = action(t, name, id, "claim", String(wanted.id));
+  else if (r.m.a > 68 && r.g < 20) error = action(t, name, id, "disband", "");
+  else if (r.m.a < 35 && r.g >= 12 && r.m.t > 35) error = action(t, name, id, "muster", "");
+  else if (roll < 0.25) error = "none";
+  else if (near.length && r.m.a > 62 && roll < 0.45) {
+    const prize = t.map.filter((p) => p.owner && near.includes(p.owner) && !p.capital && nextTo(t, id, p));
+    error = prize.length && roll < 0.35 ? action(t, name, id, "attack", String(pickOne(t, prize).id)) : action(t, name, id, "raid", pickOne(t, near));
+  } else if (strangers.length && roll < 0.55) error = action(t, name, id, "pact", pickOne(t, strangers));
+  else if (strangers.length && roll < 0.7 && r.m.t > 30) error = action(t, name, id, "rumours", pickOne(t, strangers));
+  else if (r.m.a > 62 && t.factions.some((f) => !f.broken)) error = action(t, name, id, "strike", pickOne(t, t.factions.filter((f) => !f.broken)).id);
+  else if (r.m.t > 45 && t.factions.some((f) => !f.broken)) error = action(t, name, id, "court", pickOne(t, t.factions.filter((f) => !f.broken)).id);
   if (error) r.decree = { kind: "none" };
 }
 
 // ---------------------------------------------------------------- the end of a season
 
-/** The season ends early once every player who is here has finished. */
+/** The season ends once every player who is here has ended their turn. */
 function advance(t: KingState, players: Who[], now: number) {
   if (t.over) return;
   const here = players.filter((p) => !p.bot && p.connected !== false && t.rulers[p.id]);
@@ -634,21 +1064,18 @@ export const kingAlarm = (t: KingState): number | null => (t.over ? null : t.dea
 function endSeason(t: KingState, players: Who[], now: number) {
   const name = label(players);
   const bots = new Set(players.filter((p) => p.bot).map((p) => p.id));
+  t.offers = [];
 
   // Anyone who did not finish has it finished for them.
   for (const id of living(t)) {
     const r = t.rulers[id];
-    if (bots.has(id)) botTurn(t, name, id);
+    if (bots.has(id)) botTurn(t, name, id, bots);
     else {
-      // Whatever was sent must be answered, and one card must be played: the council does it at random.
-      const open = r.hand.filter((h) => h.picked === null);
-      const court = open.filter(isCourt);
-      const forced = open.filter((h) => h.env);
-      if (!playedCard(r) && court.length) forced.push(pickOne(t, court));
-      for (const h of forced) {
-        const options = choicesOf(h, name);
+      for (const h of r.hand) {
+        if (h.picked !== null) continue;
+        const options = choicesOf(t, h, name);
         resolveCard(t, name, id, h, Math.floor(rnd(t) * options.length), true);
-        say(t, `You did not answer in time, so your council chose for you: \u201c${options[h.picked!].label}\u201d. ${h.say}`, id, "bad");
+        say(t, `You did not answer in time, so your council chose for you: “${options[h.picked!].label}”. ${h.say}`, id, "bad");
       }
     }
     r.decree ??= { kind: "none" };
@@ -658,11 +1085,9 @@ function endSeason(t: KingState, players: Who[], now: number) {
   for (const id of t.order) {
     const w = t.rulers[id].whisper;
     if (!w || w === "none" || !t.rulers[w.target]?.alive) continue;
-    const d = apply(t, w.target, { m: { [w.meter]: w.up ? KING.whisper : -KING.whisper }, fav: {}, pow: {}, help: 0, threat: 0 });
+    const d = shift(t, w.target, { [w.meter]: w.up ? KING.whisper : -KING.whisper });
     hit(t, w.target, id);
-    const bar = METERS.find((x) => x.id === w.meter)!.name;
-    const moved = d[w.meter] ?? 0;
-    say(t, `${has(t.rulers[w.target], "paranoid") ? `${name(id)}, in exile, whispers` : "Somebody in exile whispers"} against you at court: ${bar} ${moved >= 0 ? "+" : ""}${moved}.`, w.target, "bad");
+    say(t, `${has(t.rulers[w.target], "paranoid") ? `${name(id)}, in exile, whispers` : "Somebody in exile whispers"} against you at court: ${NAMES[w.meter]} ${signed(d[w.meter] ?? 0)}.`, w.target, "bad");
   }
 
   theFactions(t, name);
@@ -679,8 +1104,10 @@ function endSeason(t: KingState, players: Who[], now: number) {
     r.fell = { meter: k, high };
     r.inbox = [];
     t.pacts = t.pacts.filter((x) => x.a !== id && x.b !== id);
+    t.loans = t.loans.filter((x) => x.from !== id && x.to !== id);
+    for (const p of land(t, id)) Object.assign(p, { owner: null, capital: false, fort: false });
     const meter = METERS.find((x) => x.id === k)!;
-    say(t, `${name(id)} has fallen. ${high ? meter.highThem : meter.lowThem}`, null, "fall");
+    say(t, `${name(id)} has fallen. ${high ? meter.highThem : meter.lowThem} Their land lies empty.`, null, "fall");
     for (const by of r.hitBy) {
       t.rulers[by].broke++;
       say(t, `Your hand was in ${name(id)}'s fall.`, by, "good");
@@ -694,44 +1121,84 @@ function endSeason(t: KingState, players: Who[], now: number) {
   if (t.round >= t.rounds || peopleGone || (t.order.length > 1 && left.length <= 1)) return finish(t, name);
   t.round++;
   say(t, `Season ${t.round} of ${t.rounds} begins.`, null, "season");
-  // Taxes and recruits come in with the new season, too late to save a throne that has just fallen.
-  for (const id of left) apply(t, id, fx(KING.income));
+  // The harvest and the recruits come in with the new season, too late to save a throne that has just fallen.
+  theHarvest(t);
+  for (const id of left) shift(t, id, { a: KING.recruits }, { raw: true });
+  // Lent soldiers fall due.
+  for (const loan of t.loans.filter((x) => x.due <= t.round)) t.rulers[loan.to].inbox.push({ type: "due", from: loan.from, amount: loan.a });
+  t.loans = t.loans.filter((x) => x.due > t.round);
   for (const id of t.order) deal(t, id);
   unmask(t, name);
   t.deadline = t.timerSec ? now + t.timerSec * 1000 : null;
 }
 
-/** The factions grow or fade, and now and then do something to somebody. */
-function theFactions(t: KingState, name: (id: string) => string) {
+/** What a ruler's land gives and what their kingdom uses in one season. */
+export function ledger(t: KingState, id: string) {
+  const mine = land(t, id).filter((p) => !p.blight);
+  const count = (k: Terrain) => mine.filter((p) => p.terrain === k).length;
+  return {
+    grain: count("farm") * KING.yields.farm - KING.eat.base - land(t, id).length * KING.eat.province,
+    timber: count("forest") * KING.yields.forest - KING.wood,
+    gold: count("hills") * KING.yields.hills,
+  };
+}
+
+/** The land gives, the kingdom eats, and an empty store hurts. */
+function theHarvest(t: KingState) {
+  for (const id of living(t)) {
+    const r = t.rulers[id];
+    const l = ledger(t, id);
+    const hungry = r.g + l.grain < 0;
+    const bare = r.w + l.timber < 0;
+    shift(t, id, { g: l.grain, w: l.timber, t: l.gold }, { raw: true });
+    if (hungry) {
+      shift(t, id, fx(KING.hunger).m);
+      say(t, "Your granaries are empty. The people and the army go hungry.", id, "bad");
+    }
+    if (bare) {
+      shift(t, id, fx(KING.rot).m);
+      say(t, "You have no timber. Roofs leak and walls crumble, and the lords complain.", id, "bad");
+    }
+  }
+}
+
+/** The factions grow or fade, and now and then do something to somebody, most often a neighbour. */
+function theFactions(t: KingState, name: Name) {
   for (const f of t.factions) {
+    if (f.broken) continue;
     const def = factionDef(f.id);
     const before = f.power;
     const x = rnd(t);
     if (x < def.up) f.power = Math.min(10, f.power + 1);
-    else if (x > 0.82) f.power = Math.max(0, f.power - 1);
+    else if (x > 0.82) f.power = Math.max(1, f.power - 1);
     const alive = living(t);
     if (f.power >= 10) {
       say(t, def.apex.say, null, "faction");
       for (const id of alive) {
         if ((f.fav[id] ?? 0) >= 3) say(t, `${def.name} remembers its friends. You are spared.`, id, "good");
-        else apply(t, id, def.apex.e, { jitter: true });
+        else shift(t, id, def.apex.e.m, { jitter: true });
       }
       f.power = 5;
       continue;
     }
     if (before < 8 && f.power >= 8) say(t, `${def.name} is growing dangerously strong.`, null, "faction");
     if (!alive.length || rnd(t) >= 0.2 + f.power * 0.05) continue;
-    const target = pickOne(t, alive);
+    const seat = t.map.find((p) => p.seat === f.id);
+    const target = weighted(t, alive, (id) => (seat && nextTo(t, id, seat) ? 3 : 1));
     const harm = rnd(t) < clamp(def.lean - (f.fav[target] ?? 0) * 0.12, 0.05, 0.95);
     const move = harm ? def.harm : def.help;
-    apply(t, target, move.e, { jitter: true, scale: 0.6 + f.power * 0.08 });
+    shift(t, target, move.e.m, { jitter: true, scale: 0.6 + f.power * 0.08 });
     say(t, move.say.replace("{R}", name(target)), null, harm ? "faction" : "boon");
   }
 }
 
-/** The crisis creeps closer, and strikes everyone three times unless it is held back. */
+/** The crisis creeps closer, strikes everyone three times unless it is held back, and spreads across the map. */
 function theCrisis(t: KingState) {
   const c = t.crisis;
+  if (c.clearAt !== null && t.round >= c.clearAt) {
+    for (const p of t.map) p.blight = false;
+    c.clearAt = null;
+  }
   if (c.done) return;
   const def = crisisDef(t);
   c.threat = Math.max(0, c.threat + (100 / t.rounds) * 1.15 + rnd(t) * 6 - 3);
@@ -740,10 +1207,15 @@ function theCrisis(t: KingState) {
     say(t, def.strikes[c.strikes - 1], null, "crisis");
     for (const id of living(t)) {
       const shielded = def.shield && t.rulers[id].m[def.shield] >= 60;
-      apply(t, id, def.e, { jitter: true, scale: KING.blows[c.strikes - 1] * (shielded ? 0.5 : 1) });
-      if (shielded) say(t, `Your ${METERS.find((x) => x.id === def.shield)!.name} softens the blow.`, id, "good");
+      shift(t, id, def.e.m, { jitter: true, scale: KING.blows[c.strikes - 1] * (shielded ? 0.5 : 1) });
+      if (shielded) say(t, `Your ${NAMES[def.shield!]} softens the blow.`, id, "good");
     }
-    if (c.strikes === 3) c.done = true;
+    // It spreads from where it came in. Land it has reached gives nothing until it has passed.
+    for (const p of t.map) if (dist(p, t.map[c.origin]) <= c.strikes) p.blight = true;
+    if (c.strikes === 3) {
+      c.done = true;
+      c.clearAt = t.round + 2;
+    }
   }
 }
 
@@ -756,8 +1228,10 @@ export function goalMet(t: KingState, id: string): boolean {
     case "peoples": return r.alive && r.m.p >= 70;
     case "courtier": return r.alive && r.m.n >= 70;
     case "balanced": return r.alive && M.every((k) => r.m[k] >= 35 && r.m[k] <= 65);
-    case "servant": return (faction(t, r.goalFaction ?? "")?.power ?? 0) >= 7;
+    case "servant": return (liveFaction(t, r.goalFaction ?? "")?.power ?? 0) >= 7;
     case "saviour": return r.helps >= 3;
+    case "landlord": return r.alive && land(t, id).length >= 6;
+    case "granary": return r.alive && r.g >= 40;
     case "lastcrown": return r.alive && left.length === 1;
     case "kingbreaker": return r.broke >= 1;
     case "peacemaker": return r.alive && !r.oathbreaker && t.pacts.some((x) => x.a === id || x.b === id);
@@ -765,9 +1239,10 @@ export function goalMet(t: KingState, id: string): boolean {
   }
 }
 
-function finish(t: KingState, name: (id: string) => string) {
+function finish(t: KingState, name: Name) {
   t.over = true;
   t.deadline = null;
+  t.offers = [];
   const c = t.crisis;
   // Only a crisis that was outlasted counts as held back, not one the game ended too early to meet.
   if (!c.done && t.round >= t.rounds) {
@@ -782,7 +1257,8 @@ function finish(t: KingState, name: (id: string) => string) {
     const met = goalMet(t, id);
     const hero = most >= 2 && r.helps === most;
     const averted = c.averted && r.alive;
-    return { id, seasons, alive: r.alive, goalMet: met, hero, broke: r.broke, averted, glory: seasons * g.season + (r.alive ? g.throne : 0) + (met ? g.goal : 0) + (hero ? g.hero : 0) + r.broke * g.broke + (averted ? g.averted : 0) };
+    const held = land(t, id).length;
+    return { id, seasons, alive: r.alive, goalMet: met, hero, broke: r.broke, averted, land: held, glory: seasons * g.season + (r.alive ? g.throne : 0) + (met ? g.goal : 0) + (hero ? g.hero : 0) + r.broke * g.broke + (averted ? g.averted : 0) + held * g.province };
   });
   rows.sort((a, b) => b.glory - a.glory || Number(b.alive) - Number(a.alive));
   const winners = rows.filter((x) => x.glory === rows[0].glory && x.alive === rows[0].alive).map((x) => x.id);
@@ -794,20 +1270,22 @@ function finish(t: KingState, name: (id: string) => string) {
 
 type Hint = { k: string; dir: "up" | "down" | "?" };
 
-/** The arrows on a choice: which bars it moves and which way, but never by how much. */
+/** The arrows on a choice: which bars and stores it moves and which way, but never by how much. */
 function hints(t: KingState, o: { e: Effects; risky?: boolean; c?: Choice }, env: boolean): { arrows: Hint[]; notes: string[] } {
   const arrows: Hint[] = [];
   const other = o.c?.lose?.e;
-  for (const k of M) {
-    const a = o.e.m[k] ?? 0;
-    const b = other ? (other.m[k] ?? 0) : a;
-    if (!a && !b) continue;
-    const dir = env && o.risky ? "?" : a > 0 && b > 0 ? "up" : a < 0 && b < 0 ? "down" : "?";
-    arrows.push({ k, dir });
-  }
+  const both = (pick: (e: Effects) => number | undefined, k: string) => {
+    const a = pick(o.e) ?? 0;
+    const b = other ? (pick(other) ?? 0) : a;
+    if (!a && !b) return;
+    arrows.push({ k, dir: env && o.risky ? "?" : a > 0 && b > 0 ? "up" : a < 0 && b < 0 ? "down" : "?" });
+  };
+  for (const k of M) both((e) => e.m[k], k);
+  for (const k of ["g", "w"] as Stock[]) both((e) => e.s[k], k);
   const notes: string[] = [];
   const all = other ? [o.e, other] : [o.e];
   for (const f of t.factions) {
+    if (f.broken) continue;
     const fav = all.map((e) => e.fav[f.id] ?? 0);
     const pow = all.map((e) => e.pow[f.id] ?? 0);
     const nm = factionDef(f.id).name;
@@ -818,6 +1296,8 @@ function hints(t: KingState, o: { e: Effects; risky?: boolean; c?: Choice }, env
   }
   if (all.every((e) => e.help > 0)) notes.push("holds back the crisis");
   if (all.every((e) => e.threat > 0)) notes.push("makes the crisis worse");
+  if (all.some((e) => Object.keys(e.nbr).length)) notes.push("your neighbours will feel it");
+  if (all.some((e) => Object.keys(e.all).length)) notes.push("every other ruler will feel it");
   return { arrows, notes };
 }
 
@@ -827,7 +1307,7 @@ function standing(r: Ruler): "steady" | "shaky" | "brink" | "fallen" {
   return edge <= KING.brink ? "brink" : edge <= KING.shaky ? "shaky" : "steady";
 }
 
-const goalView = (t: KingState, r: Ruler) => {
+const goalView = (r: Ruler) => {
   const g = GOALS.find((x) => x.id === r.goal)!;
   return { name: g.name, text: g.text.replace("{F}", r.goalFaction ? factionDef(r.goalFaction).name : "a faction") };
 };
@@ -836,7 +1316,11 @@ const traitView = (r: Ruler) => r.traits.map((id) => TRAITS.find((x) => x.id ===
 export function kingView(t: KingState, players: Who[], me: string, now: number) {
   const mine = t.rulers[me];
   const name = label(players);
-  const turn = (r: Ruler) => (!r.alive ? (r.whisper === null ? "whisper" : "done") : urgentLeft(r) ? "urgent" : !playedCard(r) ? "card" : r.decree === null ? "decree" : "done");
+  const turn = (r: Ruler) => (!r.alive ? (r.whisper === null ? "whisper" : "done") : urgentLeft(r) ? "urgent" : eventOf(r)?.picked === null ? "card" : r.decree === null ? "decree" : "done");
+  const cardKind = (id: string) => {
+    const def = cardById(id)!;
+    return def.crisis ? "crisis" : def.faction ? def.faction : def.trait ? "trait" : "court";
+  };
   return {
     round: t.round,
     rounds: t.rounds,
@@ -847,19 +1331,24 @@ export function kingView(t: KingState, players: Who[], me: string, now: number) 
       ? {
           alive: mine.alive,
           m: mine.m,
+          g: mine.g,
+          w: mine.w,
+          /** What the land gives and the kingdom uses, each season. */
+          ledger: ledger(t, me),
+          neighbours: mine.alive ? neighbours(t, me) : [],
           traits: traitView(mine),
-          goal: goalView(t, mine),
-          /** What the ruler has to do next: answer what was sent, play a card, decree, or nothing. */
+          goal: goalView(mine),
+          /** What the ruler has to do next: answer what was sent, face the event, act, or nothing. */
           turn: turn(mine),
           hand: mine.hand.map((h) => {
-            const spec = h.env ? envoySpec(h.env, name(h.env.from)) : null;
+            const spec = h.env ? envoySpec(t, h.env, name(h.env.from)) : null;
             const def = h.card ? cardById(h.card)! : null;
-            const options = choicesOf(h, name);
+            const options = choicesOf(t, h, name);
             return {
               uid: h.uid,
               urgent: !!h.env,
               title: spec?.title ?? def!.title,
-              kind: h.env ? h.env.type : def!.crisis ? "crisis" : def!.faction ? def!.faction : def!.trait ? "trait" : "court",
+              kind: h.env ? h.env.type : cardKind(h.card!),
               from: h.env ? name(h.env.from) : def!.crisis ? crisisDef(t).name : def!.faction ? factionDef(def!.faction).name : "Your court",
               text: spec?.text ?? def!.text,
               picked: h.picked,
@@ -876,22 +1365,26 @@ export function kingView(t: KingState, players: Who[], me: string, now: number) 
           done: done(mine),
           fell: mine.fell ? { round: mine.fellRound, text: mine.fell.high ? METERS.find((x) => x.id === mine.fell!.meter)!.high : METERS.find((x) => x.id === mine.fell!.meter)!.low } : null,
           intel: Object.entries(mine.intel).map(([id, x]) => ({ id, ...x })),
+          loans: t.loans.filter((x) => x.from === me || x.to === me),
         }
       : null,
     rulers: t.order.map((id) => {
       const r = t.rulers[id];
       const open = t.over || id === me || (!!mine && pacted(t, me, id));
-      return { id, alive: r.alive, standing: standing(r), done: done(r), pact: !!mine && pacted(t, me, id), fellRound: r.fellRound, m: open ? r.m : null };
+      return { id, alive: r.alive, standing: standing(r), done: done(r), pact: !!mine && pacted(t, me, id), fellRound: r.fellRound, land: land(t, id).length, m: open ? r.m : null, g: open ? r.g : null, w: open ? r.w : null };
     }),
-    factions: t.factions.map((f) => ({ id: f.id, name: factionDef(f.id).name, blurb: factionDef(f.id).blurb, power: f.power, fav: f.fav[me] ?? 0 })),
-    crisis: { name: crisisDef(t).name, threat: clamp(Math.round(t.crisis.threat), 0, 100), strikes: t.crisis.strikes, done: t.crisis.done, averted: t.crisis.averted },
+    size: t.size,
+    map: t.map.map((p) => ({ id: p.id, q: p.q, r: p.r, name: p.name, terrain: p.terrain, owner: p.owner, capital: p.capital, seat: p.seat, fort: p.fort, blight: p.blight })),
+    factions: t.factions.map((f) => ({ id: f.id, name: factionDef(f.id).name, blurb: factionDef(f.id).blurb, power: f.power, broken: !!f.broken, fav: f.fav[me] ?? 0 })),
+    crisis: { name: crisisDef(t).name, threat: clamp(Math.round(t.crisis.threat), 0, 100), strikes: t.crisis.strikes, done: t.crisis.done, averted: t.crisis.averted, origin: t.crisis.origin },
+    offers: t.offers.filter((o) => o.from === me || o.to === me),
     news: t.news.filter((n) => n.to === null || n.to === me).map((n) => ({ id: n.id, round: n.round, text: n.text, kind: n.kind ?? "", mine: n.to !== null, who: n.who ?? null })),
     result: t.result
       ? {
           winners: t.result.winners,
           rows: t.result.rows.map((x) => {
             const r = t.rulers[x.id];
-            return { ...x, goal: goalView(t, r), traits: traitView(r).map((tr) => tr.name), m: r.m, helps: r.helps, fellRound: r.fellRound, fell: r.fell ? `${METERS.find((k) => k.id === r.fell!.meter)!.name} ${r.fell.high ? "too high" : "ran out"}` : null };
+            return { ...x, goal: goalView(r), traits: traitView(r).map((tr) => tr.name), m: r.m, helps: r.helps, fellRound: r.fellRound, fell: r.fell ? `${METERS.find((k) => k.id === r.fell!.meter)!.name} ${r.fell.high ? "too high" : "ran out"}` : null };
           }),
         }
       : null,

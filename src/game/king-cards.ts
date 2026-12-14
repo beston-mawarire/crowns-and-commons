@@ -7,6 +7,9 @@
 //   pow:<faction>      how strong that faction is:          "pow:cult-1"
 //   help               a hand against the crisis:           "help+1"
 //   threat             makes the crisis worse:              "threat+4"
+//   G W                Grain and timber in the stores:      "G+8 W-5"
+//   nbr:<bar or good>  the same, for every ruler whose land touches yours:   "nbr:G-4"
+//   all:<bar or good>  the same, for every other ruler:                      "all:T+3"
 // A faction code does nothing in a game that faction is not part of.
 
 export type Meter = "t" | "a" | "p" | "n";
@@ -34,8 +37,17 @@ export const METERS: { id: Meter; name: string; low: string; high: string; lowTh
     highThem: "The lords took over everything, and keep the crown locked in a tower." },
 ];
 
+export type Stock = "g" | "w";
+/** Something that can go up or down: one of the four bars, or one of the two stores. */
+export type Amounts = Partial<Record<Meter | Stock, number>>;
+
 export interface Effects {
   m: Partial<Record<Meter, number>>;
+  /** Grain and timber. */
+  s: Partial<Record<Stock, number>>;
+  /** What it does to the rulers next door, and to every other ruler. */
+  nbr: Amounts;
+  all: Amounts;
   fav: Record<string, number>;
   pow: Record<string, number>;
   help: number;
@@ -56,6 +68,10 @@ export interface Choice {
 }
 
 export interface Card {
+  /** Only dealt to a ruler whose earlier choices set this up. */
+  needs?: string;
+  /** Only dealt to a ruler who holds land of this kind. */
+  terrain?: "farm" | "forest" | "hills";
   id: string;
   /** The few words on the face of the card. */
   title: string;
@@ -70,13 +86,20 @@ export interface Card {
 }
 
 export function fx(code: string): Effects {
-  const e: Effects = { m: {}, fav: {}, pow: {}, help: 0, threat: 0 };
+  const e: Effects = { m: {}, s: {}, nbr: {}, all: {}, fav: {}, pow: {}, help: 0, threat: 0 };
+  const put = (into: Amounts, letter: string, n: number) => {
+    if (!/^[TAPNGW]$/.test(letter)) throw new Error(`Bad effect in "${code}"`);
+    into[letter.toLowerCase() as Meter | Stock] = n;
+  };
   for (const token of code.split(/\s+/).filter(Boolean)) {
     const hit = token.match(/^([A-Za-z:]+)([+-]\d+)$/);
     if (!hit) throw new Error(`Bad effect "${token}" in "${code}"`);
     const [, key, amount] = hit;
     const n = Number(amount);
     if (/^[TAPN]$/.test(key)) e.m[key.toLowerCase() as Meter] = n;
+    else if (/^[GW]$/.test(key)) e.s[key.toLowerCase() as Stock] = n;
+    else if (key.startsWith("nbr:")) put(e.nbr, key.slice(4), n);
+    else if (key.startsWith("all:")) put(e.all, key.slice(4), n);
     else if (key.startsWith("fav:")) e.fav[key.slice(4)] = n;
     else if (key.startsWith("pow:")) e.pow[key.slice(4)] = n;
     else if (key === "help") e.help = n;
@@ -410,6 +433,105 @@ export const CARDS: Card[] = [
     pick("Send him away", "The court thinks you have lost your nerve.", "N-2"),
   ], { trait: "lucky" }),
 
+  // ---- grain, timber and the land itself
+  card("rats", "Rats in the granary", "Rats have got into the granary. Half the grain is spoiled.", [
+    pick("Burn the bad grain", "The smoke hangs over the city, but the bread is clean.", "G-6 P+3"),
+    pick("Bring in rat-catchers", "They are dear, and good at it.", "T-6"),
+    pick("Sell the bad grain quickly", "It is sold before anyone looks closely.", "G-8 T+8 P-5"),
+  ]),
+  card("loggers", "The old forest", "Loggers want to cut down the old forest.", [
+    pick("Let them", "The timber yards are full. The forest folk are homeless.", "W+10 P-5"),
+    pick("Protect the forest", "The forest folk bless you. The lords wanted the timber.", "P+5 N-4"),
+    pick("Let them, and tax every tree", "Less timber, more gold.", "W+5 T+5 N-3"),
+  ], { terrain: "forest" }),
+  card("bumper", "A bumper crop", "The fields give twice what anyone hoped for.", [
+    pick("Store it", "The granaries are full to the roof.", "G+10"),
+    pick("Sell most of it abroad", "Foreign silver for grain you did not expect.", "G+3 T+9"),
+    pick("Feast", "Nobody goes hungry this year.", "G+3 P+8"),
+  ], { terrain: "farm" }),
+  card("mine", "The mine collapse", "A tunnel in the gold mine has fallen in, with men inside.", [
+    pick("Dig them out, whatever it costs", "Most of them live. The mine is shut for weeks.", "T-8 P+7"),
+    pick("Seal the tunnel", "The mine reopens tomorrow. The widows do not forgive you.", "P-8 T+3"),
+    pick("Send prisoners to dig", "The gold flows again.", "T+6 P-5"),
+  ], { terrain: "hills" }),
+  card("shipwrights", "The shipwrights", "Shipwrights ask for timber to build a war fleet.", [
+    pick("Build the fleet", "Your banners are on the sea.", "W-8 A+9"),
+    pick("Sell them the timber instead", "They build for someone else, and pay you well.", "W-6 T+8"),
+    pick("Refuse", "The lords had hoped to be admirals.", "N-3"),
+  ]),
+  card("hungry-army", "A hungry army", "The army is eating the granaries bare.", [
+    pick("Feed them", "A fed army is a loyal army.", "G-8 A+3"),
+    pick("Send half of them home", "The fields get their workers back.", "A-10 G+3"),
+    pick("Let them take food from the villages", "The soldiers eat. The villages do not.", "P-9"),
+  ]),
+  card("next-door", "Hunger next door", "The harvest has failed across your border. Hungry people are at your gates.", [
+    pick("Send grain across the border", "Your neighbours will remember this.", "G-6 P+3 nbr:P+4"),
+    pick("Close the border", "Your lords approve. The hunger stays on the other side.", "N+3 nbr:P-3"),
+    pick("Sell them grain at a cruel price", "They pay. They have no choice.", "G-6 T+10 nbr:T-4"),
+  ]),
+  card("dam", "The dam", "Engineers want to dam the great river. Your fields would be green. The lands downstream would not.", [
+    pick("Build it", "Your fields drink. Downstream, the river is a stream.", "W-5 G+8 nbr:G-4"),
+    pick("Build it, and share the water", "It costs more timber, and everyone's fields do well.", "W-8 G+4 nbr:G+3"),
+    pick("Leave the river alone", "The river folk cheer.", "P+2"),
+  ]),
+  card("fair", "The great fair", "Traders from every land ask to hold a great fair in your capital.", [
+    pick("Host it", "A week of music and money. Every crown's traders go home richer.", "T-6 P+5 all:T+3"),
+    pick("Host it, and tax every stall", "You grow rich. Every other crown's traders go home poorer.", "T+8 N+2 all:T-3"),
+    pick("Refuse", "The fair goes elsewhere.", "P-3"),
+  ]),
+  card("beacons", "The beacons", "Your captains want to light the war beacons, to see who flinches.", [
+    pick("Light them", "Every army on your borders stands to arms for nothing.", "A+4 nbr:A-3 nbr:P-2"),
+    pick("Hold games of war instead", "Good practice, and good theatre.", "T-5 A+6"),
+    pick("Forbid it", "The captains sulk.", "A-4 P+3"),
+  ]),
+
+  // ---- what your own choices bring back to you
+  card("dragon", "The young dragon", "Your dragon has grown. It is eating the herds.", [
+    pick("Feed it properly", "It grows larger, and it knows your voice.", "G-8 A+8"),
+    pick("Let it hunt across the border", "It comes home fat. Your neighbours count their dead.", "A+4 P-3 nbr:A-6 nbr:P-4"),
+    pick("Chain it under the castle", "The roaring keeps the city awake.", "A-4 P+4"),
+  ], { needs: "dragon" }),
+  card("vance", "Lord Vance collects", "Lord Vance has come about his loan. He has brought friends.", [
+    pick("Pay him back", "He counts every coin, twice.", "T-12 N+4"),
+    pick("Give him the right to tax your roads instead", "He leaves happy. Your carters will not be.", "N+9 P-6"),
+    pick("Refuse", "He says nothing. That is worse.", "N-12"),
+  ], { needs: "debt" }),
+  card("witch-price", "The witch's price", "Your court healer wants something for her service: the old standing stones, and no questions.", [
+    pick("Give her the stones", "Strange herbs grow there now. The sick get well.", "P+6 N-4"),
+    pick("Refuse", "She leaves in the night. So do her cures.", "P-5 N+3"),
+    risk("Ask what she wants them for", 50, ["She shows you. Your army will never fear the dark again.", "A+8"], ["You wish you had not asked.", "P-6 A-3"]),
+  ], { needs: "witch" }),
+  card("bread-riot", "Bread riots", "You sold the winter stores. Now the bakers have nothing to bake.", [
+    pick("Open your own stores", "The crowd goes home with bread.", "G-8 P+9"),
+    pick("Send in the soldiers", "The streets are cleared.", "P-10 A-3"),
+    pick("Blame the grain traders", "The crowd burns a merchant's house instead of yours.", "P+4 N-6"),
+  ], { needs: "soldgrain" }),
+  card("tower-lights", "Lights in the tower", "The tower you gave the Dragon Cult glows red at night. The town below is emptying.", [
+    pick("Storm it", "Your soldiers find things they will not talk about.", "A-7 P+5 fav:cult-3 pow:cult-2"),
+    pick("Look away, for a price", "More old gold appears at your gate.", "T+6 P-4 pow:cult+2"),
+    pick("Go to the rite yourself", "You come back changed. So does your army.", "N-8 A+8 fav:cult+2 pow:cult+1"),
+  ], { needs: "tower" }),
+  card("mercs-more", "The mercenaries want more", "The mercenaries you hired have learned what they are worth to you.", [
+    pick("Pay", "They stay, for now.", "T-10"),
+    pick("Dismiss them", "They go, taking what is not nailed down.", "A-10 P+3 T-3"),
+    pick("Give them a village to rule", "They are yours for good. The village is not.", "P-8 A+3 N-3"),
+  ], { needs: "mercs" }),
+  card("flock", "The prophet's flock", "The prophet you took in now has thousands of followers, and they camp outside your walls.", [
+    pick("Make him a minister", "The people feel heard. The lords feel sick.", "P+8 N-8"),
+    pick("Send him away", "His flock follows him out, cursing you.", "P-9 N+5"),
+    risk("Ask him to bless your army", 50, ["They march singing.", "A+8 P+3"], ["He tells them to lay down their spears. Some do.", "A-9"]),
+  ], { needs: "prophet" }),
+  card("butcher", "They call you the Butcher", "In the taverns you have a new name, and it is not a kind one.", [
+    pick("Let them fear you", "Fear keeps order. It does not fill a hall with friends.", "A+6 P-8"),
+    pick("A great act of mercy, in public", "Debts forgiven, prisoners freed. The name fades.", "T-6 P+8"),
+    pick("Forbid the name", "Now they only whisper it.", "P-4 N+3"),
+  ], { needs: "cruel" }),
+  card("gentle", "They call you the Gentle", "Your mercy is famous. Your lords have started to test how far it goes.", [
+    pick("Make an example of one of them", "The testing stops.", "N+6 P-5"),
+    pick("Stay gentle", "The people adore you. The lords take a little more each month.", "P+5 N-6 A-3"),
+    pick("Buy their good behaviour", "Gold works where steel was not wanted.", "T-8 N+6"),
+  ], { needs: "kind" }),
+
   // ---- crisis cards: help everyone, help yourself, or look away
   card("w-grain", "Sharing the grain", "Snow in harvest month. The granaries will not last, and every crown is asked to share its grain.", [
     pick("Send grain to the common stores", "Fewer will starve across the land. Your own people tighten their belts.", "P-6 T-3 help+1"),
@@ -454,6 +576,57 @@ export const CARDS: Card[] = [
 ];
 
 export const cardById = (id: string) => CARDS.find((c) => c.id === id);
+
+/**
+ * Choices that are remembered. The key is a card and the number of the choice (with "win" or
+ * "lose" for a gamble); the value is what it sets up. A ruler who has set something up will
+ * sooner or later be dealt the card that needs it.
+ */
+export const FLAGS: Record<string, string> = {
+  "dragon-egg:0:win": "dragon",
+  "loan:0": "debt",
+  "witch:2:win": "witch",
+  "grain-trader:0": "soldgrain",
+  "c-tower:0": "tower",
+  "mercenaries:0": "mercs",
+  "prophet:2": "prophet",
+  "deserters:0": "cruel",
+  "poachers:0": "cruel",
+  "army-pay:2": "cruel",
+  "x-ruthless:0": "cruel",
+  "miners:1": "cruel",
+  "deserters:1": "kind",
+  "poachers:2": "kind",
+  "refugees:0": "kind",
+  "flood:1": "kind",
+};
+
+/**
+ * Cards that come looking for a ruler in a particular state: a bar (or a store) that is low
+ * or high makes the card three times as likely. Nobody is told any of this.
+ */
+export const LEANS: Record<string, [Meter | Stock, "low" | "high"]> = {
+  "tax-collector": ["t", "low"], debts: ["t", "low"], "army-pay": ["t", "low"], loan: ["t", "low"],
+  statue: ["t", "high"], "dragon-egg": ["t", "high"], prince: ["t", "high"], "x-lucky": ["t", "high"],
+  parade: ["a", "low"], fort: ["a", "low"], mercenaries: ["a", "low"], shipwrights: ["a", "low"],
+  veterans: ["a", "high"], "hungry-army": ["a", "high"], tournament: ["a", "high"], beacons: ["a", "high"],
+  harvest: ["p", "low"], minstrel: ["p", "low"], poachers: ["p", "low"], miners: ["p", "low"], flood: ["p", "low"],
+  prophet: ["p", "high"], guilds: ["p", "high"], wedding: ["p", "high"],
+  knife: ["n", "low"], hunt: ["n", "low"], heir: ["n", "low"],
+  duel: ["n", "high"], toll: ["n", "high"], "x-silver": ["n", "high"],
+  "grain-trader": ["g", "high"], rats: ["g", "high"], "next-door": ["g", "high"], bumper: ["g", "low"],
+  loggers: ["w", "low"], dam: ["w", "high"],
+};
+
+// ---------------------------------------------------------------- the map
+
+export const TERRAIN = {
+  farm: { name: "Farmland", gives: "grain" },
+  forest: { name: "Forest", gives: "timber" },
+  hills: { name: "Gold hills", gives: "gold" },
+} as const;
+
+export const PROVINCE_NAMES = ["Ashford", "Brackenmoor", "Caldwell", "Dunmere", "Eastmarch", "Fenwick", "Greywater", "Hollowell", "Ironvale", "Jarrow", "Kestrel Down", "Lowmoor", "Marrowgate", "Northfell", "Oakhollow", "Pendrake", "Quillfen", "Ravenscar", "Stonehythe", "Thornbury", "Ulverwick", "Valewood", "Westmark", "Wyrmrest", "Yarrowby", "Amberley", "Blackmere", "Crowfield", "Deepdale", "Elmstead", "Foxhollow", "Goldcliff", "Harrowgate", "Ivybridge", "Kingsfall", "Larkmoor", "Mossgiel", "Nettlecombe", "Otterburn", "Saltmarsh"];
 
 // ---------------------------------------------------------------- the factions
 
@@ -551,7 +724,9 @@ export const GOALS = [
   { id: "balanced", name: "The Steady Hand", text: "Still be on your throne at the end, with all four of your bars between 35 and 65.", multi: false },
   { id: "servant", name: "The Secret Servant", text: "You secretly serve {F}. It must end the game with a power of 7 or more. This counts even if you fall.", multi: false },
   { id: "saviour", name: "The Saviour", text: "Choose to help against the crisis at least 3 times. This counts even if you fall.", multi: false },
+  { id: "landlord", name: "The Landlord", text: "Still be on your throne at the end, holding 6 provinces or more.", multi: false },
+  { id: "granary", name: "The Full Granary", text: "Still be on your throne at the end, with 40 grain or more in your stores.", multi: false },
   { id: "lastcrown", name: "The Last Crown", text: "Be the only ruler still on a throne when the game ends.", multi: true },
-  { id: "kingbreaker", name: "The Kingbreaker", text: "Have a hand in another ruler's fall: your raid, rumours, gift or whisper must reach them in the season they fall. This counts even if you fall later.", multi: true },
+  { id: "kingbreaker", name: "The Kingbreaker", text: "Have a hand in another ruler's fall: your raid, army, rumours or whisper must reach them in the season they fall. This counts even if you fall later.", multi: true },
   { id: "peacemaker", name: "The Peacemaker", text: "Still be on your throne at the end, in a pact with another ruler, having never broken one.", multi: true },
 ];
