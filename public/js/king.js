@@ -434,7 +434,7 @@ function sheetHTML(t) {
     title = "How to play";
     body = `<ol class="kb-rules">
       <li>A turn has three steps. First <b>your event</b>: choose what to do about it. The arrows show which way your bars move, never how far.</li>
-      <li>Then, if you like, <b>a map action</b>: tap the map to claim land, build a fort, march on a neighbour's province or defend your own. Tap your crown to raise soldiers.</li>
+      <li>Then, if you like, <b>a map action</b>: tap the map to claim land, build a fort, march on a neighbour's province or defend your own. Tap your crown to raise or retire soldiers.</li>
       <li>Then, if you like, <b>a move on another ruler</b>: tap their shield to offer a deal or a pact, or to send raiders, rumours or a spy.</li>
       <li><b>End your turn</b>. The season moves on when everyone has.</li>
       <li>A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
@@ -463,7 +463,7 @@ function sheetHTML(t) {
     else if (p.owner === meId)
       body +=
         actionButtons(t, ["own"], p.id, () => true, coming.some((m) => !m.defended) ? ["defend"] : []) +
-        (p.capital ? actionButtons(t, ["self"], "", () => (me.g < c.muster.g ? `You need ${c.muster.g} grain.` : true)) : "") +
+        (p.capital ? actionButtons(t, ["self"], "", (a) => (a.id === "muster" ? (me.g < c.muster.g ? `You need ${c.muster.g} grain.` : true) : me.m.a <= c.retire.a ? "You have too few soldiers." : true)) : "") +
         actionButtons(t, ["own"], p.id, () => (p.fort ? "It already has a fort." : me.w < c.fortify.w ? `You need ${c.fortify.w} timber.` : true), ["fortify"]);
     else body += actionButtons(t, ["rival"], p.id, () => (p.capital ? "A capital cannot be taken by force." : !beside(t, meId, p) ? "It does not touch your land." : coming.some((m) => m.from === meId) ? "Your army is already on its way." : me.m.a <= c.attack.a || me.m.t <= c.attack.t ? "You cannot spare the soldiers and gold." : true)) + `<button class="kb-link" data-k="sheet" data-id="ruler:${p.owner}">More about ${nameOf(p.owner)}</button>`;
   } else if (sheet.startsWith("ruler:")) {

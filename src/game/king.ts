@@ -63,7 +63,7 @@ export const KING = {
   /** What an empty granary or an empty timber yard costs, every season it stays empty. */
   hunger: "P-4 A-2",
   rot: "N-4",
-  cost: { claim: { w: 6, t: 5 }, fortify: { w: 8 }, attack: { a: 4, t: 4 }, muster: { g: 6, t: 5, a: 8 } },
+  cost: { claim: { w: 6, t: 5 }, fortify: { w: 8 }, attack: { a: 4, t: 4 }, muster: { g: 6, t: 5, a: 8 }, retire: { a: 8, g: 4, p: 3 } },
   /** What a fort, and an army that has come to defend, each add to the defender's dice. */
   fort: 15,
   stand: 10,
@@ -81,6 +81,7 @@ export const KING = {
     { id: "defend", slot: "map", name: "Defend it", on: "own", cost: "", text: "Send your army to meet theirs. Without it, the province falls with no fight at all." },
     { id: "attack", slot: "map", name: "March on it", on: "rival", cost: "Army 4, 4 gold", text: "They are warned at once. At the end of next season your army arrives: if they have come to defend it, hidden dice decide (your Army against theirs); if not, it is yours." },
     { id: "muster", slot: "map", name: "Raise soldiers", on: "self", cost: "6 grain, 5 gold", text: "Army +8." },
+    { id: "retire", slot: "map", name: "Retire soldiers", on: "self", cost: "Army 8", text: "Soldiers go back to their farms: 4 grain for your stores, and the People are pleased. Useful when your Army is getting too big." },
     { id: "court", slot: "map", name: "Court them", on: "faction", cost: "6 gold", text: "They like you more (and help those they like). They also grow a little stronger." },
     { id: "strike", slot: "map", name: "Strike them", on: "faction", cost: "Army 6", text: "They grow weaker, and will not forget who did it. A faction with no power left is broken, and its land is free to claim." },
     { id: "pact", slot: "rival", name: "Offer a pact", on: "ruler", cost: "", text: "If they agree, you both gain Nobles and People, and each of you can see the other's bars and stores. Attacking a pact partner is a betrayal everyone hears about." },
@@ -808,9 +809,16 @@ function perform(t: KingState, name: Name, me: string, def: (typeof KING.actions
   const pay = (code: string) => shift(t, me, { ...fx(code).m, ...fx(code).s }, { raw: true });
 
   if (def.on === "self") {
-    if (r.g < c.muster.g) return `You need ${c.muster.g} grain to feed new soldiers.`;
-    pay(`G-${c.muster.g} T-${c.muster.t} A+${c.muster.a}`);
-    say(t, "New soldiers take the oath.", me, "good");
+    if (kind === "muster") {
+      if (r.g < c.muster.g) return `You need ${c.muster.g} grain to feed new soldiers.`;
+      pay(`G-${c.muster.g} T-${c.muster.t} A+${c.muster.a}`);
+      say(t, "New soldiers take the oath.", me, "good");
+    } else {
+      if (r.m.a <= c.retire.a) return "You have too few soldiers to retire any.";
+      pay(`A-${c.retire.a} G+${c.retire.g}`);
+      shift(t, me, { p: c.retire.p });
+      say(t, "Your soldiers go home to their farms.", me, "good");
+    }
   } else if (def.on === "faction") {
     const f = liveFaction(t, target);
     if (!f) return "Choose one of the factions still standing.";
@@ -1054,6 +1062,7 @@ function botTurn(t: KingState, name: Name, id: string, bots: Set<string>) {
   if (threatened && r.m.a > 25) go("defend", String(threatened.province));
   else if (wanted && r.w >= c.claim.w && r.m.t > 40 && mine.length < 7 && roll < 0.7) go("claim", String(wanted.id));
   else if (r.m.a < 35 && r.g >= 12 && r.m.t > 35) go("muster");
+  else if (r.m.a > 70) go("retire");
   else if (prize.length && r.m.a > 62 && r.m.t > 35 && roll < 0.5) go("attack", String(pickOne(t, prize).id));
   else if (r.m.a > 64 && standing.length) go("strike", pickOne(t, standing).id);
   else if (r.m.t > 55 && standing.length && roll > 0.6) go("court", pickOne(t, standing).id);

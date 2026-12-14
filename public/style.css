@@ -416,11 +416,15 @@ body.king-mode #centre { padding: 0; }
 
 /* the other crowns */
 .kb-rivals { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
-.kb-rival { display: inline-flex; align-items: center; gap: 7px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(236, 208, 122, 0.35); color: var(--vellum); font-size: 15.5px; padding: 4px 10px 4px 8px; }
-.kb-rival:hover { border-color: var(--gold-hi); }
-.kb-rival b { font-weight: 400; color: var(--gold-hi); min-width: 0.6em; }
-.kb-rival em { font: 400 13px var(--fell-sc); font-style: normal; color: #9fb6ee; }
-.kb-rival.shaky { border-color: #e0b85a; } .kb-rival.brink { border-color: #ff8d78; box-shadow: 0 0 10px rgba(255, 141, 120, 0.45); }
+.kb-rival { display: inline-flex; align-items: center; gap: 7px; color: var(--gall); font-size: 16px; padding: 5px 12px 5px 9px; border: 1px solid #6b4c10;
+  background: linear-gradient(180deg, var(--vellum-hi), var(--vellum-lo)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 3px 0 #4a3409, 0 5px 10px rgba(0, 0, 0, 0.5); }
+.kb-rival:hover { background: linear-gradient(180deg, #fff6dc, var(--vellum)); transform: translateY(-1px); }
+.kb-rival:active { transform: translateY(2px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 0 #4a3409; }
+.kb-rival.me { background: rgba(0, 0, 0, 0.25); color: var(--vellum); border-color: rgba(236, 208, 122, 0.35); box-shadow: none; }
+.kb-rival b { font-weight: 400; color: var(--verdigris); min-width: 0.6em; }
+.kb-rival.me b { color: #9fd6ae; }
+.kb-rival em { font: 400 13px var(--fell-sc); font-style: normal; color: var(--lapis); }
+.kb-rival.shaky { border-color: #b8860b; border-width: 2px; } .kb-rival.brink { border: 2px solid var(--rubric); box-shadow: 0 0 10px rgba(255, 141, 120, 0.6), 0 3px 0 #4a3409; }
 .kb-rival.fallen { opacity: 0.5; } .kb-rival.fallen span { text-decoration: line-through; }
 .kb-crest { display: inline-block; width: 14px; height: 17px; flex: none; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.35); vertical-align: -3px; }
 
@@ -557,7 +561,7 @@ body.king-mode #centre { padding: 0; }
 #kb-table > .kb-btn { max-width: 600px; }
 .kb-link.light { color: var(--vellum); } .kb-link.light:hover { color: var(--vellum-hi); }
 .kb-act { text-align: left; padding: 9px 12px; } .kb-act b { font-weight: 400; font-size: 20px; } .kb-act small { font-size: 14.5px; }
-.kb-rival.done b { color: #9fd6ae; }
+
 
 /* deals: an offer lands in the corner of the screen, wherever you are */
 #kb-offers { position: fixed; bottom: 16px; right: 16px; z-index: 15; width: min(330px, calc(100vw - 24px)); display: grid; gap: 8px; }

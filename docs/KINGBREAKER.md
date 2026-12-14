@@ -64,6 +64,7 @@ None of this is shown to anyone.
 | Your own province | Build a fort | 8 timber | Makes it much harder to take. |
 | Your own province, under threat | Defend it | nothing | Your army goes to meet theirs. |
 | Your capital (the crown) | Raise soldiers | 6 grain, 5 gold | Army +8. |
+| Your capital (the crown) | Retire soldiers | Army 8 | They go back to their farms: 4 grain, and the People are pleased. Useful when your Army is getting too big. |
 | A rival's province beside yours | March on it | Army 4, 4 gold | See below. Never a capital. |
 | A faction's province | Court them | 6 gold | It likes you more, and grows a little stronger. |
 | A faction's province | Strike them | Army 6 | It grows weaker and dislikes you. Strike it down to nothing and it is broken: its province is free to claim. |

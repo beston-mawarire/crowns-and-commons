@@ -447,7 +447,18 @@ describe("Kingbreaker: the map", () => {
     expect(act(store, b, { type: "k.decree", kind: "fortify", target: home.id })).toBeNull();
     expect(home.fort).toBe(true);
     expect(t.rulers[b.id].w).toBe(12);
-    expect(act(store, a, { type: "k.decree", kind: "disband" })).toMatch(/no such action/);
+    // Next turn A retires some of them again: fewer soldiers, a little grain, happier people.
+    act(store, a, { type: "k.decree", kind: "none" });
+    act(store, b, { type: "k.decree", kind: "none" });
+    answer(store, a);
+    steady(t);
+    t.rulers[a.id].g = 20;
+    expect(act(store, a, { type: "k.decree", kind: "retire" })).toBeNull();
+    expect(t.rulers[a.id]).toMatchObject({ g: 24, m: { a: 42, p: 53 } });
+    t.rulers[b.id].m.a = 8;
+    answer(store, b);
+    t.rulers[b.id].m.a = 8;
+    expect(act(store, b, { type: "k.decree", kind: "retire" })).toMatch(/too few soldiers/);
   });
 
   it("breaks a faction that is struck down to nothing, and frees its land", () => {
