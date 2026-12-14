@@ -185,20 +185,20 @@ describe("Trade and Treachery: the host's two switches", () => {
 describe("the two games are separate", () => {
   it("fixes a room's game when it is opened: nothing in the lobby can change it", () => {
     const tradeRoom = table(3);
-    handle(tradeRoom.store, tradeRoom.ps[0].id, { type: "settings", mode: "naval" }, 1500, newId);
-    handle(tradeRoom.store, tradeRoom.ps[1].id, { type: "settings", mode: "naval" }, 1500, newId);
+    handle(tradeRoom.store, tradeRoom.ps[0].id, { type: "settings", mode: "king" }, 1500, newId);
+    handle(tradeRoom.store, tradeRoom.ps[1].id, { type: "settings", mode: "king" }, 1500, newId);
     expect(view(tradeRoom.store.room, tradeRoom.ps[0].id, 1600).mode).toBe("trade");
     handle(tradeRoom.store, tradeRoom.ps[0].id, { type: "start" }, 2000, newId);
     expect(tradeRoom.store.room.phase).toBe("trading");
     expect(view(tradeRoom.store.room, tradeRoom.ps[2].id, 2001).trade).not.toBeNull();
 
-    const store: Store = { room: createRoom("NAVAL", 5, 1000) };
+    const store: Store = { room: createRoom("KINGS", 5, 1000) };
     const ps = [0, 1, 2].map((i) => join(store.room, newId, "P" + i) as Player);
     handle(store, ps[0].id, { type: "settings", mode: "trade" }, 1500, newId);
     handle(store, ps[0].id, { type: "start" }, 2000, newId);
-    expect(store.room.phase).toBe("battle");
-    expect(view(store.room, ps[0].id, 2001)).toMatchObject({ mode: "naval", trade: null });
-    expect(view(store.room, ps[0].id, 2001).naval).not.toBeNull();
+    expect(store.room.phase).toBe("reign");
+    expect(view(store.room, ps[0].id, 2001)).toMatchObject({ mode: "king", trade: null });
+    expect(view(store.room, ps[0].id, 2001).king).not.toBeNull();
   });
 });
 

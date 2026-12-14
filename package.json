@@ -2,7 +2,7 @@
   "name": "crowns-and-commons",
   "version": "0.1.0",
   "private": true,
-  "description": "Silent Fleet and Trade and Treachery: two lightweight multiplayer games for the browser",
+  "description": "Kingbreaker and Trade and Treachery: two lightweight multiplayer games for the browser",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",

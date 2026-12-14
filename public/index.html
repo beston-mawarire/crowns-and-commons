@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Silent Fleet</title>
-    <meta name="description" content="Two small multiplayer games for friends: Silent Fleet, a hidden-ships battle, and Trade and Treachery, a live trading game." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Cpath d='M4 19h24l-4 6H8zM15 6v11h-6zM17 9l6 8h-6z' fill='%23faf8f2'/%3E%3C/svg%3E" />
+    <title>Kingbreaker</title>
+    <meta name="description" content="Two small multiplayer games for friends: Kingbreaker, where you rule a kingdom one card at a time, and Trade and Treachery, a live trading game." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Cpath d='M5 23V10l6 6 5-9 5 9 6-6v13z' fill='%23faf8f2'/%3E%3Cpath d='M17 4l-3 7 4 3-4 5 3 3' fill='none' stroke='%23111' stroke-width='1.6'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
@@ -13,13 +13,13 @@
     <section id="home" hidden>
       <div class="home-card">
         <div class="gametabs" role="tablist" aria-label="Choose a game">
-          <button role="tab" data-game="naval" aria-selected="true">Silent Fleet</button>
+          <button role="tab" data-game="king" aria-selected="true">Kingbreaker</button>
           <button role="tab" data-game="trade" aria-selected="false">Trade and Treachery</button>
         </div>
-        <div data-panel="naval">
-          <p class="kicker">Nobody knows where you are. Yet.</p>
-          <h1>Silent <span class="amp">Fleet</span></h1>
-          <p class="lede">Two to eight captains, one dark sea. You can only see your own ship. Find the others with radar, fire blind, make alliances and break them. The last ship afloat wins.</p>
+        <div data-panel="king">
+          <p class="kicker">Every crown breaks in the end</p>
+          <h1>King<span class="amp">breaker</span></h1>
+          <p class="lede">Rule a kingdom one card at a time. Keep gold, army, people and lords in balance, on a land that never waits for you. Play alone, or with up to five friends who all want something they are not telling you.</p>
         </div>
         <div data-panel="trade" hidden>
           <p class="kicker">Make deals. Keep them, or don't</p>
@@ -34,11 +34,11 @@
             <button class="btn ghost">Join</button>
           </form>
         </div>
-        <ol class="howto" data-panel="naval">
-          <li><b>Choose a country.</b> You command one ship, three squares long, somewhere on a big hidden map.</li>
-          <li><b>Spend action points.</b> You get more every 30 seconds. Sail forwards or backwards, turn, ping your radar, or fire.</li>
-          <li><b>Hunt blind.</b> Radar shows ships near you, and warns them. Shots can land anywhere within range. Both start short: spend points to reach further.</li>
-          <li><b>Make and break alliances.</b> Allies can see each other's ships until someone breaks the alliance. Whether they shoot is up to them.</li>
+        <ol class="howto" data-panel="king">
+          <li><b>Answer your cards.</b> Each season brings a few small problems. Tap an answer, and your four bars move.</li>
+          <li><b>Stay in the middle.</b> A bar that is empty or full costs you the throne.</li>
+          <li><b>Make one decree.</b> Gifts, pacts, raids, rumours and spies. What you send lands in a friend's hand as a card.</li>
+          <li><b>Keep your secret.</b> Everyone has a hidden goal, and every game has different factions and a different crisis.</li>
         </ol>
         <ol class="howto" data-panel="trade" hidden>
           <li><b>Run one country.</b> Everyone starts with different things, and nobody is told who got what.</li>
@@ -53,7 +53,7 @@
     <!-- The table: shown once seated in a room -->
     <div id="game" hidden>
       <header id="top">
-        <a class="brand" href="/">Silent <span class="amp">Fleet</span></a>
+        <a class="brand" href="/">King<span class="amp">breaker</span></a>
         <div id="phase"></div>
         <div id="clock" aria-live="off"></div>
         <button id="invite" class="btn ghost small" title="Copy the invitation link"></button>
@@ -69,7 +69,7 @@
         <section id="centre">
           <div id="lobbyinfo"></div>
           <div id="tradeboard" hidden></div>
-          <div id="navalboard" hidden></div>
+          <div id="kingboard" hidden></div>
         </section>
         <aside id="right" class="panel"></aside>
       </main>

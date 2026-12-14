@@ -3,7 +3,7 @@
 // costs nothing while everyone is thinking.
 
 import { DurableObject } from "cloudflare:workers";
-import { byToken, createRoom, handle, join, nextAlarm, onAlarm, setConnected, view, welcome, type Store } from "./game/game";
+import { byToken, createRoom, handle, heal, join, nextAlarm, onAlarm, setConnected, view, welcome, type Store } from "./game/game";
 import type { Room } from "./game/game";
 import { versionOf, type Env } from "./worker";
 
@@ -23,7 +23,7 @@ export class GameRoom extends DurableObject<Env> {
   private async load(): Promise<Store | null> {
     if (this.store === undefined) {
       const room = await this.ctx.storage.get<Room>("room");
-      this.store = room ? { room } : null;
+      this.store = room ? { room: heal(room) } : null;
     }
     return this.store;
   }
@@ -56,7 +56,7 @@ export class GameRoom extends DurableObject<Env> {
     if (url.pathname === "/create" && request.method === "POST") {
       if (await this.load()) return new Response("exists", { status: 409 });
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      this.store = { room: createRoom(url.searchParams.get("code") ?? "", seed, Date.now(), url.searchParams.get("game") === "trade" ? "trade" : "naval") };
+      this.store = { room: createRoom(url.searchParams.get("code") ?? "", seed, Date.now(), url.searchParams.get("game") === "trade" ? "trade" : "king") };
       await this.commit(this.store);
       return new Response("ok");
     }

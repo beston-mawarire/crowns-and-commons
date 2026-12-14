@@ -1,9 +1,9 @@
 // Browser side of the room: the front page, the connection, and the lobby. Plain modules, no
 // build step, no framework. The server sends the whole visible state after every change;
-// the two games draw themselves in naval.js and trade.js.
+// the two games draw themselves in king.js and trade.js.
 
 import { renderTrade, tickTrade, leaveTrade } from "./trade.js";
-import { renderNaval, tickNaval, leaveNaval } from "./naval.js";
+import { renderKing, tickKing, leaveKing } from "./king.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -17,10 +17,10 @@ const S = {
   ws: null,
   retry: 0,
   dead: false,
-  info: null, // rules, colours, countries: sent once
+  info: null, // rules and colours: sent once
   st: null, // latest state from the server
   offset: 0, // server clock minus ours
-  homeGame: "naval",
+  homeGame: "king",
   rightKey: "",
   news: null,
   version: null, // the deployment this page was loaded from
@@ -30,14 +30,13 @@ const S = {
 };
 
 const GAMES = {
-  naval: { title: "Silent Fleet", html: `Silent <span class="amp">Fleet</span>` },
+  king: { title: "Kingbreaker", html: `King<span class="amp">breaker</span>` },
   trade: { title: "Trade and Treachery", html: `Trade <span class="amp">and</span> Treachery` },
 };
 
 const now = () => Date.now() + S.offset;
 const send = (msg) => S.ws && S.ws.readyState === 1 && S.ws.send(JSON.stringify(msg));
 const hex = (colorId) => S.info.colors.find((c) => c.id === colorId)?.hex ?? "#888";
-const country = (id) => S.info.countries.find((c) => c.id === id) ?? { name: "", flag: "" };
 const me = () => S.st.players.find((p) => p.id === S.st.you.id);
 
 // ------------------------------------------------------------------ boot
@@ -52,7 +51,7 @@ function boot() {
   $("#create").onclick = async () => {
     $("#create").disabled = true;
     try {
-      const res = await fetch("/api/rooms?game=" + (S.homeGame === "trade" ? "trade" : "naval"), { method: "POST" });
+      const res = await fetch("/api/rooms?game=" + (S.homeGame === "trade" ? "trade" : "king"), { method: "POST" });
       const data = await res.json();
       if (!data.code) throw new Error(data.error || "No room");
       location.href = "/?room=" + data.code;
@@ -87,7 +86,7 @@ function boot() {
   };
   $("#leave").onclick = () => {
     const playing = S.st && S.st.phase !== "lobby";
-    if (!confirm(playing ? "Leave this game? It carries on without you, and your place stays on the board." : "Leave this room?")) return;
+    if (!confirm(playing ? "Leave this game? It carries on without you." : "Leave this room?")) return;
     send({ type: "leave" });
     store.set("cc:token:" + S.code, "");
     store.set("cc:last", "");
@@ -249,37 +248,37 @@ function render() {
   $("#game").hidden = false;
 
   // Each room plays one game. Show its name at the top so nobody is in doubt.
-  const game = GAMES[st.mode] ?? GAMES.naval;
+  const game = GAMES[st.mode] ?? GAMES.king;
   $(".brand").innerHTML = game.html;
   document.title = game.title;
   $("#invite").textContent = `Room ${st.code} · copy link`;
   $("#tolobby").hidden = !(st.you.mayHost && st.phase !== "lobby");
 
   const trading = st.mode === "trade" && st.phase !== "lobby" && !!st.trade;
-  const sailing = st.mode === "naval" && st.phase !== "lobby" && !!st.naval;
+  const ruling = st.mode === "king" && st.phase !== "lobby" && !!st.king;
   document.body.classList.toggle("trade-mode", trading);
-  document.body.classList.toggle("naval-mode", sailing);
+  document.body.classList.toggle("king-mode", ruling);
   $("#tradeboard").hidden = !trading;
-  $("#navalboard").hidden = !sailing;
-  $("#lobbyinfo").hidden = trading || sailing;
-  const api = { st: () => S.st, info: () => S.info, send, esc, hex, now, toast, country };
+  $("#kingboard").hidden = !ruling;
+  $("#lobbyinfo").hidden = trading || ruling;
+  const api = { st: () => S.st, info: () => S.info, send, esc, hex, now, toast };
 
   if (trading) {
     S.rightKey = "";
-    leaveNaval();
+    leaveKing();
     $("#phase").textContent = st.trade.over ? "The market has closed" : "The market is open";
     headline(st.trade.news.at(-1));
     return renderTrade(api);
   }
-  if (sailing) {
+  if (ruling) {
     S.rightKey = "";
     leaveTrade();
-    $("#phase").textContent = st.naval.over ? "The battle is over" : `Turn ${st.naval.turn + 1} · the battle is on`;
-    headline(st.naval.news.at(-1));
-    return renderNaval(api);
+    $("#phase").textContent = st.king.over ? "The age is over" : `Season ${st.king.round} of ${st.king.rounds}`;
+    headline(st.king.news.filter((n) => !n.mine).at(-1));
+    return renderKing(api);
   }
   leaveTrade();
-  leaveNaval();
+  leaveKing();
   $("#phase").textContent = "The lobby";
   if (S.news !== "lobby") {
     S.news = "lobby";
@@ -293,13 +292,11 @@ function render() {
 function renderLeft() {
   const st = S.st;
   const host = st.you.mayHost;
-  const naval = st.mode === "naval";
-  let html = `<h3>${naval ? "Captains" : "Players"} (${st.players.length}/${st.maxPlayers})</h3>`;
+  let html = `<h3>${st.mode === "king" ? "Rulers" : "Players"} (${st.players.length}/${st.maxPlayers})</h3>`;
   for (const p of st.players) {
-    const c = country(p.country);
-    const tags = (p.id === st.you.id ? `<span class="tag solid">you</span>` : "") + (p.id === st.hostId ? `<span class="tag">host</span>` : "");
+    const tags = (p.id === st.you.id ? `<span class="tag solid">you</span>` : "") + (p.id === st.hostId ? `<span class="tag">host</span>` : "") + (p.bot ? `<span class="tag">computer</span>` : "");
     const x = host && p.id !== st.you.id ? `<button class="x" data-remove="${p.id}" title="Remove" aria-label="Remove ${esc(p.name)}">×</button>` : "<span></span>";
-    html += `<div class="party"><span class="swatch" style="background:${hex(p.color)}"></span><span class="name"><span class="n">${naval ? `${c.flag} ${esc(c.name)}` : esc(p.name)}</span>${tags}</span>${x}<span class="meta">${naval ? esc(p.name) + " · " : ""}${p.connected ? "ready" : "away"}</span></div>`;
+    html += `<div class="party"><span class="swatch" style="background:${hex(p.color)}"></span><span class="name"><span class="n">${esc(p.name)}</span>${tags}</span>${x}<span class="meta">${p.connected ? "ready" : "away"}</span></div>`;
   }
   const el = $("#left");
   el.innerHTML = html;
@@ -310,7 +307,7 @@ function renderLobbyInfo() {
   const st = S.st;
   const link = location.origin + "/?room=" + st.code;
   $("#lobbyinfo").innerHTML = `<div class="t-banner"><h2>${GAMES[st.mode].html}</h2><p>${
-    st.mode === "naval" ? "A hidden-ships battle for two to eight captains." : "A live trading game for three to five countries."
+    st.mode === "king" ? "Rule a kingdom one card at a time. For one to six rulers." : "A live trading game for three to five countries."
   }</p></div>
   <p class="lobby-link">Send your friends this link, or the room code <b>${st.code}</b>:<br><span class="num">${esc(link)}</span></p>`;
 }
@@ -318,7 +315,7 @@ function renderLobbyInfo() {
 function renderRight() {
   const st = S.st;
   const el = $("#right");
-  const key = [st.mode, st.you.mayHost, JSON.stringify(st.settings), st.players.map((p) => p.id + p.color + p.name + p.country).join("|")].join("~");
+  const key = [st.mode, st.you.mayHost, JSON.stringify(st.settings), st.players.map((p) => p.id + p.color + p.name).join("|")].join("~");
   if (key === S.rightKey) return;
   S.rightKey = key;
   const typing = document.activeElement?.id === "pname" ? document.activeElement.value : null;
@@ -335,25 +332,16 @@ function renderRight() {
 function lobbyPanel() {
   const st = S.st;
   const mine = me();
-  const others = st.players.filter((p) => p.id !== mine.id);
-  const takenColor = new Set(others.map((p) => p.color));
-  const takenCountry = new Set(others.map((p) => p.country));
+  const takenColor = new Set(st.players.filter((p) => p.id !== mine.id).map((p) => p.color));
   const host = st.you.mayHost;
-  const naval = st.mode === "naval";
+  const king = st.mode === "king";
   return `
-    <h3>${naval ? "Your ship" : "Your country"}</h3>
-    <div class="field"><label for="pname">${naval ? "Your name" : "Country name"}</label><input id="pname" maxlength="28" value="${esc(mine.name)}" /></div>
-    ${
-      naval
-        ? `<div class="field"><label>Your country</label><div class="countries">${S.info.countries
-            .map((c) => `<button data-country="${c.id}" aria-pressed="${mine.country === c.id}" ${takenCountry.has(c.id) ? "disabled" : ""}><span class="flag">${c.flag}</span> ${esc(c.name)}</button>`)
-            .join("")}</div></div>`
-        : ""
-    }
-    <div class="field"><label>${naval ? "Ship colour" : "Colour"}</label><div class="swatches">${S.info.colors
+    <h3>${king ? "Your crown" : "Your country"}</h3>
+    <div class="field"><label for="pname">${king ? "Your ruler's name" : "Country name"}</label><input id="pname" maxlength="28" value="${esc(mine.name)}" /></div>
+    <div class="field"><label>Colour</label><div class="swatches">${S.info.colors
       .map((c) => `<button data-color="${c.id}" style="background:${c.hex}" aria-label="${c.id}" aria-pressed="${mine.color === c.id}" ${takenColor.has(c.id) ? "disabled" : ""}></button>`)
       .join("")}</div></div>
-    ${naval ? navalLobby(host) : tradeLobby(host)}`;
+    ${king ? kingLobby(host) : tradeLobby(host)}`;
 }
 
 function startButton(host, ready, need) {
@@ -362,28 +350,30 @@ function startButton(host, ready, need) {
     : `<p class="hint">Waiting for the host to start the game.</p>`;
 }
 
-function navalLobby(host) {
+function kingLobby(host) {
   const st = S.st;
-  const r = S.info.navalRules;
-  const auto = st.players.length <= 3 ? 18 : st.players.length <= 5 ? 22 : 26;
-  const size = st.settings.navalSize || 0;
-  const storm = st.settings.navalStorm !== false;
+  const r = S.info.kingRules;
+  const rounds = st.settings.kingRounds ?? r.defaultLength;
+  const timer = st.settings.kingTimer ?? r.defaultTimer;
+  const full = st.players.length >= st.maxPlayers;
+  const alone = st.players.length === 1;
   return `
     <h3>Game settings</h3>
-    <div class="field"><label for="nsize">Size of the map</label><select id="nsize" ${host ? "" : "disabled"}><option value="0" ${size ? "" : "selected"}>Automatic: ${auto} by ${auto} for ${st.players.length} ${st.players.length === 1 ? "player" : "players"}</option>${r.sizes.map((v) => `<option value="${v}" ${v === size ? "selected" : ""}>${v} by ${v}</option>`).join("")}</select></div>
-    <div class="field"><label for="nstorm">The storm</label><select id="nstorm" ${host ? "" : "disabled"}><option value="1" ${storm ? "selected" : ""}>On: the edges close in from turn ${r.stormStart}</option><option value="0" ${storm ? "" : "selected"}>Off: the game lasts until one ship is left</option></select></div>
-    ${startButton(host, st.players.length >= r.minPlayers, r.minPlayers)}
+    <div class="field"><label for="klen">Length of the game</label><select id="klen" ${host ? "" : "disabled"}>${r.lengths.map((v) => `<option value="${v}" ${v === rounds ? "selected" : ""}>${v} seasons${v === r.lengths[0] ? " (short)" : v === r.lengths.at(-1) ? " (long)" : ""}</option>`).join("")}</select></div>
+    <div class="field"><label for="ktimer">Time for each season</label><select id="ktimer" ${host ? "" : "disabled"}>${r.timers.map((v) => `<option value="${v}" ${v === timer ? "selected" : ""}>${v ? `${v} seconds` : "No clock: wait for everyone"}</option>`).join("")}</select></div>
+    ${host ? `<button class="btn ghost wide" id="addbot" ${full ? "disabled" : ""}>Add a rival played by the computer</button>` : ""}
+    ${startButton(host, true, r.minPlayers)}
+    ${host && alone ? `<p class="hint">You can rule alone against the land, add computer rivals, or send friends the link.</p>` : ""}
     <h3>How to play</h3>
     <ol class="plain-list">
-      <li>You command one ship, three squares long, on a big map. You can see your own ship and nothing else.</li>
-      <li>Every ${r.turnMs / 1000} seconds you get ${r.apPerTurn} action points (you can hold ${r.apMax}). Spend them whenever you like.</li>
-      <li><b>Sail</b> one square forwards or backwards along your ship's length (${r.cost.move} point). <b>Turn</b> to switch between upright and sideways (${r.cost.turn} point).</li>
-      <li><b>Radar</b> (${r.cost.ping} points) shows whatever parts of other ships are within reach, as they are at that moment. Those ships are told someone has seen them.</li>
-      <li><b>Fire</b> (${r.cost.fire} points) at any square within reach. You are told if you hit. ${r.hull} hits sink a ship.</li>
-      <li>Guns and radar start by reaching only ${r.rangeStart} squares from your ship. <b>Increase range</b> (${r.cost.range} points) adds a square to both, up to ${r.fireRange} for guns and ${r.radarRange} for radar.</li>
-      <li><b>Alliances:</b> two captains can agree to be allies. Allies see each other's ships. That is all: nothing stops an ally from firing on you. You can have as many allies as you like, and each alliance lasts until one side breaks it.</li>
-      ${storm ? "<li>After a while a storm closes in from the edges, so stay away from them.</li>" : ""}
-      <li>The last ship afloat wins.</li>
+      <li>You rule a kingdom. It has four bars: <b>Treasury, Army, People and Nobles</b>.</li>
+      <li>Each season you get about ${r.hand} cards. Each is a small problem with two or three answers. Tap one. Every answer moves some bars up and some down.</li>
+      <li>If any bar is <b>empty or full</b> when a season ends, you lose your throne. Too much gold or too big an army is as deadly as too little.</li>
+      <li>After your cards you may make one <b>decree</b>: send gold, offer a pact, send raiders, spread rumours, spy, or deal with a faction. What you send another ruler becomes a card in their hand next season.</li>
+      <li>The land has a life of its own. <b>Factions</b> grow, help their friends and hurt their enemies, and a <b>crisis</b> is on its way that hits everyone unless rulers pay to hold it back.</li>
+      <li>You have two <b>traits</b> and a <b>secret goal</b> that nobody else can see. The land, the crisis, the traits and the goals change every game.</li>
+      <li>When the last season ends, the ruler with the most <b>glory</b> wins. Glory comes from staying on the throne, meeting your secret goal, and bringing other rulers down.</li>
+      <li>Lost your throne? You stay in the game as an exile, whispering against whoever you like.</li>
     </ol>`;
 }
 
@@ -416,12 +406,12 @@ function wireRight(el) {
       send({ type: "profile", name: name.value });
     };
   el.querySelectorAll("[data-color]").forEach((b) => (b.onclick = () => send({ type: "profile", color: b.dataset.color })));
-  el.querySelectorAll("[data-country]").forEach((b) => (b.onclick = () => send({ type: "profile", country: b.dataset.country })));
   const on = (id, fn) => el.querySelector(id) && (el.querySelector(id).onchange = fn);
   on("#topen", (e) => send({ type: "settings", tradeOpen: e.target.value === "1" }));
   on("#tret", (e) => send({ type: "settings", tradeAutoReturn: e.target.value === "1" }));
-  on("#nsize", (e) => send({ type: "settings", navalSize: Number(e.target.value) }));
-  on("#nstorm", (e) => send({ type: "settings", navalStorm: e.target.value === "1" }));
+  on("#klen", (e) => send({ type: "settings", kingRounds: Number(e.target.value) }));
+  on("#ktimer", (e) => send({ type: "settings", kingTimer: Number(e.target.value) }));
+  if (el.querySelector("#addbot")) el.querySelector("#addbot").onclick = () => send({ type: "addBot" });
   on("#tlen", (e) => send({ type: "settings", tradeSec: Number(e.target.value) }));
   if (el.querySelector("#start")) el.querySelector("#start").onclick = () => send({ type: "start" });
 }
@@ -434,13 +424,13 @@ function tick() {
   const clock = $("#clock");
   let end = null;
   if (st.phase === "trading" && st.trade && !st.trade.over) end = st.trade.endsAt;
-  if (st.phase === "battle" && st.naval && !st.naval.over) end = st.naval.nextTurn;
+  if (st.phase === "reign" && st.king && !st.king.over) end = st.king.deadline;
   if (st.trade) tickTrade();
-  if (st.naval) tickNaval();
+  if (st.king) tickKing();
   if (end) {
     const left = Math.max(0, Math.ceil((end - now()) / 1000));
     clock.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
-    clock.classList.toggle("low", st.phase === "trading" && left <= 30);
+    clock.classList.toggle("low", st.phase === "trading" ? left <= 30 : left <= 15);
   } else {
     clock.textContent = "";
     clock.classList.remove("low");

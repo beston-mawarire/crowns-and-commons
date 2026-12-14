@@ -1,18 +1,21 @@
-# Silent Fleet, and Trade and Treachery
+# Kingbreaker, and Trade and Treachery
 
 Two small multiplayer games for the browser, for friends with a link. No accounts, no game
-engine, no bots.
+engine.
 
-- **Silent Fleet**: two to eight captains on a big hidden map. You see only your own ship.
-  Find the others with radar, fire blind, make alliances and break them. The last ship afloat
-  wins. Rules: [docs/NAVAL.md](docs/NAVAL.md).
+- **Kingbreaker**: one to six rulers. Rule a kingdom one card at a time, keeping Treasury,
+  Army, People and Nobles away from both empty and full, on a land with its own factions and
+  its own crisis. Gifts, pacts, raids and rumours arrive in other rulers' hands as cards, and
+  everyone has a secret goal. It can be played alone, or against rivals run by the computer.
+  Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises. Rules: [docs/TRADE.md](docs/TRADE.md).
 
 Each room plays the game it was opened for, chosen with the tabs on the front page.
 
-(The repository is still called `crowns-and-commons`, after the election game that Silent
-Fleet replaced. That game is in the git history.)
+(The repository is still called `crowns-and-commons`, after the election game it began with.
+That game, and Silent Fleet, the hidden-ships battle that Kingbreaker replaced, are in the
+git history.)
 
 ## Play it locally
 
@@ -31,6 +34,7 @@ windows (private windows count as different players).
 | `npm run dev` | Runs the games locally with Wrangler (Worker, Durable Object and static files). |
 | `npm test` | Unit tests for the rules of both games. |
 | `npm run typecheck` | TypeScript check. |
+| `npx tsx scripts/sim-king.ts` | Plays hundreds of Kingbreaker games with computer rulers and prints how they went. Run it after changing cards or numbers. |
 | `npm run deploy` | Deploys to Cloudflare by hand (needs `wrangler login`). |
 
 ## Deploying
@@ -54,24 +58,30 @@ Pages also reconnect on their own after a phone sleeps or the network drops.
 ```
 public/            the page: plain HTML, CSS and JavaScript modules, no build step
   js/app.js        the front page, the connection and the lobby
-  js/naval.js      the Silent Fleet screen
+  js/king.js       the Kingbreaker screen
   js/trade.js      the Trade and Treachery screen
 src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file
 src/room.ts        the Durable Object: WebSockets, storage, one alarm as the room's clock
 src/game/
   game.ts          the room: players, lobby, and which game is running
-  naval.ts         the rules of Silent Fleet
+  king.ts          the rules of Kingbreaker
+  king-cards.ts    its cards, factions, crises, traits and secret goals
   trade.ts         the rules of Trade and Treachery
   util.ts          seeded random numbers and the players' colours
 ```
 
 The rules are plain functions over plain objects, with no networking, so they are tested
 without a server. **Hidden information never leaves the server**: each browser is sent only
-what its player is allowed to see (in Silent Fleet, its own ship, its allies, and what its
-radar found).
+what its player is allowed to see (in Kingbreaker, its own bars, traits, goal and the one
+card in front of it; never the numbers behind a choice, and never another ruler's bars unless
+there is a pact or a spy).
 
 ## Tuning the balance
 
-Every number that matters is at the top of the rules file for its game: `NAVAL` in
-`src/game/naval.ts` (action points, costs, ranges, the storm) and `TRADE` in
-`src/game/trade.ts`.
+Every number that matters is at the top of the rules file for its game: `KING` in
+`src/game/king.ts` (hand size, income, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
+
+Kingbreaker's cards are plain data in `src/game/king-cards.ts`. A card is a sentence and two
+or three choices, and each choice's effect is a short code such as `"T-8 P+6 fav:temple+1"`.
+To add a card, copy one and change the words; the tests check that it is well formed, and
+`scripts/sim-king.ts` shows whether the game still balances.
