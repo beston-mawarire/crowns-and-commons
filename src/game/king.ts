@@ -1,10 +1,11 @@
 // Kingbreaker: rule a kingdom one card at a time, on a shared land that does not wait for you.
 //
-// Every ruler has four bars: Treasury, Army, People and Nobles. Each season brings a few
-// cards, each a short problem with two or three answers, and every answer pushes the bars
-// up or down. A bar that is empty OR full when the season ends costs you the throne. Then
-// one decree: a gift, a pact, a raid, rumours, a spy, or a move on one of the factions.
-// What you send to another ruler arrives next season as a card in their hand.
+// Every ruler has four bars: Treasury, Army, People and Nobles. You hold a hand of four
+// cards, each a short problem with two or three answers, and every season you play one of
+// them; every answer pushes the bars up or down. A bar that is empty OR full when the season
+// ends costs you the throne. Then, if you like, one decree: a gift, a pact, a raid, rumours,
+// a spy, or a move on one of the factions. What you send to another ruler arrives next
+// season as a card they must answer before anything else.
 //
 // The land lives without you. Factions grow, help their friends and hurt their enemies. A
 // crisis creeps closer every season unless the rulers pay to hold it back. Dice are rolled
@@ -21,17 +22,19 @@ export const KING = {
   minPlayers: 1,
   maxPlayers: 6,
   /** How many seasons a game may last. */
-  lengths: [8, 12, 16],
-  defaultLength: 12,
+  lengths: [10, 15, 20],
+  defaultLength: 15,
   /** Seconds for each season. 0 means no clock: the season ends when everyone is done. */
-  timers: [0, 60, 90, 120],
-  defaultTimer: 90,
+  timers: [0, 45, 60, 90],
+  defaultTimer: 60,
   /** Every bar starts here, before traits. */
   start: 50,
-  /** Cards in a hand. Cards sent by other rulers take the place of court cards, but there is always one court card. */
-  hand: 3,
+  /** Cards in a hand. One is played each season and another is drawn. Cards sent by other rulers come on top of these. */
+  hand: 4,
+  /** Only one card is played a season, so each one counts for more than the number written on it. */
+  cardScale: 1.5,
   factions: 4,
-  /** The chance, each season, that one of a ruler's cards is about the crisis. */
+  /** The chance that the card a ruler draws is about the crisis, while they hold none. */
   crisisCard: 0.4,
   /** How far one "help" pushes the crisis back, shared between the living rulers. */
   helpPush: 12,
@@ -117,7 +120,7 @@ export interface KingState {
   factions: { id: string; power: number; fav: Record<string, number> }[];
   crisis: { id: string; threat: number; strikes: number; done: boolean; averted: boolean };
   pacts: { a: string; b: string }[];
-  news: { id: number; round: number; text: string; to: string | null; kind?: string }[];
+  news: { id: number; round: number; text: string; to: string | null; kind?: string; /** Whose deed it was. */ who?: string }[];
   nextId: number;
   result: null | {
     winners: string[];
@@ -137,8 +140,8 @@ function rnd(t: KingState): number {
 }
 const pickOne = <T>(t: KingState, arr: T[]): T => arr[Math.floor(rnd(t) * arr.length)];
 
-function say(t: KingState, text: string, to: string | null = null, kind?: string) {
-  t.news.push({ id: t.nextId++, round: t.round, text, to, kind });
+function say(t: KingState, text: string, to: string | null = null, kind?: string, who?: string) {
+  t.news.push({ id: t.nextId++, round: t.round, text, to, kind, who });
   if (t.news.length > 400) t.news.splice(0, t.news.length - 400);
 }
 
@@ -282,9 +285,15 @@ function buildDeck(t: KingState, r: Ruler): string[] {
   return shuffle(ok, rng).map((c) => c.id);
 }
 
-/** A new season's hand: whatever the other rulers sent, then cards from the court. */
+const isCourt = (h: HandCard) => !h.env;
+const playedCard = (r: Ruler) => r.hand.find((h) => isCourt(h) && h.picked !== null);
+const urgentLeft = (r: Ruler) => r.hand.some((h) => h.env && h.picked === null);
+
+/** A new season: whatever the other rulers sent goes on top, and the hand is filled back up from the court. */
 function deal(t: KingState, id: string) {
   const r = t.rulers[id];
+  // Cards not played stay in the hand. A crisis that has passed takes its cards with it.
+  const kept = r.alive ? r.hand.filter((h) => isCourt(h) && h.picked === null && !(t.crisis.done && cardById(h.card!)?.crisis)) : [];
   r.hand = [];
   r.hitBy = [];
   r.decree = null;
@@ -296,14 +305,15 @@ function deal(t: KingState, id: string) {
     if (env.type === "raid" && pacted(t, id, env.from)) env.betray = true;
     r.hand.push({ uid: t.nextId++, env, picked: null });
   }
-  let court = Math.max(1, KING.hand - r.hand.length);
-  if (!t.crisis.done && rnd(t) < KING.crisisCard) {
-    const mine = CARDS.filter((c) => c.crisis === t.crisis.id);
-    r.hand.push({ uid: t.nextId++, card: mine[r.crisisSeen++ % mine.length].id, picked: null });
-    court--;
-  }
-  for (; court > 0; court--) {
-    if (!r.deck.length) r.deck = buildDeck(t, r);
+  r.hand.push(...kept);
+  for (let need = KING.hand - kept.length; need > 0; need--) {
+    const holdsCrisis = r.hand.some((h) => h.card && cardById(h.card)?.crisis);
+    if (!t.crisis.done && !holdsCrisis && rnd(t) < KING.crisisCard) {
+      const mine = CARDS.filter((c) => c.crisis === t.crisis.id);
+      r.hand.push({ uid: t.nextId++, card: mine[r.crisisSeen++ % mine.length].id, picked: null });
+      continue;
+    }
+    if (!r.deck.length) r.deck = buildDeck(t, r).filter((c) => !r.hand.some((h) => h.card === c));
     r.hand.push({ uid: t.nextId++, card: r.deck.pop()!, picked: null });
   }
 }
@@ -459,7 +469,10 @@ function resolveCard(t: KingState, name: (id: string) => string, id: string, h: 
     if (!won) out = c.lose;
   }
   h.say = out.say;
-  h.d = apply(t, id, out.e, { jitter: true });
+  h.d = apply(t, id, out.e, { jitter: true, scale: KING.cardScale });
+  // What a ruler did about their card is no secret: the whole land talks about it.
+  const title = cardById(h.card!)!.title;
+  say(t, `${name(id)} faced ${title.startsWith("The ") ? "t" + title.slice(1) : title}: \u201c${c.label}\u201d.`, null, "deed", id);
 }
 
 const choicesOf = (h: HandCard, name: (id: string) => string): { label: string; e: Effects; risky?: boolean; c?: Choice }[] =>
@@ -467,7 +480,8 @@ const choicesOf = (h: HandCard, name: (id: string) => string): { label: string; 
 
 // ---------------------------------------------------------------- what players do
 
-const done = (r: Ruler) => (r.alive ? r.hand.every((h) => h.picked !== null) && r.decree !== null : r.whisper !== null);
+/** A ruler is finished for the season once they have answered what was sent to them, played one card, and decreed (or passed). */
+const done = (r: Ruler) => (r.alive ? !urgentLeft(r) && !!playedCard(r) && r.decree !== null : r.whisper !== null);
 
 export function kingHandle(t: KingState, players: Who[], me: string, msg: any, now: number): string | null {
   if (t.over) return null;
@@ -483,8 +497,10 @@ function act(t: KingState, name: (id: string) => string, me: string, r: Ruler, m
   switch (msg?.type) {
     case "k.pick": {
       if (!r.alive) return "You have lost your throne.";
-      const next = r.hand.find((h) => h.picked === null);
-      if (!next || next.uid !== msg.uid) return null; // a double tap, or a card already answered
+      const next = r.hand.find((h) => h.uid === msg.uid);
+      if (!next || next.picked !== null) return null; // a double tap, or a card already answered
+      if (isCourt(next) && urgentLeft(r)) return "First answer what the other rulers have sent you.";
+      if (isCourt(next) && playedCard(r)) return "You have already played a card this season.";
       const n = Number(msg.choice);
       if (!Number.isInteger(n) || n < 0 || n >= choicesOf(next, name).length) return "That is not one of the choices.";
       resolveCard(t, name, me, next, n);
@@ -492,7 +508,7 @@ function act(t: KingState, name: (id: string) => string, me: string, r: Ruler, m
     }
     case "k.decree": {
       if (!r.alive) return "You have lost your throne.";
-      if (r.hand.some((h) => h.picked === null)) return "Answer your cards first.";
+      if (urgentLeft(r) || !playedCard(r)) return "Play a card first.";
       if (r.decree) return "You have already made your decree this season.";
       return decree(t, name, me, String(msg.kind ?? "none"), typeof msg.target === "string" ? msg.target : "");
     }
@@ -563,15 +579,19 @@ const danger = (m: Record<Meter, number>) => M.reduce((sum, k) => sum + ((m[k] -
 
 function botTurn(t: KingState, name: (id: string) => string, id: string) {
   const r = t.rulers[id];
-  for (const h of r.hand) {
-    if (h.picked !== null) continue;
-    const options = choicesOf(h, name).map((o, i) => {
+  const weigh = (h: HandCard) =>
+    choicesOf(h, name).map((o, i) => {
       const after = { ...r.m };
       const p = o.c?.lose ? (o.c.odds ?? 50) / 100 : 1;
-      for (const k of M) after[k] += (o.e.m[k] ?? 0) * p + (o.c?.lose?.e.m[k] ?? 0) * (1 - p);
-      return { i, score: danger(after) + rnd(t) * 0.08 };
+      const scale = h.env ? 1 : KING.cardScale;
+      for (const k of M) after[k] += ((o.e.m[k] ?? 0) * p + (o.c?.lose?.e.m[k] ?? 0) * (1 - p)) * scale;
+      return { h, i, score: danger(after) + rnd(t) * 0.08 };
     });
-    resolveCard(t, name, id, h, options.sort((a, b) => a.score - b.score)[0].i);
+  const best = (list: ReturnType<typeof weigh>) => list.sort((a, b) => a.score - b.score)[0];
+  for (const h of r.hand) if (h.env && h.picked === null) resolveCard(t, name, id, h, best(weigh(h)).i);
+  if (!playedCard(r)) {
+    const pick = best(r.hand.filter((h) => isCourt(h) && h.picked === null).flatMap(weigh));
+    if (pick) resolveCard(t, name, id, pick.h, pick.i);
   }
   if (r.decree) return;
   const others = living(t).filter((o) => o !== id);
@@ -583,6 +603,7 @@ function botTurn(t: KingState, name: (id: string) => string, id: string) {
   else if (strangers.length && r.m.a > 60) error = decree(t, name, id, "raid", pickOne(t, strangers));
   else if (strangers.length && roll < 0.5) error = decree(t, name, id, "pact", pickOne(t, strangers));
   else if (strangers.length && roll < 0.8 && r.m.t > 30) error = decree(t, name, id, "rumours", pickOne(t, strangers));
+  else if (r.m.a > 62) error = decree(t, name, id, "strike", pickOne(t, t.factions).id);
   else if (r.m.t > 40) error = decree(t, name, id, "court", pickOne(t, t.factions).id);
   if (error) r.decree = { kind: "none" };
 }
@@ -619,11 +640,15 @@ function endSeason(t: KingState, players: Who[], now: number) {
     const r = t.rulers[id];
     if (bots.has(id)) botTurn(t, name, id);
     else {
-      for (const h of r.hand) {
-        if (h.picked !== null) continue;
+      // Whatever was sent must be answered, and one card must be played: the council does it at random.
+      const open = r.hand.filter((h) => h.picked === null);
+      const court = open.filter(isCourt);
+      const forced = open.filter((h) => h.env);
+      if (!playedCard(r) && court.length) forced.push(pickOne(t, court));
+      for (const h of forced) {
         const options = choicesOf(h, name);
         resolveCard(t, name, id, h, Math.floor(rnd(t) * options.length), true);
-        say(t, `You did not answer in time, so your council chose for you: "${options[h.picked!].label}". ${h.say}`, id, "bad");
+        say(t, `You did not answer in time, so your council chose for you: \u201c${options[h.picked!].label}\u201d. ${h.say}`, id, "bad");
       }
     }
     r.decree ??= { kind: "none" };
@@ -811,7 +836,7 @@ const traitView = (r: Ruler) => r.traits.map((id) => TRAITS.find((x) => x.id ===
 export function kingView(t: KingState, players: Who[], me: string, now: number) {
   const mine = t.rulers[me];
   const name = label(players);
-  const firstOpen = mine?.hand.findIndex((h) => h.picked === null) ?? -1;
+  const turn = (r: Ruler) => (!r.alive ? (r.whisper === null ? "whisper" : "done") : urgentLeft(r) ? "urgent" : !playedCard(r) ? "card" : r.decree === null ? "decree" : "done");
   return {
     round: t.round,
     rounds: t.rounds,
@@ -824,28 +849,28 @@ export function kingView(t: KingState, players: Who[], me: string, now: number) 
           m: mine.m,
           traits: traitView(mine),
           goal: goalView(t, mine),
-          // Cards already answered, and the one in front of the ruler now. The rest stay face down.
-          hand: mine.hand
-            .filter((h, i) => h.picked !== null || i === firstOpen)
-            .map((h) => {
-              const spec = h.env ? envoySpec(h.env, name(h.env.from)) : null;
-              const options = choicesOf(h, name);
-              return {
-                uid: h.uid,
-                title: spec?.title ?? (cardById(h.card!)!.crisis ? crisisDef(t).name : cardById(h.card!)!.faction ? factionDef(cardById(h.card!)!.faction!).name : "Your court"),
-                kind: h.env ? h.env.type : cardById(h.card!)!.crisis ? "crisis" : cardById(h.card!)!.faction ? "faction" : "court",
-                text: spec?.text ?? cardById(h.card!)!.text,
-                picked: h.picked,
-                pickedLabel: h.picked === null ? null : options[h.picked].label,
-                auto: !!h.auto,
-                say: h.say ?? null,
-                d: h.d ?? null,
-                luck: h.luck ?? null,
-                choices: h.picked === null ? options.map((o) => ({ label: o.label, risky: !!o.risky, ...hints(t, o, !!h.env) })) : null,
-              };
-            }),
-          cardsLeft: mine.hand.filter((h) => h.picked === null).length,
-          cardsTotal: mine.hand.length,
+          /** What the ruler has to do next: answer what was sent, play a card, decree, or nothing. */
+          turn: turn(mine),
+          hand: mine.hand.map((h) => {
+            const spec = h.env ? envoySpec(h.env, name(h.env.from)) : null;
+            const def = h.card ? cardById(h.card)! : null;
+            const options = choicesOf(h, name);
+            return {
+              uid: h.uid,
+              urgent: !!h.env,
+              title: spec?.title ?? def!.title,
+              kind: h.env ? h.env.type : def!.crisis ? "crisis" : def!.faction ? def!.faction : def!.trait ? "trait" : "court",
+              from: h.env ? name(h.env.from) : def!.crisis ? crisisDef(t).name : def!.faction ? factionDef(def!.faction).name : "Your court",
+              text: spec?.text ?? def!.text,
+              picked: h.picked,
+              pickedLabel: h.picked === null ? null : options[h.picked].label,
+              auto: !!h.auto,
+              say: h.say ?? null,
+              d: h.d ?? null,
+              luck: h.luck ?? null,
+              choices: h.picked === null ? options.map((o) => ({ label: o.label, risky: !!o.risky, ...hints(t, o, !!h.env) })) : null,
+            };
+          }),
           decree: mine.decree,
           whisper: mine.whisper === null ? null : mine.whisper === "none" ? { skip: true } : mine.whisper,
           done: done(mine),
@@ -860,7 +885,7 @@ export function kingView(t: KingState, players: Who[], me: string, now: number) 
     }),
     factions: t.factions.map((f) => ({ id: f.id, name: factionDef(f.id).name, blurb: factionDef(f.id).blurb, power: f.power, fav: f.fav[me] ?? 0 })),
     crisis: { name: crisisDef(t).name, threat: clamp(Math.round(t.crisis.threat), 0, 100), strikes: t.crisis.strikes, done: t.crisis.done, averted: t.crisis.averted },
-    news: t.news.filter((n) => n.to === null || n.to === me).map((n) => ({ id: n.id, round: n.round, text: n.text, kind: n.kind ?? "", mine: n.to !== null })),
+    news: t.news.filter((n) => n.to === null || n.to === me).map((n) => ({ id: n.id, round: n.round, text: n.text, kind: n.kind ?? "", mine: n.to !== null, who: n.who ?? null })),
     result: t.result
       ? {
           winners: t.result.winners,

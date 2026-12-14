@@ -67,6 +67,7 @@ function boot() {
         S.homeGame = tab.dataset.game;
         document.querySelectorAll(".gametabs [data-game]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
         document.querySelectorAll("#home [data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== S.homeGame));
+        document.body.classList.toggle("king-skin", S.homeGame === "king");
       }),
   );
   $("#joinform").onsubmit = (e) => {
@@ -159,6 +160,8 @@ function reconnect() {
 }
 
 function showHome(message) {
+  document.body.classList.toggle("king-skin", S.homeGame === "king");
+  document.body.classList.remove("king-mode");
   $("#game").hidden = true;
   $("#home").hidden = false;
   const last = store.get("cc:last");
@@ -258,6 +261,7 @@ function render() {
   const ruling = st.mode === "king" && st.phase !== "lobby" && !!st.king;
   document.body.classList.toggle("trade-mode", trading);
   document.body.classList.toggle("king-mode", ruling);
+  document.body.classList.toggle("king-skin", st.mode === "king"); // Kingbreaker has a look of its own
   $("#tradeboard").hidden = !trading;
   $("#kingboard").hidden = !ruling;
   $("#lobbyinfo").hidden = trading || ruling;
@@ -274,7 +278,6 @@ function render() {
     S.rightKey = "";
     leaveTrade();
     $("#phase").textContent = st.king.over ? "The age is over" : `Season ${st.king.round} of ${st.king.rounds}`;
-    headline(st.king.news.filter((n) => !n.mine).at(-1));
     return renderKing(api);
   }
   leaveTrade();
@@ -359,22 +362,20 @@ function kingLobby(host) {
   const alone = st.players.length === 1;
   return `
     <h3>Game settings</h3>
-    <div class="field"><label for="klen">Length of the game</label><select id="klen" ${host ? "" : "disabled"}>${r.lengths.map((v) => `<option value="${v}" ${v === rounds ? "selected" : ""}>${v} seasons${v === r.lengths[0] ? " (short)" : v === r.lengths.at(-1) ? " (long)" : ""}</option>`).join("")}</select></div>
+    <div class="field"><label for="klen">Length of the game</label><select id="klen" ${host ? "" : "disabled"}>${r.lengths.map((v) => `<option value="${v}" ${v === rounds ? "selected" : ""}>${v} seasons${v === r.lengths[0] ? ", short" : v === r.lengths.at(-1) ? ", long" : ""}</option>`).join("")}</select></div>
     <div class="field"><label for="ktimer">Time for each season</label><select id="ktimer" ${host ? "" : "disabled"}>${r.timers.map((v) => `<option value="${v}" ${v === timer ? "selected" : ""}>${v ? `${v} seconds` : "No clock: wait for everyone"}</option>`).join("")}</select></div>
     ${host ? `<button class="btn ghost wide" id="addbot" ${full ? "disabled" : ""}>Add a rival played by the computer</button>` : ""}
     ${startButton(host, true, r.minPlayers)}
     ${host && alone ? `<p class="hint">You can rule alone against the land, add computer rivals, or send friends the link.</p>` : ""}
-    <h3>How to play</h3>
+    <details class="k-how"><summary>How to play</summary>
     <ol class="plain-list">
-      <li>You rule a kingdom. It has four bars: <b>Treasury, Army, People and Nobles</b>.</li>
-      <li>Each season you get about ${r.hand} cards. Each is a small problem with two or three answers. Tap one. Every answer moves some bars up and some down.</li>
-      <li>If any bar is <b>empty or full</b> when a season ends, you lose your throne. Too much gold or too big an army is as deadly as too little.</li>
-      <li>After your cards you may make one <b>decree</b>: send gold, offer a pact, send raiders, spread rumours, spy, or deal with a faction. What you send another ruler becomes a card in their hand next season.</li>
-      <li>The land has a life of its own. <b>Factions</b> grow, help their friends and hurt their enemies, and a <b>crisis</b> is on its way that hits everyone unless rulers pay to hold it back.</li>
-      <li>You have two <b>traits</b> and a <b>secret goal</b> that nobody else can see. The land, the crisis, the traits and the goals change every game.</li>
-      <li>When the last season ends, the ruler with the most <b>glory</b> wins. Glory comes from staying on the throne, meeting your secret goal, and bringing other rulers down.</li>
-      <li>Lost your throne? You stay in the game as an exile, whispering against whoever you like.</li>
-    </ol>`;
+      <li>You rule a kingdom with four bars: <b>Treasury, Army, People and Nobles</b>.</li>
+      <li>You hold ${r.hand} cards. Each season you <b>play one</b>: pick it up and choose an answer. Every answer moves some bars.</li>
+      <li>A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
+      <li>After your card you may make one <b>decree</b>: gold, a pact, raiders, rumours, a spy. What you send lands on top of another ruler's hand next season.</li>
+      <li>The land has <b>factions</b> and a <b>crisis</b> of its own, different every game, and everyone has a <b>secret goal</b>.</li>
+      <li>Most <b>glory</b> at the end wins.</li>
+    </ol></details>`;
 }
 
 function tradeLobby(host) {

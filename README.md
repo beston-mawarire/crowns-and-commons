@@ -3,11 +3,12 @@
 Two small multiplayer games for the browser, for friends with a link. No accounts, no game
 engine.
 
-- **Kingbreaker**: one to six rulers. Rule a kingdom one card at a time, keeping Treasury,
-  Army, People and Nobles away from both empty and full, on a land with its own factions and
-  its own crisis. Gifts, pacts, raids and rumours arrive in other rulers' hands as cards, and
-  everyone has a secret goal. It can be played alone, or against rivals run by the computer.
-  Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
+- **Kingbreaker**: one to six rulers. You hold four cards and play one each season, keeping
+  Treasury, Army, People and Nobles away from both empty and full, on a land with its own
+  factions and its own crisis. Gifts, pacts, raids and rumours land on top of other rulers'
+  hands as cards, and everyone has a secret goal. It can be played alone, or against rivals
+  run by the computer. It has a look of its own (vellum, gold and blackletter) and the
+  screen to itself. Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises. Rules: [docs/TRADE.md](docs/TRADE.md).
 
@@ -59,6 +60,7 @@ Pages also reconnect on their own after a phone sleeps or the network drops.
 public/            the page: plain HTML, CSS and JavaScript modules, no build step
   js/app.js        the front page, the connection and the lobby
   js/king.js       the Kingbreaker screen
+  fonts/           the typefaces Kingbreaker uses, served from here
   js/trade.js      the Trade and Treachery screen
 src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file
 src/room.ts        the Durable Object: WebSockets, storage, one alarm as the room's clock
@@ -72,16 +74,15 @@ src/game/
 
 The rules are plain functions over plain objects, with no networking, so they are tested
 without a server. **Hidden information never leaves the server**: each browser is sent only
-what its player is allowed to see (in Kingbreaker, its own bars, traits, goal and the one
-card in front of it; never the numbers behind a choice, and never another ruler's bars unless
-there is a pact or a spy).
+what its player is allowed to see (in Kingbreaker, its own bars, traits, goal and hand; never
+the numbers behind a choice, and never another ruler's bars unless there is a pact or a spy).
 
 ## Tuning the balance
 
 Every number that matters is at the top of the rules file for its game: `KING` in
-`src/game/king.ts` (hand size, income, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
+`src/game/king.ts` (hand size, how hard a card hits, income, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
 
 Kingbreaker's cards are plain data in `src/game/king-cards.ts`. A card is a sentence and two
 or three choices, and each choice's effect is a short code such as `"T-8 P+6 fav:temple+1"`.
-To add a card, copy one and change the words; the tests check that it is well formed, and
+To add a card, copy one and change the title and the words; the tests check that it is well formed, and
 `scripts/sim-king.ts` shows whether the game still balances.

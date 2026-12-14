@@ -1,7 +1,8 @@
 # Kingbreaker
 
 Rule a kingdom one card at a time, on a land that does not wait for you. One to six rulers.
-A game is 8, 12 or 16 seasons; twelve seasons with friends takes about fifteen minutes.
+A game is 10, 15 or 20 seasons, and a season is one card, so fifteen seasons with friends
+takes ten to fifteen minutes.
 
 ## Your four bars
 
@@ -17,14 +18,24 @@ two bars creep up if you leave them alone.
 
 ## A season
 
-1. **Answer your cards.** You get about three. Each is a small problem with two or three answers.
-   Arrows show which bars an answer moves and which way, never by how much. Some answers
-   are a **gamble**: hidden dice decide between a good outcome and a bad one.
-2. **Make one decree**, or none (see below).
-3. When everyone is done, or the clock runs out, the season ends: the factions make their
+You hold **four cards**, face up. Each shows a few words and where it comes from: your court,
+a faction, or the crisis.
+
+1. **Answer what other rulers sent you**, if anything. Those cards sit on top of your hand
+   and cannot be put off.
+2. **Play one card.** Pick it up to read the problem and its two or three answers. Arrows show
+   which bars an answer moves and which way, never by how much. Some answers are a
+   **gamble**: hidden dice decide between a good outcome and a bad one. You may put a card
+   back and pick another. The three you do not play stay in your hand, and you draw one new
+   card next season.
+3. **Make one decree**, or end your season without (see below).
+4. When everyone is done, or the clock runs out, the season ends: the factions make their
    moves, the crisis creeps closer, and thrones fall.
 
-If you run out of time, your council answers your cards for you, at random.
+What each ruler did about their card is told to everyone at the start of the next season,
+along with what the land did. Decrees stay private until they land.
+
+If you run out of time, your council plays a card for you, at random.
 
 ## Decrees
 
@@ -38,7 +49,8 @@ If you run out of time, your council answers your cards for you, at random.
 | Court a faction | Treasury 6 | It likes you more, and grows a little stronger. |
 | Strike a faction | Army 6 | It grows weaker, and dislikes you. |
 
-What you send another ruler arrives **next season, as a card in their hand**.
+What you send another ruler arrives **next season, as a card on top of their hand** that they
+must answer.
 
 Raiding a pact partner is a betrayal: the pact ends, everybody is told, and you lose Nobles
 and People. But your raiders have surprise on their side.
@@ -54,9 +66,9 @@ friend.
 
 Each game also has **one of four crises** (the Long Winter, the Horde, the Red Plague, the
 War of the High Throne). Its bar fills a little every season and strikes every ruler each
-time it reaches a mark: three blows, each harder than the last. Some cards let you **help**,
-at a cost to yourself, which pushes the bar back for everyone; others let you profit, which
-pushes it on.
+time it reaches a mark: three blows, each harder than the last. Crisis cards turn up in your
+hand: playing one lets you **help**, at a cost to yourself, which pushes the bar back for
+everyone, or profit, which pushes it on.
 
 ## Traits and secret goals
 
@@ -93,7 +105,7 @@ season they fell.
 
 ## Host settings
 
-- **Length**: 8, 12 or 16 seasons.
-- **Time for each season**: 60, 90 or 120 seconds, or no clock (the season ends when everyone
+- **Length**: 10, 15 or 20 seasons.
+- **Time for each season**: 45, 60 or 90 seconds, or no clock (the season ends when everyone
   who is connected has finished; the host can end it for everyone).
 - **Rivals played by the computer**: add as many as there are empty seats.
