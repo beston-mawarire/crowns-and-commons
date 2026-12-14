@@ -1,7 +1,7 @@
-// Kingbreaker, browser side. It has the screen to itself: your four bars and two stores, the
-// other crowns, and the map everyone shares. The season's event is laid over the map when it
-// is time to face it. Everything else (your secret, the land, the chronicle, the rules) is
-// one tap away and off the table until asked for.
+// Kingbreaker, browser side. It has the screen to itself, and the map is always on it. Above
+// the map: the seasons still to come, your four bars and your stores. Below it: the three
+// steps of your turn. The season's event is laid over the map when it is time to face it.
+// Everything else (your secret, the land, the chronicle, the rules) is one tap away.
 //
 // The server decides everything. This file only chooses what to put on the table next.
 
@@ -9,12 +9,14 @@ let api = null; // helpers lent by app.js
 let built = false;
 let wired = false;
 let acked = new Set(); // cards whose result the ruler has already read
-let seenRound = 0; // the last season whose report has been read
-let peek = false; // looking at the map while a card is waiting
+let cardUp = true; // the card that is waiting is laid over the map (false while looking at the map first)
+let endUp = true; // the same, for the result of the game
 let whisper = { target: "", meter: "p", up: false };
 let sheet = null; // which pull-out is open: "secret", "land", "chronicle", "rules", "menu", "prov:<id>", "ruler:<id>" or "deal:<id>"
 let deal = null; // the deal being put together: { give, want, loan }
 let wasDone = {}; // who had ended their turn at the last look, to announce the next one who does
+let lastNews = 0; // the newest piece of news already announced
+let notes = []; // short notices on the screen for a few seconds: { id, text, kind, until }
 
 const K = () => api.st().king;
 const el = (id) => document.getElementById(id);
@@ -95,8 +97,10 @@ function build() {
   const t = K();
   // Nothing already answered is played back when the page is opened in the middle of a season.
   acked = new Set((t.me?.hand ?? []).filter((h) => h.picked !== null).map((h) => h.uid));
-  seenRound = t.round;
-  peek = false;
+  cardUp = true;
+  endUp = true;
+  lastNews = t.news.at(-1)?.id ?? 0;
+  notes = [];
   sheet = null;
   deal = null;
   wasDone = Object.fromEntries(t.rulers.map((r) => [r.id, r.done]));
@@ -110,6 +114,7 @@ function build() {
         <span class="kb-when"><span id="kb-season"></span><b id="kb-clock"></b></span>
         <button class="kb-menu" data-k="sheet" data-id="menu" aria-label="Menu">${icon("menu")}</button>
       </header>
+      <div id="kb-time"></div>
       <div id="kb-bars"></div>
       <div id="kb-rivals"></div>
       <main id="kb-table"></main>
@@ -118,6 +123,8 @@ function build() {
         <button data-k="sheet" data-id="land" id="kb-land-seal">${icon("crisis")}<span>The land</span></button>
         <button data-k="sheet" data-id="chronicle">${icon("rumours")}<span>Chronicle</span></button>
       </nav>
+      <div id="kb-card"></div>
+      <div id="kb-notes" aria-live="polite"></div>
       <div id="kb-offers"></div>
       <div id="kb-sheet"></div>
     </div>`;
@@ -135,13 +142,16 @@ function build() {
         return api.send({ type: "k.pick", uid: Number(d.uid), choice: Number(d.i) });
       case "next":
         acked.add(Number(d.uid));
+        cardUp = true;
         return update();
-      case "report":
-        seenRound = t.round;
+      case "card":
+        cardUp = d.up === "1";
         return update();
-      case "peek":
-        peek = !peek;
+      case "result":
+        endUp = d.up === "1";
         return update();
+      case "tip":
+        return note(d.text, "");
       case "act":
         sheet = null;
         return api.send({ type: "k.decree", kind: d.id, target: d.target });
@@ -172,6 +182,9 @@ function build() {
         api.send({ type: "k.offer", to: d.to, give: deal.give, want: deal.want, loan: deal.loan });
         sheet = null;
         return update();
+      case "note":
+        notes = notes.filter((n) => n.id !== Number(d.id));
+        return drawNotes();
       case "accept":
         return api.send({ type: "k.accept", id: Number(d.id) });
       case "decline":
@@ -247,7 +260,7 @@ function mapSVG(t) {
   const selected = sheet?.startsWith("prov:") ? Number(sheet.slice(5)) : -1;
   const w = HEX * SQ3 * (2 * t.size + 1) + 8;
   const h = HEX * (3 * t.size + 2) + 8;
-  const canAct = t.me?.alive && t.me.turn === "decree";
+  const canAct = t.me?.alive && t.me.turn === "act" && !t.me.used.map;
   const cells = t.map
     .map((p) => {
       const c = spot(p);
@@ -258,31 +271,44 @@ function mapSVG(t) {
         ${p.owner ? `<polygon class="kb-own" points="${hexPoints(c, 3.5)}" style="--o:${color(p.owner)}"/>` : ""}
         ${p.blight ? `<polygon class="kb-blight" points="${hexPoints(c)}"/>` : ""}
         ${p.seat ? `<circle class="kb-seat" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="13"/>${glyph(p.seat, c, 17, "seat")}` : p.capital ? `<circle class="kb-cap" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="13" style="--o:${color(p.owner)}"/>${glyph("court", c, 17, "cap")}` : glyph(TERRAIN[p.terrain].ico, { x: c.x, y: c.y - (p.fort ? 5 : 0) }, 17)}
-        ${p.fort ? glyph("n", { x: c.x, y: c.y + 11 }, 12, "fort") : ""}</g>`;
+        ${p.fort ? glyph("n", { x: c.x, y: c.y + 11 }, 12, "fort") : ""}
+        ${t.marches.filter((m) => m.province === p.id).map((m) => `<circle class="kb-march" cx="${(c.x + 13).toFixed(1)}" cy="${(c.y - 13).toFixed(1)}" r="8.5" style="--o:${color(m.from)}"/>${glyph("raid", { x: c.x + 13, y: c.y - 13 }, 10, "march")}`).join("")}</g>`;
     })
     .join("");
   return `<svg class="kb-map" viewBox="${(-w / 2).toFixed(0)} ${(-h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}" role="group" aria-label="The map">
-    <defs><pattern id="kb-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.200" height="6" fill="#9a2a1b" opacity="0.75"/></pattern></defs>${cells}</svg>`;
+    <defs><pattern id="kb-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.2" height="6" fill="#9a2a1b" opacity="0.75"/></pattern></defs>${cells}</svg>`;
 }
 
-/** The map, with what to do next written under it. */
+/** The three steps of a turn, as three seals: lit while it can still be used, stamped once it is spent. */
+function steps(t) {
+  const me = t.me;
+  const acting = me.turn === "act";
+  const eventDone = acting || me.turn === "done";
+  const step = (ico, name, state, hint) => `<li class="${state}" title="${hint}">${icon(ico)}<span>${name}</span><small>${state === "spent" ? "done" : state === "open" ? hint : state === "skipped" ? "not used" : "&nbsp;"}</small></li>`;
+  const after = (used) => (used ? "spent" : acting ? "open" : me.turn === "done" ? "skipped" : "wait");
+  return `<ol class="kb-steps" aria-label="Your turn">
+    ${step("court", "Your event", eventDone ? "spent" : "open", "choose")}
+    ${step("hills", "Map action", after(me.used.map), "tap the map")}
+    ${step("pact", "Move on a ruler", after(me.used.rival), "tap a shield")}</ol>`;
+}
+
+/** The map, with the steps of the turn and what to do next under it. */
 function mapTable(t) {
   const st = api.st();
   const me = t.me;
-  const rules = api.info().kingRules;
   let under = "";
-  if (!me.alive || t.over) under = "";
-  else if (peek) under = `<button class="kb-btn" data-k="peek">Back to your event</button>`;
-  else if (me.turn === "decree") {
-    const c = rules.cost;
-    under = `<p class="kb-prompt">Tap the map or a ruler to take one action, or end your turn.</p>
-      <div class="kb-acts">
-        <button class="kb-btn ghost" data-k="act" data-id="muster" ${me.g >= c.muster.g ? "" : "disabled"}>Raise soldiers<small>${c.muster.g} grain, ${c.muster.t} gold</small></button>
-        <button class="kb-btn ghost" data-k="act" data-id="disband" ${me.m.a > c.disband.a ? "" : "disabled"}>Send soldiers home<small>Army −${c.disband.a}, grain +${c.disband.g}</small></button>
-        <button class="kb-btn" data-k="end">End my turn</button></div>`;
-  } else {
+  if (t.over) under = `<button class="kb-btn" data-k="result" data-up="1">See how it ended</button>`;
+  else if (!me.alive) under = exile(t);
+  else {
+    const waitingCard = me.hand.some((h) => h.picked === null || (!acked.has(h.uid) && !h.auto));
     const slow = t.rulers.filter((r) => !r.done && !player(r.id)?.bot && player(r.id)?.connected && r.id !== st.you.id);
-    under = `<p class="kb-prompt wait">${slow.length ? `Your turn is over. Waiting for ${slow.map((r) => nameOf(r.id)).join(" and ")}.` : "The season is ending."}</p>`;
+    under =
+      steps(t) +
+      (waitingCard
+        ? `<button class="kb-btn" data-k="card" data-up="1">Face your event</button>`
+        : me.turn === "act"
+          ? `<button class="kb-btn" data-k="end">End my turn</button>`
+          : `<p class="kb-prompt wait">${slow.length ? `Your turn is over. Waiting for ${slow.map((r) => nameOf(r.id)).join(" and ")}.` : "The season is ending."}</p>`);
   }
   return `<div class="kb-mapbox">${mapSVG(t)}</div>${under}`;
 }
@@ -300,7 +326,7 @@ function page(h) {
         ${c.notes.length ? `<span class="kb-notes">${c.notes.map((x) => api.esc(x[0].toUpperCase() + x.slice(1))).join(". ")}.</span>` : ""}</button>`,
       )
       .join("")}</div>
-    <button class="kb-link" data-k="peek">Look at the map first</button></article>`;
+    <button class="kb-link" data-k="card" data-up="0">Look at the map first</button></article>`;
 }
 
 function result(h) {
@@ -310,21 +336,10 @@ function result(h) {
     <p class="kb-chose">${api.esc(h.pickedLabel)}</p>${luck}
     <p class="kb-text">${api.esc(h.say)}</p>
     <div class="kb-hints">${deltas(h.d)}</div>
-    <button class="kb-btn" data-k="next" data-uid="${h.uid}">${h.urgent ? "Carry on" : "To the map"}</button></article>`;
+    <button class="kb-btn" data-k="next" data-uid="${h.uid}">Carry on</button></article>`;
 }
 
 const newsLine = (n) => `<li class="n-${n.kind} ${n.mine ? "mine" : ""}">${n.who ? `<i class="kb-crest" style="background:${color(n.who)}"></i>` : ""}${api.esc(n.text)}</li>`;
-
-/** Between seasons: what the other rulers did, and what the land did. */
-function report(t) {
-  const meId = api.st().you.id;
-  const items = t.news.filter((n) => n.round === t.round - 1 && n.kind !== "season" && n.who !== meId && !(n.mine && n.kind !== "bad" && n.kind !== "good")).slice(-9);
-  const fresh = t.news.filter((n) => n.round === t.round && n.mine && n.kind === "bad");
-  return `<article class="kb-page kb-report">
-    <p class="kb-from">${icon("rumours")}Word reaches your court</p>
-    <ul class="kb-news">${[...items, ...fresh].map(newsLine).join("") || `<li class="kb-quiet">A quiet season. Nothing reached your ears.</li>`}</ul>
-    <button class="kb-btn" data-k="report">${t.me?.alive ? `Begin season ${t.round}` : "Carry on"}</button></article>`;
-}
 
 function exile(t) {
   const st = api.st();
@@ -366,19 +381,22 @@ function ending(t) {
       )
       .join("")}
     ${st.you.mayHost ? `<button class="kb-btn" data-k="lobby">Back to the lobby</button>` : `<p class="kb-quiet">Waiting for the host to go back to the lobby.</p>`}
-    <button class="kb-link" data-k="peek">${peek ? "Back to the result" : "Look at the map"}</button></article>`;
+    <button class="kb-link" data-k="result" data-up="0">Look at the map</button></article>`;
 }
 
 // ---------------------------------------------------------------- the pull-outs
 
-/** The buttons for whatever one action can be aimed at this ruler, faction or province. */
-function actionButtons(t, on, target, ok = () => true) {
+/** The buttons for whatever can be aimed at this ruler, faction or province, and why not when it cannot. */
+function actionButtons(t, on, target, ok = () => true, only = null) {
   const me = t.me;
   const rules = api.info().kingRules;
   if (!me.alive || t.over) return "";
-  const list = rules.actions.filter((a) => on.includes(a.on));
-  if (me.turn !== "decree") return list.length ? `<p class="kb-quiet">${me.turn === "done" ? "You have ended your turn." : "You can act here once you have dealt with your event."}</p>` : "";
-  return list.map((a) => `<button class="kb-btn ghost kb-act" data-k="act" data-id="${a.id}" data-target="${target}" ${ok(a) === true ? "" : "disabled"}><b>${api.esc(a.name)}</b><small>${a.cost ? api.esc(a.cost) + ". " : ""}${api.esc(ok(a) === true ? a.text : ok(a))}</small></button>`).join("");
+  const list = rules.actions.filter((a) => on.includes(a.on) && (!only || only.includes(a.id)));
+  if (!list.length) return "";
+  if (me.turn !== "act") return `<p class="kb-quiet">${me.turn === "done" ? "You have ended your turn." : "You can act here once you have faced your event."}</p>`;
+  const spent = (a) => (me.used[a.slot] ? (a.slot === "map" ? "You have used your map action this turn." : "You have made your move on a ruler this turn.") : true);
+  const why = (a) => (spent(a) !== true ? spent(a) : ok(a));
+  return list.map((a) => `<button class="kb-btn ghost kb-act" data-k="act" data-id="${a.id}" data-target="${target}" ${why(a) === true ? "" : "disabled"}><b>${api.esc(a.name)}</b><small>${a.cost ? api.esc(a.cost) + ". " : ""}${api.esc(why(a) === true ? a.text : why(a))}</small></button>`).join("");
 }
 
 function sheetHTML(t) {
@@ -415,12 +433,12 @@ function sheetHTML(t) {
     const g = rules.glory;
     title = "How to play";
     body = `<ol class="kb-rules">
-      <li>Each season you are dealt <b>one event</b>. Choose what to do about it. The arrows show which way your bars move, never how far.</li>
-      <li>A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
-      <li>Then you may take <b>one action</b>: tap the map to claim land, build a fort or march on a neighbour; tap a ruler or a faction to deal with them.</li>
-      <li>Your land feeds your stores: farmland grain, forest timber, gold hills gold. An empty granary hurts.</li>
-      <li>You can offer any ruler <b>a deal</b> at any time: grain, timber, gold or soldiers. It does not use your action.</li>
+      <li>A turn has three steps. First <b>your event</b>: choose what to do about it. The arrows show which way your bars move, never how far.</li>
+      <li>Then, if you like, <b>a map action</b>: tap the map to claim land, build a fort, march on a neighbour's province or defend your own. Tap your crown to raise soldiers.</li>
+      <li>Then, if you like, <b>a move on another ruler</b>: tap their shield to offer a deal or a pact, or to send raiders, rumours or a spy.</li>
       <li><b>End your turn</b>. The season moves on when everyone has.</li>
+      <li>A bar that is <b>empty or full</b> when a season ends costs you the throne.</li>
+      <li>Your land feeds your stores: farmland grain, forest timber, gold hills gold. An empty granary hurts.</li>
       <li>Most <b>glory</b> wins: ${g.season} a season on the throne, ${g.throne} for keeping it, ${g.goal} for your secret goal, ${g.province} for each province, ${g.broke} for each ruler you help bring down.</li></ol>`;
   } else if (sheet === "menu") {
     title = `Room ${esc(st.code)}`;
@@ -438,10 +456,16 @@ function sheetHTML(t) {
     title = esc(p.name);
     const whose = f ? `Held by ${esc(f.name)}.` : !p.owner ? "Nobody holds it." : p.owner === meId ? `Yours${p.capital ? ", and your capital" : ""}.` : `Held by ${nameOf(p.owner)}${p.capital ? ": their capital" : ""}.`;
     body = `<p>${icon(TERRAIN[p.terrain].ico)} ${TERRAIN[p.terrain].name}: ${TERRAIN[p.terrain].gives}. ${whose}${p.fort ? " It has a fort." : ""}${p.blight ? " The crisis has reached it: it gives nothing for now." : ""}</p>`;
+    const coming = t.marches.filter((m) => m.province === p.id);
+    if (coming.length) body += `<p class="kb-warn">${coming.map((m) => `${m.from === meId ? "Your" : nameOf(m.from) + "'s"} army arrives at the end of ${m.due === t.round ? "this season" : "next season"}.`).join(" ")}${p.owner === meId ? (coming.every((m) => m.defended) ? " Your army is going to meet it." : " If you do not defend it, it falls without a fight.") : ""}</p>`;
     if (f) body += `<p class="kb-quiet">${esc(f.blurb)} Factions act most on the rulers next door.</p>` + actionButtons(t, ["faction"], f.id, (a) => (a.id === "strike" && me.m.a <= 6 ? "You have no army to send." : true));
     else if (!p.owner) body += actionButtons(t, ["empty"], p.id, () => (!beside(t, meId, p) ? "It does not touch your land." : me.w < c.claim.w ? `You need ${c.claim.w} timber.` : me.m.t <= c.claim.t ? "You need more gold." : true));
-    else if (p.owner === meId) body += actionButtons(t, ["own"], p.id, () => (p.fort ? "It already has a fort." : me.w < c.fortify.w ? `You need ${c.fortify.w} timber.` : true));
-    else body += actionButtons(t, ["rival"], p.id, () => (p.capital ? "A capital cannot be taken by force." : !beside(t, meId, p) ? "It does not touch your land." : true)) + `<button class="kb-link" data-k="sheet" data-id="ruler:${p.owner}">More about ${nameOf(p.owner)}</button>`;
+    else if (p.owner === meId)
+      body +=
+        actionButtons(t, ["own"], p.id, () => true, coming.some((m) => !m.defended) ? ["defend"] : []) +
+        (p.capital ? actionButtons(t, ["self"], "", () => (me.g < c.muster.g ? `You need ${c.muster.g} grain.` : true)) : "") +
+        actionButtons(t, ["own"], p.id, () => (p.fort ? "It already has a fort." : me.w < c.fortify.w ? `You need ${c.fortify.w} timber.` : true), ["fortify"]);
+    else body += actionButtons(t, ["rival"], p.id, () => (p.capital ? "A capital cannot be taken by force." : !beside(t, meId, p) ? "It does not touch your land." : coming.some((m) => m.from === meId) ? "Your army is already on its way." : me.m.a <= c.attack.a || me.m.t <= c.attack.t ? "You cannot spare the soldiers and gold." : true)) + `<button class="kb-link" data-k="sheet" data-id="ruler:${p.owner}">More about ${nameOf(p.owner)}</button>`;
   } else if (sheet.startsWith("ruler:")) {
     const id = sheet.slice(6);
     const r = t.rulers.find((x) => x.id === id);
@@ -454,7 +478,9 @@ function sheetHTML(t) {
       ${intel ? `<p>Their secret goal is <em>${esc(intel.goals[0])}</em> or <em>${esc(intel.goals[1])}</em>.</p>` : ""}`;
     if (r.alive && id !== meId && me.alive && !t.over) {
       const near = me.neighbours.includes(id);
-      body += `<button class="kb-btn" data-k="sheet" data-id="deal:${id}">Offer a deal</button>` + actionButtons(t, ["ruler", "neighbour"], id, (a) => (a.id === "raid" && !near ? "Your land does not touch theirs." : a.id === "pact" && r.pact ? "You already have a pact." : true));
+      const cannot = me.turn !== "act" ? "" : me.used.rival ? "You have made your move on a ruler this turn." : "";
+      if (me.turn === "act") body += `<button class="kb-btn ghost kb-act" data-k="sheet" data-id="deal:${id}" ${cannot ? "disabled" : ""}><b>Offer a deal</b><small>${cannot || "Grain, timber, gold or soldiers, for whatever you can get. They can accept at once."}</small></button>`;
+      body += actionButtons(t, ["ruler", "neighbour"], id, (a) => (a.id === "raid" && !near ? "Your land does not touch theirs." : a.id === "pact" && r.pact ? "You already have a pact." : true));
     }
   } else if (sheet.startsWith("deal:") && deal) {
     const id = sheet.slice(5);
@@ -466,10 +492,28 @@ function sheetHTML(t) {
       ${side("want", "You get")}
       ${deal.give.a || deal.want.a ? `<label class="kb-check"><input type="checkbox" data-k="loan" ${deal.loan ? "checked" : ""}/> The soldiers are a loan, due home in ${rules.loanSeasons} seasons. Whoever holds them can choose to keep them.</label>` : ""}
       <button class="kb-btn" data-k="offer" data-to="${id}" ${nothing ? "disabled" : ""}>Send the offer</button>
-      <p class="kb-quiet">They can accept at once. A deal does not use your action.</p>`;
+      <p class="kb-quiet">They can accept at once. Offering a deal is your move on a ruler for this turn.</p>`;
   }
   return `<div class="kb-veil" data-k="close"><aside class="kb-page kb-sheet" role="dialog" aria-label="${title}"><button class="kb-x" data-k="close" aria-label="Close">×</button><h2>${title}</h2>${body}</aside></div>`;
 }
+
+// ---------------------------------------------------------------- short notices
+
+/** Put a line on the screen for a few seconds: news that concerns you, and the big things everyone hears. */
+function note(text, kind, ms = 7000) {
+  notes.push({ id: Date.now() + Math.random(), text, kind, until: Date.now() + ms });
+  if (notes.length > 4) notes = notes.slice(-4);
+  drawNotes();
+}
+
+function drawNotes() {
+  const now = Date.now();
+  notes = notes.filter((n) => n.until > now);
+  setHTML("kb-notes", notes.map((n) => `<button class="kb-note n-${n.kind}" data-k="note" data-id="${n.id}">${api.esc(n.text)}</button>`).join(""));
+}
+
+/** News worth interrupting for. What every ruler did about their own event is in the chronicle, not here. */
+const LOUD = new Set(["fall", "betray", "crisis", "raid", "pact", "deal", "faction", "boon"]);
 
 // ---------------------------------------------------------------- everything that changes
 
@@ -481,20 +525,42 @@ function update() {
   if (!me) return;
   if (whisper.target && !t.rulers.some((r) => r.alive && r.id === whisper.target)) whisper.target = "";
 
-  // Say so when another ruler ends their turn.
+  // Say so when another ruler ends their turn, and when something happens that concerns you.
   for (const r of t.rulers) {
-    if (r.done && wasDone[r.id] === false && r.id !== meId && r.alive && !t.over) api.toast(`${player(r.id)?.name ?? "A ruler"} has ended their turn.`, 2500);
+    if (r.done && wasDone[r.id] === false && r.id !== meId && r.alive && !t.over) note(`${player(r.id)?.name ?? "A ruler"} has ended their turn.`, "turn", 3500);
     wasDone[r.id] = r.done;
   }
+  for (const n of t.news) {
+    if (n.id <= lastNews) continue;
+    lastNews = n.id;
+    if (n.who === meId) continue; // my own doings are no news to me
+    if ((n.mine && (n.kind === "bad" || n.kind === "good")) || LOUD.has(n.kind)) note(n.text, n.kind);
+  }
 
-  setHTML("kb-season", t.over ? "The age is over" : `Season ${t.round} of ${t.rounds}`);
+  // ---- the seasons still to come, and what is expected in them
+  const ended = t.rulers.filter((r) => r.alive && r.done).length;
+  const thrones = t.rulers.filter((r) => r.alive).length;
+  setHTML("kb-season", t.over ? "The age is over" : `Season ${t.round} of ${t.rounds}${thrones > 1 ? `, ${ended} of ${thrones} turns ended` : ""}`);
+  setHTML(
+    "kb-time",
+    `<div class="kb-time" style="--n:${t.rounds}">${Array.from({ length: t.rounds }, (_, i) => {
+      const round = i + 1;
+      const due = t.forecast.filter((f) => f.round === round);
+      const last = round === t.rounds;
+      const text = due.length ? due.map((f) => f.name).join(". ") + ` (season ${round}).` : last ? `Season ${round}: the last. Whoever has the most glory then wins.` : `Season ${round}.`;
+      return `<button class="${round < t.round || t.over ? "past" : round === t.round ? "now" : ""} ${due.length ? "marked" : ""} ${due.some((f) => f.kind === "crisis") ? "crisis" : ""}" data-k="tip" data-text="${api.esc(text)}" aria-label="${api.esc(text)}">${due.length ? icon(due[0].kind) : last ? icon("court") : "<i></i>"}</button>`;
+    }).join("")}</div>`,
+  );
+
+  // ---- my bars and my stores
   const l = me.ledger;
-  const store = (id, have, change, word) => `<span class="kb-store ${have <= 6 && change < 0 ? "low" : ""}" title="${word}">${icon(id)}<b>${have}</b> ${word} <small>${signed(change)} a season</small></span>`;
+  const mine = t.rulers.find((r) => r.id === meId);
+  const store = (id, have, change, word) => `<div class="kb-store ${have <= 6 && change < 0 ? "low" : ""}">${icon(id)}<b>${have}</b><span>${word}<small>${signed(change)} a season</small></span></div>`;
   setHTML(
     "kb-bars",
     me.alive || t.over
       ? `<div class="kb-bars">${BARS.map((b) => bar(b, me.m[b.id])).join("")}</div>
-         <div class="kb-stores">${store("g", me.g, l.grain, "grain")}${store("w", me.w, l.timber, "timber")}<span class="kb-store">${icon("t")}<small>${signed(l.gold)} gold a season from your hills</small></span></div>`
+         <div class="kb-stores">${store("g", me.g, l.grain, "Grain")}${store("w", me.w, l.timber, "Timber")}<div class="kb-store">${icon("hills")}<b>${mine?.land ?? 0}</b><span>${mine?.land === 1 ? "Province" : "Provinces"}<small>${signed(l.gold)} gold a season</small></span></div></div>`
       : "",
   );
 
@@ -513,26 +579,18 @@ function update() {
       : "",
   );
 
-  // ---- the table: a card when one needs facing, otherwise the map
+  // ---- the table is always the map
+  setHTML("kb-table", mapTable(t));
+
+  // ---- laid over it: the card that needs facing, or how the game ended
   const unread = me.hand.find((h) => h.picked !== null && !acked.has(h.uid) && !h.auto);
   const open = me.hand.find((h) => h.picked === null && h.urgent) ?? me.hand.find((h) => h.picked === null);
-  let key;
-  let table;
-  if (t.over && !peek) (key = "over"), (table = t.result ? ending(t) : "");
-  else if (t.round > seenRound && t.round > 1 && !t.over) (key = "report"), (table = report(t));
-  else if (!me.alive && !t.over && !peek) (key = "exile" + !!me.whisper), (table = exile(t) + `<button class="kb-link light" data-k="peek">Look at the map</button>`);
-  else if (unread && !peek && !t.over) (key = "r" + unread.uid), (table = result(unread));
-  else if (open && me.alive && !peek && !t.over) (key = "c" + open.uid), (table = page(open));
-  else {
-    if (!(unread || open || !me.alive || t.over)) peek = false; // nothing is waiting, so there is nothing to go back to
-    key = "map";
-    table = mapTable(t) + (peek && (t.over || !me.alive) ? `<button class="kb-btn" data-k="peek">Back</button>` : "");
-  }
-  const changed = setHTML("kb-table", table);
-  if (changed && key !== el("kb-table").dataset.key) {
-    el("kb-table").dataset.key = key;
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
+  let card = "";
+  if (t.over) card = endUp && t.result ? ending(t) : "";
+  else if (!me.alive) card = "";
+  else if (unread) card = result(unread);
+  else if (open && cardUp) card = page(open);
+  if (setHTML("kb-card", card ? `<div class="kb-veil card">${card}</div>` : "") && card) el("kb-card").firstElementChild.scrollTop = 0;
 
   // ---- deals on the table: theirs to answer, and mine waiting
   setHTML(
@@ -555,9 +613,10 @@ function update() {
   tickKing();
 }
 
-/** Called several times a second: the season's clock. */
+/** Called several times a second: the season's clock, and notices that have had their time. */
 export function tickKing() {
   if (!built || !api || !api.st().king) return;
+  if (notes.length && notes.some((n) => n.until <= Date.now())) drawNotes();
   const t = K();
   const node = el("kb-clock");
   if (!node) return;

@@ -44,8 +44,11 @@ function season(store: Store, ps: Player[], actions: Record<string, object> = {}
   for (const p of ps) if (t.rulers[p.id].alive) answer(store, p);
   for (const p of ps) {
     if (store.room.phase !== "reign" || t.round !== round) break;
-    if (t.rulers[p.id].alive) expect(act(store, p, { type: "k.decree", kind: "none", ...actions[p.id] })).toBeNull();
-    else act(store, p, { type: "k.whisper", skip: true });
+    if (!t.rulers[p.id].alive) act(store, p, { type: "k.whisper", skip: true });
+    else {
+      if (actions[p.id]) expect(act(store, p, { type: "k.decree", ...actions[p.id] })).toBeNull();
+      expect(act(store, p, { type: "k.decree", kind: "none" })).toBeNull();
+    }
   }
 }
 /** These rulers' events have already been dealt with and changed nothing, so a test can be about something else. */
@@ -200,7 +203,7 @@ describe("Kingbreaker: the season's event", () => {
     const me = see(store, a).me!;
     expect(me.hand[0]).toMatchObject({ picked: 0, choices: null });
     expect(me.hand[0].say).toBeTruthy();
-    expect(me.turn).toBe("decree");
+    expect(me.turn).toBe("act");
     for (const k of BARS) expect(me.hand[0].d![k] ?? 0).toBe(t.rulers[a.id].m[k] - before[k]);
     expect(news(store, b).some((x) => x === `Ruler A faced ${card.title.replace(/^The /, "the ")}: “${card.choices![0].label}”.`)).toBe(true);
     // A second tap changes nothing.
@@ -312,7 +315,8 @@ describe("Kingbreaker: the map", () => {
     expect(t.rulers[a.id]).toMatchObject({ w: 24, m: { t: 45, n: 52 } });
     expect(news(store, b).at(-1)).toBe(`Ruler A has claimed ${spot.name}.`);
     expect(see(store, b).map.find((p) => p.id === spot.id)!.owner).toBe(a.id);
-    expect(act(store, a, { type: "k.decree", kind: "fortify", target: spot.id })).toMatch(/already ended/); // one action a turn
+    expect(act(store, a, { type: "k.decree", kind: "fortify", target: spot.id })).toMatch(/already used your map action/); // one map action a turn
+    expect(see(store, a).me).toMatchObject({ turn: "act", used: { map: true, rival: false } });
   });
 
   it("feeds the stores from the land each season, and punishes an empty granary", () => {
@@ -336,41 +340,75 @@ describe("Kingbreaker: the map", () => {
     expect(news(store, a).some((x) => /granaries are empty/.test(x))).toBe(false);
   });
 
-  it("lets a ruler march on a neighbour's province, which they must fight for, give up or buy back", () => {
+  it("warns the owner when an army marches on their province, and gives them until the end of next season to defend it", () => {
     const setup = () => {
-      const g = court(2);
+      const g = court(3);
+      quiet(g.t);
       const prize = emptyBeside(g.t, g.a);
       prize.owner = g.b.id;
-      season(g.store, g.ps, { [g.a.id]: { kind: "attack", target: prize.id } });
+      for (const p of g.ps) answer(g.store, p);
       steady(g.t);
-      return { ...g, prize, card: see(g.store, g.b).me!.hand[0] };
+      expect(act(g.store, g.a, { type: "k.decree", kind: "attack", target: prize.id })).toBeNull();
+      return { ...g, prize };
     };
     const first = setup();
-    expect(first.card).toMatchObject({ kind: "attack", urgent: true, title: `Ruler A marches on ${first.prize.name}` });
-    expect(first.t.rulers[first.a.id].m.a).toBe(50); // the 4 it cost came back as recruits and the reset
-    first.t.rulers[first.a.id].m.a = 95;
-    first.t.rulers[first.b.id].m.a = 10;
-    act(first.store, first.b, { type: "k.pick", uid: first.card.uid, choice: 0 });
+    // It costs soldiers and gold, everyone hears of it, and the owner is told what to do.
+    expect(first.t.rulers[first.a.id].m).toMatchObject({ a: 46, t: 46 });
+    expect(news(first.store, first.c).at(-1)).toBe(`Ruler A is marching on Ruler B's ${first.prize.name}.`);
+    expect(news(first.store, first.b).at(-1)).toMatch(/Defend it as your map action/);
+    expect(see(first.store, first.c).marches).toEqual([{ province: first.prize.id, from: first.a.id, due: 2, defended: null }]);
+    expect(see(first.store, first.b).marches[0].defended).toBe(false); // only the owner knows whether anyone is coming
+    expect(act(first.store, first.a, { type: "k.decree", kind: "attack", target: first.prize.id })).toMatch(/already used your map action/);
+    // Nothing is decided this season.
+    season(first.store, first.ps);
+    expect(first.prize.owner).toBe(first.b.id);
+    // Nobody comes to defend it: at the end of the next season it falls without a fight.
+    rest(first.t, ...first.ps);
+    season(first.store, first.ps);
     expect(first.prize.owner).toBe(first.a.id);
-    expect(news(first.store, first.a).at(-1)).toBe(`Ruler A has taken ${first.prize.name} from Ruler B.`);
+    expect(news(first.store, first.c).some((x) => x === `Ruler A has taken ${first.prize.name} from Ruler B. Nobody came to defend it.`)).toBe(true);
+    expect(first.t.marches).toEqual([]);
 
+    // Defended at once, with the stronger army and a fort: it holds.
     const held = setup();
     held.prize.fort = true;
+    expect(act(held.store, held.c, { type: "k.decree", kind: "defend", target: held.prize.id })).toMatch(/Nobody is marching/);
+    expect(act(held.store, held.b, { type: "k.decree", kind: "defend", target: held.prize.id })).toBeNull();
+    expect(see(held.store, held.b).me!.used.map).toBe(true); // defending is the map action
+    expect(see(held.store, held.a).marches[0].defended).toBeNull();
+    season(held.store, held.ps);
+    rest(held.t, ...held.ps);
+    steady(held.t);
     held.t.rulers[held.a.id].m.a = 40;
-    held.t.rulers[held.b.id].m.a = 60; // 60 + 15 for the fort can never lose to 40 + at most 30
-    act(held.store, held.b, { type: "k.pick", uid: held.card.uid, choice: 0 });
+    held.t.rulers[held.b.id].m.a = 60; // 60 + 10 for coming + 15 for the fort can never lose to 40 + at most 30
+    season(held.store, held.ps);
     expect(held.prize).toMatchObject({ owner: held.b.id, fort: true });
-    expect(held.t.rulers[held.a.id].m.a).toBe(30);
+    expect(held.t.rulers[held.a.id].m.a).toBeLessThanOrEqual(31);
+    expect(news(held.store, held.c).some((x) => x === `Ruler B held ${held.prize.name} against Ruler A's army.`)).toBe(true);
 
-    const given = setup();
-    act(given.store, given.b, { type: "k.pick", uid: given.card.uid, choice: 1 });
-    expect(given.prize.owner).toBe(given.a.id);
-    expect(given.t.rulers[given.b.id].m.n).toBe(45);
+    // Defended next season, but by the weaker army: it is taken in battle.
+    const lost = setup();
+    season(lost.store, lost.ps);
+    rest(lost.t, ...lost.ps);
+    steady(lost.t);
+    lost.t.rulers[lost.a.id].m.a = 95;
+    lost.t.rulers[lost.b.id].m.a = 20;
+    season(lost.store, lost.ps, { [lost.b.id]: { kind: "defend", target: lost.prize.id } });
+    expect(lost.prize.owner).toBe(lost.a.id);
+    expect(news(lost.store, lost.c).some((x) => /in battle/.test(x))).toBe(true);
+  });
 
-    const paid = setup();
-    act(paid.store, paid.b, { type: "k.pick", uid: paid.card.uid, choice: 2 });
-    expect(paid.prize.owner).toBe(paid.b.id);
-    expect(paid.t.rulers[paid.a.id].m.t).toBe(62);
+  it("makes marching on a pact partner a betrayal that everyone hears about at once", () => {
+    const { store, a, b, c, t } = court(3);
+    t.pacts.push({ a: a.id, b: b.id });
+    const prize = emptyBeside(t, a);
+    prize.owner = b.id;
+    answer(store, a);
+    steady(t);
+    expect(act(store, a, { type: "k.decree", kind: "attack", target: prize.id })).toBeNull();
+    expect(pacted(t, a.id, b.id)).toBe(false);
+    expect(t.rulers[a.id]).toMatchObject({ oathbreaker: true, m: { n: 42, p: 46 } });
+    expect(news(store, c).at(-1)).toMatch(/has broken the pact with Ruler B and is marching/);
   });
 
   it("protects capitals, and land that does not touch yours", () => {
@@ -394,8 +432,8 @@ describe("Kingbreaker: the map", () => {
     expect(act(store, a, { type: "k.decree", kind: "raid", target: b.id })).toBeNull();
   });
 
-  it("lets a ruler raise soldiers or send them home, and build forts", () => {
-    const { store, ps, a, b, t } = court(2);
+  it("lets a ruler raise soldiers and build forts", () => {
+    const { store, a, b, t } = court(2);
     quiet(t);
     answer(store, a);
     answer(store, b);
@@ -408,13 +446,8 @@ describe("Kingbreaker: the map", () => {
     expect(act(store, b, { type: "k.decree", kind: "fortify", target: land(t, a.id)[0].id })).toMatch(/your own land/);
     expect(act(store, b, { type: "k.decree", kind: "fortify", target: home.id })).toBeNull();
     expect(home.fort).toBe(true);
-    expect(t.round).toBe(2);
-    answer(store, a);
-    steady(t);
-    t.rulers[a.id].g = 20;
-    expect(act(store, a, { type: "k.decree", kind: "disband" })).toBeNull();
-    expect(t.rulers[a.id]).toMatchObject({ g: 24, m: { a: 42, p: 53 } });
-    expect(ps).toHaveLength(2);
+    expect(t.rulers[b.id].w).toBe(12);
+    expect(act(store, a, { type: "k.decree", kind: "disband" })).toMatch(/no such action/);
   });
 
   it("breaks a faction that is struck down to nothing, and frees its land", () => {
@@ -440,6 +473,10 @@ describe("Kingbreaker: deals between rulers", () => {
 
   it("puts an offer in front of the other ruler at once, and swaps the goods when they accept", () => {
     const { store, a, b, c, t } = court(3);
+    expect(act(store, a, { type: "k.offer", to: b.id, give: pack({ g: 5 }) })).toMatch(/event first/);
+    answer(store, a);
+    steady(t);
+    Object.values(t.rulers).forEach((r) => Object.assign(r, { g: 30, w: 30 }));
     expect(act(store, a, { type: "k.offer", to: a.id, give: pack({ g: 5 }) })).toMatch(/another ruler/);
     expect(act(store, a, { type: "k.offer", to: b.id })).toMatch(/Put something/);
     expect(act(store, a, { type: "k.offer", to: b.id, give: pack({ g: 99 }) })).toMatch(/do not have that much/);
@@ -453,48 +490,58 @@ describe("Kingbreaker: deals between rulers", () => {
     expect(t.rulers[b.id]).toMatchObject({ g: 40, m: { t: 42, p: 52 } });
     expect(see(store, b).offers).toEqual([]);
     expect(news(store, c).at(-1)).toBe("Ruler A and Ruler B struck a deal: 10 grain for 8 gold.");
-    expect(see(store, a).me!.turn).toBe("card"); // a deal is not your action, and does not end your turn
+    // Offering a deal is the turn's move on another ruler. Taking one is free: B has not even faced their event.
+    expect(see(store, a).me).toMatchObject({ turn: "act", used: { map: false, rival: true } });
+    expect(see(store, b).me).toMatchObject({ turn: "card", used: { map: false, rival: false } });
+    expect(act(store, a, { type: "k.offer", to: c.id, give: pack({ w: 5 }) })).toMatch(/already made your move/);
+    expect(act(store, a, { type: "k.decree", kind: "spy", target: c.id })).toMatch(/already made your move/);
   });
 
   it("lets an offer be turned down or taken back, and clears the table when the season ends", () => {
-    const { store, ps, a, b, t } = court(2);
+    const { store, ps, a, b, c, t } = court(3);
     quiet(t);
+    for (const p of ps) answer(store, p);
     act(store, a, { type: "k.offer", to: b.id, give: pack({ w: 5 }) });
     expect(act(store, b, { type: "k.decline", id: see(store, b).offers[0].id })).toBeNull();
     expect(see(store, a).offers).toEqual([]);
     expect(news(store, a).at(-1)).toBe("Ruler B turned down your offer.");
-    act(store, a, { type: "k.offer", to: b.id, give: pack({ w: 5 }) });
-    act(store, a, { type: "k.decline", id: see(store, a).offers[0].id });
-    expect(see(store, b).offers).toEqual([]);
-    act(store, a, { type: "k.offer", to: b.id, give: pack({ w: 5 }) });
-    act(store, a, { type: "k.offer", to: b.id, give: pack({ w: 7 }) }); // a new offer replaces the last
-    expect(see(store, b).offers.map((o) => o.give.w)).toEqual([7]);
+    act(store, b, { type: "k.offer", to: a.id, give: pack({ w: 5 }) });
+    act(store, b, { type: "k.decline", id: see(store, b).offers[0].id }); // taken back
+    expect(see(store, a).offers).toEqual([]);
+    act(store, c, { type: "k.offer", to: a.id, give: pack({ w: 7 }) });
+    expect(see(store, a).offers.map((o) => o.give.w)).toEqual([7]);
     season(store, ps);
-    expect(see(store, b).offers).toEqual([]);
+    expect(see(store, a).offers).toEqual([]);
   });
 
   it("will not let anyone trade away their last coin or soldier, or what they no longer have", () => {
-    const { store, a, b, t } = court(2);
+    const { store, ps, a, b, t } = court(2);
+    for (const p of ps) answer(store, p);
+    steady(t);
+    Object.values(t.rulers).forEach((r) => (r.g = 30));
     t.rulers[a.id].m.t = 30;
     expect(act(store, a, { type: "k.offer", to: b.id, give: pack({ t: 30 }) })).toMatch(/do not have that much/);
     expect(act(store, a, { type: "k.offer", to: b.id, give: pack({ t: 29 }), want: pack({ g: 35 }) })).toBeNull();
     expect(act(store, b, { type: "k.accept", id: see(store, b).offers[0].id })).toMatch(/do not have what they are asking/);
-    act(store, a, { type: "k.offer", to: b.id, give: pack({ g: 20 }) });
-    t.rulers[a.id].g = 5;
-    expect(act(store, b, { type: "k.accept", id: see(store, b).offers[0].id })).toMatch(/no longer has what they offered/);
+    act(store, b, { type: "k.offer", to: a.id, give: pack({ g: 20 }) });
+    t.rulers[b.id].g = 5;
+    expect(act(store, a, { type: "k.accept", id: see(store, a).offers[0].id })).toMatch(/no longer has what they offered/);
   });
 
   it("lends soldiers that fall due three seasons later, to be sent home or kept", () => {
     const lend = () => {
       const g = court(2);
       quiet(g.t);
+      answer(g.store, g.a);
+      steady(g.t);
       act(g.store, g.a, { type: "k.offer", to: g.b.id, give: pack({ a: 15 }), want: pack({ t: 10 }), loan: true });
       expect(act(g.store, g.b, { type: "k.accept", id: see(g.store, g.b).offers[0].id })).toBeNull();
       expect(g.t.rulers[g.a.id].m).toMatchObject({ a: 35, t: 60 });
       expect(g.t.rulers[g.b.id].m).toMatchObject({ a: 65, t: 40 });
       expect(news(g.store, g.a).at(-1)).toBe("Ruler A and Ruler B struck a deal: 15 soldiers on loan for 10 gold.");
       expect(see(g.store, g.b).me!.loans).toEqual([{ from: g.a.id, to: g.b.id, a: 15, due: 1 + KING.loanSeasons }]);
-      for (let i = 0; i < KING.loanSeasons; i++) {
+      season(g.store, g.ps);
+      for (let i = 1; i < KING.loanSeasons; i++) {
         rest(g.t, ...g.ps);
         season(g.store, g.ps);
       }
@@ -525,14 +572,19 @@ describe("Kingbreaker: deals between rulers", () => {
     handle(store, host.id, { type: "start" }, 2000, newId);
     const t = store.room.king!;
     const bot = store.room.players.find((p) => p.bot)!;
-    for (const r of Object.values(t.rulers)) Object.assign(r, { traits: [], m: { t: 50, a: 50, p: 50, n: 50 }, g: 30, w: 30 });
+    const plain = () => Object.values(t.rulers).forEach((r) => Object.assign(r, { traits: [], m: { t: 50, a: 50, p: 50, n: 50 }, g: 30, w: 30 }));
+    answer(store, host);
+    plain();
     act(store, host, { type: "k.offer", to: bot.id, give: pack({ t: 10 }), want: pack({ g: 10 }) });
     expect(t.rulers[host.id].g).toBe(40);
     expect(t.rulers[bot.id].m.t).toBe(60);
+    act(store, host, { type: "k.decree", kind: "none" });
+    answer(store, host);
+    plain();
     act(store, host, { type: "k.offer", to: bot.id, give: pack({ t: 1 }), want: pack({ g: 15 }) });
-    expect(t.rulers[host.id].g).toBe(40);
+    expect(t.rulers[host.id].g).toBe(30);
     expect(news(store, host).at(-1)).toBe(`${bot.name} turned down your offer.`);
-    expect(see(store, host).offers).toEqual([]);
+    expect(see(store, host).offers.filter((o) => o.from === host.id)).toEqual([]);
   });
 });
 
@@ -620,6 +672,45 @@ describe("Kingbreaker: moves against other rulers", () => {
 });
 
 describe("Kingbreaker: seasons", () => {
+  it("gives every turn three steps: the choice, a map action and a move on another ruler", () => {
+    const { store, a, b, t } = court(2);
+    quiet(t);
+    expect(see(store, a).me).toMatchObject({ turn: "card", used: { map: false, rival: false } });
+    expect(act(store, a, { type: "k.decree", kind: "spy", target: b.id })).toMatch(/event first/);
+    answer(store, a);
+    steady(t);
+    // The two actions can come in either order, and neither has to be used.
+    expect(act(store, a, { type: "k.decree", kind: "spy", target: b.id })).toBeNull();
+    expect(see(store, a).me).toMatchObject({ turn: "act", used: { map: false, rival: true }, done: false });
+    expect(act(store, a, { type: "k.decree", kind: "rumours", target: b.id })).toMatch(/already made your move/);
+    expect(act(store, a, { type: "k.decree", kind: "claim", target: emptyBeside(t, a).id })).toBeNull();
+    expect(see(store, a).me).toMatchObject({ turn: "act", used: { map: true, rival: true }, done: false });
+    expect(act(store, a, { type: "k.decree", kind: "muster" })).toMatch(/already used your map action/);
+    expect(act(store, a, { type: "k.decree", kind: "none" })).toBeNull();
+    expect(see(store, a).me).toMatchObject({ turn: "done", done: true });
+    expect(act(store, a, { type: "k.decree", kind: "none" })).toMatch(/already ended/);
+    // B does nothing but face their event and end the turn.
+    answer(store, b);
+    act(store, b, { type: "k.decree", kind: "none" });
+    expect(t.round).toBe(2);
+    expect(see(store, a).me!.used).toEqual({ map: false, rival: false });
+  });
+
+  it("shows what is coming: the blows of the crisis, and factions near full power", () => {
+    const { store, a, t } = court(2);
+    const blows = see(store, a).forecast.filter((f) => f.kind === "crisis");
+    expect(blows).toHaveLength(3);
+    expect(blows.map((f) => f.round)).toEqual([...blows.map((f) => f.round)].sort((x, y) => x - y));
+    expect(blows[0].round).toBeGreaterThan(1);
+    expect(blows[2].round).toBeLessThanOrEqual(15);
+    t.crisis.threat = 30;
+    expect(see(store, a).forecast[0]).toMatchObject({ kind: "crisis", round: 1 }); // about to strike
+    t.factions[0].power = 9;
+    expect(see(store, a).forecast.some((f) => f.kind === t.factions[0].id && f.round === 2)).toBe(true);
+    t.crisis.done = true;
+    expect(see(store, a).forecast.filter((f) => f.kind === "crisis")).toEqual([]);
+  });
+
   it("moves on only when everyone who is here has ended their turn, and shows who has", () => {
     const { store, ps, a, b, c, t } = court(3);
     for (const p of [a, b]) {
