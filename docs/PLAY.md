@@ -1,4 +1,4 @@
-# Passive Aggressive: the rules
+# Boss Rush: the rules
 
 A game for one player. You never press a button in a fight: you choose passive abilities,
 and they do the fighting.

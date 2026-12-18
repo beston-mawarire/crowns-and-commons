@@ -1,8 +1,8 @@
-# Passive Aggressive, and Trade and Treachery
+# Boss Rush, and Trade and Treachery
 
 Two small games for the browser. No accounts, no game engine.
 
-- **Passive Aggressive**: for one player. Pick a weapon (sword, wand or hammer), then build
+- **Boss Rush**: for one player. Pick a weapon (sword, wand or hammer), then build
   a deck of passive abilities, one card out of three at a time. After six choices the deck
   fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
   up a card before the next six choices and the next boss. There are 2,285 cards: plain
@@ -22,7 +22,7 @@ npm install
 npm run dev          # http://127.0.0.1:8787
 ```
 
-Open the page and pick a game. Passive Aggressive starts at once. For Trade and Treachery,
+Open the page and pick a game. Boss Rush starts at once. For Trade and Treachery,
 press **Open a new room** and open the link in more browser windows (private windows count
 as different players).
 
@@ -33,7 +33,7 @@ as different players).
 | `npm run dev` | Runs the games locally with Wrangler (Worker, Durable Object and static files). |
 | `npm test` | Unit tests for the rules of both games. |
 | `node scripts/combo-audit.mjs` | Pairs every card with a set of probe cards and reports which do more together than apart. Run it after adding cards. |
-| `node scripts/sim-play.mjs 400 random` | Plays hundreds of Passive Aggressive runs (`random`, `themed` or `upgrade` picking) and prints how far they got. Run it after changing cards or numbers. |
+| `node scripts/sim-play.mjs 400 random` | Plays hundreds of Boss Rush runs (`random`, `themed` or `upgrade` picking) and prints how far they got. Run it after changing cards or numbers. |
 | `npm run typecheck` | TypeScript check. |
 | `npm run deploy` | Deploys to Cloudflare by hand (needs `wrangler login`). |
 
@@ -59,12 +59,12 @@ Pages also reconnect on their own after a phone sleeps or the network drops.
 public/            the pages: plain HTML, CSS and JavaScript modules, no build step
   js/app.js        the front page, the connection and the Trade and Treachery lobby
   js/trade.js      the Trade and Treachery screen
-  play/            Passive Aggressive, a page of its own with no server behind it
+  play/            Boss Rush, a page of its own with no server behind it
     cards.js       every card, built from a few tables, plus the hand-written ones
     sim.js         the fight: a seeded, step-by-step simulation that returns a log
     run.js         a run: the choices, gold, levelling up, the bosses
     ui.js          the screens; plays the fight log back
-  fonts/           the typefaces Passive Aggressive uses, served from here
+  fonts/           the typefaces Boss Rush uses, served from here
 src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file
 src/room.ts        the Durable Object: WebSockets, storage, one alarm as the room's clock
 src/game/
@@ -75,7 +75,7 @@ src/game/
 
 The rules are plain functions over plain objects, with no networking, so they are tested
 without a server. In Trade and Treachery, **hidden information never leaves the server**:
-each browser is sent only what its player is allowed to see. Passive Aggressive keeps a run,
+each browser is sent only what its player is allowed to see. Boss Rush keeps a run,
 the cards you have seen and your best result in the browser's own storage, so progress
 belongs to one browser on one device.
 
@@ -83,7 +83,7 @@ belongs to one browser on one device.
 
 Trade and Treachery: every number that matters is in `TRADE` at the top of `src/game/trade.ts`.
 
-Passive Aggressive: the fight's numbers are in `RULES` (`public/play/sim.js`) and a run's
+Boss Rush: the fight's numbers are in `RULES` (`public/play/sim.js`) and a run's
 numbers (gold, costs, how fast bosses grow, how rare each rarity is) are in `RUN`
 (`public/play/run.js`). Most cards come from small tables in `public/play/cards.js`:
 

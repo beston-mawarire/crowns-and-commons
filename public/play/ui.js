@@ -119,7 +119,7 @@ function bossLine(run) {
 function title() {
   const run = S.run && S.run.phase !== "dead" ? S.run : null;
   return `<main class="title"><div class="fan" aria-hidden="true"><i>${icon("skill")}</i><i>${icon("keystone")}</i><i>${icon("sword")}</i></div>
-    <h1>Passive Aggressive</h1>
+    <h1>Boss Rush</h1>
     <p class="lede">Build a deck of passive abilities. Then stand back and watch it fight.</p>
     <div class="menu">
       ${run ? `<button class="btn" data-do="continue">Continue your run<small>Boss ${run.stage}, ${run.deck.length} cards</small></button>` : ""}

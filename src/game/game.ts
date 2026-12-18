@@ -1,5 +1,5 @@
 // The room: who is in it, and the lobby. The game played in it lives in trade.ts (Trade and
-// Treachery). The single-player game, Passive Aggressive, needs no room and no server at all.
+// Treachery). The single-player game, Boss Rush, needs no room and no server at all.
 // No networking in here: the Durable Object (src/room.ts) feeds messages and alarms in, and
 // sends views out.
 
