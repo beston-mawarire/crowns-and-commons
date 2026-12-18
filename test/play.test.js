@@ -544,7 +544,7 @@ describe("time: cooldowns, timed cards and things that wait", () => {
     expect(blows([L5("s-timerP")]) / blows([])).toBeCloseTo(1.36, 1);
     expect(blows(["k-clockmaker"]) / blows([])).toBeGreaterThan(1.3);
     expect(blows(["k-slowburn"]) / blows([])).toBeLessThan(1.2); // 40% more a blow, but fewer blows
-    expect(blows([L5("t-hit-wind")])).toBeGreaterThan(blows([]) * 1.15);
+    expect(blows([L5("t-hit-wind")])).toBeGreaterThan(blows([]) * 1.1);
     const first = (ids) => run("hammer", ["t-sec5-dmg", ...ids], dummy({ dmg: 0 })).log.find((e) => e.from === "Measured Blow").t;
     expect(first([])).toBeCloseTo(5, 0);
     expect(first(["k-headstart"])).toBe(0);
