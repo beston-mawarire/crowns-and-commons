@@ -23,10 +23,14 @@ export const RUN = {
     { base: 100, stage: 0 },
     { base: 50, stage: 6 },
     { base: 10, stage: 4 },
-    { base: 2, stage: 1.2 },
+    { base: 4, stage: 2 },
   ],
   /** A card that shares a tag with your deck is this much more likely, for each shared tag (up to three). */
-  kinship: 0.3,
+  kinship: 0.6,
+  /** Cards for a skill or a path you hold are this much more likely. */
+  own: 10,
+  /** From this boss on, the first choice after every win has a keystone in it. */
+  keystoneFrom: 3,
   /** Stage-1 health and damage, how fast both grow with each boss, and how much harder each lap of endless play is. */
   boss: { hp: 175, dmg: 0.64, hpGrow: 1.42, dmgGrow: 1.17, lapHp: 2.5, lapDmg: 1.5 },
   /** Beat this many bosses and the run is won. After that it can go on, endlessly. */
@@ -90,9 +94,9 @@ const tagsOf = (run) => {
  * New cards after every boss: each card first turns up at one boss, and can be offered from
  * then on. Common cards come early; the rarest are spread all the way to the last boss.
  */
-const OPENS = [[1, 4], [1, 7], [2, 10], [3, 12]];
+const OPENS = [[1, 4], [1, 7], [2, 10], [2, 10]];
 export function opensAt(card) {
-  if (card.weapon) return 1;
+  if (card.weapon || card.needs) return 1; // these have a gate of their own
   let h = 2166136261;
   for (const ch of card.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   const [lo, hi] = OPENS[card.rarity];
@@ -104,15 +108,23 @@ function deal(run) {
   if (run.stage === 1 && run.round === 1) return void (run.offer = WEAPONS.map((w) => ({ weapon: w.id })));
   const mine = tagsOf(run);
   const owned = new Map(run.deck.map((c) => [c.id, c.level]));
-  const pool = CARDS.filter((c) => (!c.weapon || c.weapon === run.weapon) && (owned.has(c.id) || opensAt(c) <= run.stage) && (owned.get(c.id) ?? 0) < MAX_LEVEL).map((c) => {
+  // After the first boss comes one choice that is not a card like the others: a path.
+  if (run.stage === 2 && run.round === 1 && !run.deck.some((c) => cardById(c.id)?.family === "path")) {
+    return void (run.offer = CARDS.filter((c) => c.family === "path" && c.weapon === run.weapon).map((c) => ({ card: c.id, path: true })));
+  }
+  // Skill cards wait for their skill, and path cards for their path.
+  const open = (c) => c.family !== "path" && (!c.weapon || c.weapon === run.weapon) && (!c.needs || owned.has(c.needs));
+  const pool = CARDS.filter((c) => open(c) && (owned.has(c.id) || opensAt(c) <= run.stage) && (owned.get(c.id) ?? 0) < MAX_LEVEL).map((c) => {
     const w = RUN.weights[c.rarity];
     const shared = Math.min(3, c.tags.filter((x) => mine.has(x)).length);
-    return { c, weight: (w.base + w.stage * (run.stage - 1)) * (1 + RUN.kinship * shared) * (c.weapon ? 3 : 1) * (owned.has(c.id) ? 2.5 : 1) };
+    return { c, weight: (w.base + w.stage * (run.stage - 1)) * (1 + RUN.kinship * shared) * (c.needs ? RUN.own : c.weapon ? 3 : 1) * (owned.has(c.id) ? 2.5 : 1) };
   });
   run.offer = [];
   for (let i = 0; i < RUN.offer && pool.length; i++) {
-    let at = roll(run) * pool.reduce((sum, x) => sum + x.weight, 0);
-    let index = pool.findIndex((x) => (at -= x.weight) < 0);
+    // The spoils of a boss: one of the first three is always a keystone.
+    const from = i === 0 && run.round === 1 && run.stage >= RUN.keystoneFrom && pool.some((x) => x.c.rarity === 3) ? pool.filter((x) => x.c.rarity === 3) : pool;
+    let at = roll(run) * from.reduce((sum, x) => sum + x.weight, 0);
+    let index = pool.indexOf(from.find((x) => (at -= x.weight) < 0) ?? from.at(-1));
     if (index < 0) index = pool.length - 1;
     run.offer.push({ card: pool[index].c.id });
     pool.splice(index, 1);
@@ -145,6 +157,7 @@ export function pick(run, index) {
 export function skip(run) {
   if (run.phase !== "draft") return "There is nothing to choose right now.";
   if (run.offer[0]?.weapon) return "You need a weapon.";
+  if (run.offer[0]?.path) return "You need a path.";
   run.gold += RUN.skipGold;
   advance(run);
   return null;
@@ -155,7 +168,7 @@ export const levelCost = (level) => RUN.level * level;
 
 /** Pay for three different choices. */
 export function reroll(run) {
-  if (run.phase !== "draft" || run.offer[0]?.weapon) return "There is nothing to reroll.";
+  if (run.phase !== "draft" || run.offer[0]?.weapon || run.offer[0]?.path) return "There is nothing to reroll.";
   const cost = rerollCost(run);
   if (run.gold < cost) return `A reroll costs ${cost} gold.`;
   run.gold -= cost;

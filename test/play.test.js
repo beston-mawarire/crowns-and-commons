@@ -12,12 +12,12 @@ const count = (r, k, test = () => true) => r.log.filter((e) => e.k === k && test
 
 describe("the cards", () => {
   it("are many, and no two share a name", () => {
-    expect(CARDS.length).toBeGreaterThanOrEqual(550);
+    expect(CARDS.length).toBeGreaterThanOrEqual(1700);
     expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
     expect(new Set(CARDS.map((c) => c.name)).size).toBe(CARDS.length);
-    for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
+    for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone", "skill", "mod", "path", "pathcard"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
     for (const w of WEAPONS) expect(CARDS.filter((c) => c.weapon === w.id).length).toBeGreaterThanOrEqual(6);
-    expect(CARDS.filter((c) => c.rarity === 3).length).toBeGreaterThanOrEqual(30);
+    expect(CARDS.filter((c) => c.rarity === 3).length).toBeGreaterThanOrEqual(60);
   });
 
   it("can all be read in a sentence or two, at every level", () => {
@@ -36,16 +36,17 @@ describe("the cards", () => {
     for (const c of CARDS) {
       for (const t of c.tr ?? []) {
         expect(WHEN.some((w) => w.id === t.on), c.id).toBe(true);
-        expect(DO.some((d) => d.id === t.act) || ["self", "buff"].includes(t.act), c.id).toBe(true);
+        expect(DO.some((d) => d.id === t.act) || ["self", "buff", "wild"].includes(t.act), c.id).toBe(true);
       }
       for (const x of c.sc ?? []) expect(WITH.some((w) => w.id === x.src) && STATS[x.stat], c.id).toBeTruthy();
-      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full"].includes(x.cond), c.id).toBe(true);
+      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full", "after20"].includes(x.cond), c.id).toBe(true);
+      for (const c2 of [c]) if (c2.needs) expect(CARDS.some((o) => o.id === c2.needs), c.id).toBe(true);
       for (const k of Object.keys(c.s ?? {})) expect(STATS[k], c.id + " " + k).toBeTruthy();
     }
   });
 
   it("lean on each other: what one card inflicts, others count", () => {
-    for (const tag of ["bleed", "burn", "poison", "shock", "chill", "shield", "fury", "crit", "heal", "stun", "blood"]) {
+    for (const tag of ["bleed", "burn", "poison", "shock", "chill", "shield", "fury", "crit", "heal", "stun", "blood", "wither", "skill", "fire", "cold", "lightning", "shadow"]) {
       expect(CARDS.filter((c) => c.tags.includes(tag)).length, tag).toBeGreaterThanOrEqual(15);
     }
   });
@@ -323,6 +324,120 @@ describe("new cards after every boss", () => {
         for (const o of run.offer) if (o.card && !run.deck.some((c) => c.id === o.card)) expect(opensAt(cardById(o.card))).toBeLessThanOrEqual(run.stage);
         pick(run, 0);
       }
+    }
+  });
+});
+
+describe("skills, elements and paths", () => {
+  const snaps = (r, k) => Math.max(...r.log.filter((e) => e.k === "snap").map((e) => e.st[k] ?? 0));
+
+  it("casts a skill on its cooldown, with its own damage and its own mark", () => {
+    const r = run("hammer", ["sk-fireball"]);
+    expect(count(r, "skill")).toBeGreaterThanOrEqual(26); // every 4 seconds for 110
+    expect(count(r, "skill")).toBeLessThanOrEqual(28);
+    expect(r.dealt.Fireball).toBeGreaterThan(0);
+    expect(r.dealt.Burn).toBeGreaterThan(0);
+    expect(run("hammer", []).dealt.Burn).toBeUndefined();
+    // A level makes it hit harder; skill damage and fire damage both count, and so does plain damage.
+    const hit = (ids) => run("hammer", ids).dealt.Fireball;
+    expect(hit([{ id: "sk-fireball", level: 3 }]) / hit(["sk-fireball"])).toBeGreaterThan(1.8);
+    expect(hit(["sk-fireball", "s-skillP"]) / hit(["sk-fireball"])).toBeCloseTo(1.18, 1);
+    expect(hit(["sk-fireball", "s-fireP"]) / hit(["sk-fireball"])).toBeCloseTo(1.2, 1);
+    expect(count(run("hammer", ["sk-fireball", { id: "s-cdr", level: 5 }]), "skill")).toBeGreaterThan(count(r, "skill") + 6);
+  });
+
+  it("changes a skill with its skill cards, which do nothing alone", () => {
+    const base = run("hammer", ["sk-fireball"]);
+    expect(run("hammer", ["m-fireball-enh"]).dealt).toEqual(run("hammer", []).dealt);
+    expect(run("hammer", ["sk-fireball", "m-fireball-enh"]).dealt.Fireball / base.dealt.Fireball).toBeCloseTo(1.35, 1);
+    expect(count(run("hammer", ["sk-fireball", "m-fireball-rapid"]), "skill")).toBeGreaterThan(count(base, "skill") + 4);
+    expect(count(run("hammer", ["sk-fireball", { id: "m-fireball-twin", level: 5 }]), "skill")).toBeGreaterThan(count(base, "skill") * 1.4);
+    // Taught cold, it chills instead of burning.
+    const frozen = run("hammer", ["sk-fireball", "m-fireball-tocold"]);
+    expect(frozen.dealt.Burn).toBeUndefined();
+    expect(snaps(frozen, "chill")).toBeGreaterThan(0);
+    expect(frozen.log.filter((e) => e.k === "skillhit").every((e) => e.el === "cold")).toBe(true);
+    // Cast on crit: more casts for a deck that crits.
+    const deadly = run("sword", ["sk-fireball", "m-fireball-oncrit", { id: "s-crit", level: 5 }]);
+    expect(count(deadly, "skill")).toBeGreaterThan(count(base, "skill") + 8);
+    // A skill that opens the fight is cast at once.
+    expect(run("hammer", ["sk-meteor", "m-meteor-open"]).log.find((e) => e.k === "skill").t).toBeLessThan(0.5);
+  });
+
+  it("lets cards wait for a kind of damage", () => {
+    const ward = (weapon, ids) => count(run(weapon, ["t-fire-shield", ...ids]), "shield");
+    expect(ward("sword", [])).toBe(0);
+    expect(ward("wand", [])).toBeGreaterThan(50); // a wand's bolts are fire
+    expect(ward("sword", ["sk-fireball"])).toBeGreaterThan(20);
+    expect(ward("sword", ["sk-iceshard"])).toBe(0);
+    expect(ward("sword", ["sk-iceshard", "m-iceshard-tofire"])).toBeGreaterThan(20);
+    // Wither makes the boss hit less hard.
+    const hurt = (ids) => run("sword", ids, dummy({ dmg: 4 })).time;
+    expect(hurt(["sk-curse"])).toBeGreaterThan(hurt([]));
+  });
+
+  it("gives each path its own rule", () => {
+    const storm = run("wand", ["p-storm"]);
+    expect(storm.dealt.Burn).toBeUndefined();
+    expect(snaps(storm, "shock")).toBeGreaterThan(5);
+    expect(snaps(run("wand", ["p-storm", { id: "t-hit-shock", level: 5 }, { id: "s-linger", level: 5 }]), "shock")).toBeGreaterThan(30); // and the boss can hold more
+    expect(snaps(run("wand", ["p-frost"]), "chill")).toBeGreaterThan(5);
+    expect(snaps(run("wand", ["p-pyro"]), "burn")).toBeGreaterThan(snaps(run("wand", []), "burn"));
+    expect(run("hammer", ["p-jugg"]).heroMax).toBe(120);
+    expect(run("hammer", ["p-jugg"]).dealt.Hammer / run("hammer", []).dealt.Hammer).toBeCloseTo(1.05, 1);
+    expect(run("hammer", ["p-breaker"]).dealt.Hammer).toBeGreaterThan(run("hammer", []).dealt.Hammer);
+    expect(count(run("hammer", ["p-crusader"]), "shield")).toBeGreaterThan(count(run("hammer", []), "atk") - 3);
+    expect(run("sword", ["p-bloodletter"]).dealt.Bleed).toBeGreaterThan(run("sword", []).dealt.Bleed * 1.5);
+    const crits = (ids) => count(run("sword", ids, dummy({ interval: 0.5 })), "atk", (e) => e.crit);
+    expect(crits([{ id: "p-fencer", level: 1 }, { id: "s-dodge", level: 5 }])).toBeGreaterThan(crits([{ id: "s-dodge", level: 5 }, "s-crit"]) + 10);
+    expect(run("sword", ["p-dancer"], dummy({ dmg: 0, interval: 99 })).dealt.Sword / run("sword", ["s-speed"], dummy({ dmg: 0, interval: 99 })).dealt.Sword).toBeGreaterThan(1.2);
+  });
+
+  it("honours the new keystones", () => {
+    expect(count(run("hammer", ["sk-fireball", "k-brute"]), "skill")).toBe(0);
+    expect(count(run("hammer", ["sk-fireball", "k-echo"]), "skill")).toBeGreaterThan(count(run("hammer", ["sk-fireball"]), "skill") * 1.3);
+    const fb = (ids) => run("hammer", ["sk-fireball", ...ids]).dealt.Fireball;
+    expect(fb(["k-archmage"]) / fb([])).toBeCloseTo(1.6, 1);
+    expect(run("hammer", ["k-archmage"]).dealt.Hammer / run("hammer", []).dealt.Hammer).toBeCloseTo(0.6, 1);
+    // Everything becomes fire, so a sword sets off cards that wait for fire.
+    expect(count(run("sword", ["k-avatar", "t-fire-shield"]), "shield")).toBeGreaterThan(50);
+    // Skills that speed each other up cannot run away.
+    const many = ["sk-jolt", "sk-iceshard", "sk-dart", "sk-fireball", "sk-cleave", "sk-shadowbolt"].map((id) => ({ id, level: 5 }));
+    const fast = run("sword", [...many, { id: "t-cast-cool", level: 5 }, { id: "k-spellblade", level: 5 }, { id: "s-cdr", level: 5 }, { id: "k-quickdraw", level: 5 }]);
+    expect(count(fast, "skill")).toBeLessThan(110 * 6);
+    expect(fast.log.at(-1).k).toBe("end");
+  });
+
+  it("offers the three paths of your weapon after the first boss, and their cards only to those who walk them", () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = newRun(seed);
+      pick(r, seed % 3);
+      let sawPath = false;
+      while (r.phase === "draft" || r.phase === "ready") {
+        if (r.phase === "ready") {
+          r.deck.forEach((c) => (c.level = 5)); // strong enough to see a few bosses
+          fight(r);
+          continue;
+        }
+        const held = new Set(r.deck.map((c) => c.id));
+        if (r.offer[0].path) {
+          sawPath = true;
+          expect(r).toMatchObject({ stage: 2, round: 1 });
+          expect(r.offer.map((o) => cardById(o.card))).toSatisfy((cs) => cs.length === 3 && cs.every((c) => c.family === "path" && c.weapon === r.weapon));
+          expect(reroll(r)).toBeTruthy();
+          expect(skip(r)).toBeTruthy();
+        } else {
+          for (const o of r.offer) {
+            const c = cardById(o.card);
+            expect(c.family, c.id).not.toBe("path");
+            if (c.needs) expect(held.has(c.needs), c.id).toBe(true);
+          }
+        }
+        pick(r, 0);
+        if (r.stage > 4) break;
+      }
+      if (r.stage >= 2) expect(sawPath).toBe(true);
+      expect(r.deck.filter((c) => cardById(c.id).family === "path").length).toBeLessThanOrEqual(1);
     }
   });
 });

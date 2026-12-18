@@ -1,5 +1,5 @@
 // Every card in the game. A card is a passive ability: once it is in your deck it works by
-// itself in every fight. Nobody could write five hundred of them one by one and keep them
+// itself in every fight. Nobody could write two thousand of them one by one and keep them
 // fair, so most are built here from parts:
 //
 //   plain cards      one stat, a little better                       "Might"
@@ -8,6 +8,10 @@
 //   stance cards     a stat that is on WHILE something is true       "Cornered Fury"
 //   weapon cards     only offered to one weapon
 //   keystones        rare cards that bend the rules, written by hand
+//   skills           abilities that cast by themselves, each with a kind of damage  "Fireball"
+//   skill cards      change one skill you hold: SKILLS x MODS                   "Frozen Fireball"
+//   paths            one of three per weapon, chosen after the first boss       "Stormcaller"
+//   path cards       only offered on that path
 //
 // The parts are chosen so that cards lean on each other: a card that applies Bleed makes
 // every card that counts Bleed better.
@@ -19,26 +23,29 @@ export const MAX_LEVEL = 5;
 export const scale = (v, level) => v * (1 + 0.5 * (level - 1));
 
 export const WEAPONS = [
-  { id: "sword", name: "Sword", dmg: 10, interval: 1.0, kind: "phys", crit: 10, text: "Quick and sharp. Every hit opens a wound.", perk: "Each hit applies 1 Bleed." },
-  { id: "wand", name: "Wand", dmg: 15, interval: 1.4, kind: "magic", crit: 5, text: "Its bolts are spells: armour does nothing against them.", perk: "Deals magic damage. Each hit applies 1 Burn." },
-  { id: "hammer", name: "Hammer", dmg: 24, interval: 2.0, kind: "phys", crit: 5, text: "Slow, heavy, and it rings the boss's skull.", perk: "Every 3rd hit stuns the boss for 0.7 seconds." },
+  { id: "sword", name: "Sword", dmg: 11, interval: 1.0, kind: "phys", el: "phys", crit: 12, text: "Quick and sharp. Every hit opens a wound.", perk: "Each hit applies 1 Bleed." },
+  { id: "wand", name: "Wand", dmg: 15, interval: 1.4, kind: "magic", el: "fire", crit: 5, text: "Its bolts are fire: armour does nothing against them.", perk: "Deals fire damage. Each hit applies 1 Burn." },
+  { id: "hammer", name: "Hammer", dmg: 21, interval: 2.0, kind: "phys", el: "phys", crit: 5, text: "Slow, heavy, and it rings the boss's skull.", perk: "Every 3rd hit stuns the boss for 0.7 seconds." },
 ];
 
 /** What the words on a card mean. Shown when a word is tapped. */
 export const WORDS = {
   Bleed: "The boss loses health every second for each stack. Stacks slowly close.",
-  Burn: "Magic damage every second for each stack. Burns out fast.",
+  Burn: "Fire damage every second for each stack. Burns out fast.",
   Poison: "A little damage every second for each stack. Never wears off.",
   Shock: "The boss takes 2% more damage for each stack (up to 30).",
   Chill: "The boss attacks and casts 2.5% slower for each stack (up to 20).",
-  Stun: "The boss can do nothing at all.",
+  Stun: "The boss can do nothing at all. After a stun it cannot be stunned again for 1.5 seconds.",
   Fury: "You deal 2% more damage for each stack, until the fight ends.",
   Haste: "You attack 2% faster for each stack, until the fight ends.",
   Focus: "1.5% more chance to crit for each stack, until the fight ends.",
-  Shield: "Soaks up damage before your health does.",
+  Shield: "Soaks up damage before your health does. You can hold as much Shield as you have max health.",
   Armour: "Cuts physical damage you take.",
   Resistance: "Cuts magic damage you take.",
   Thorns: "Damage the boss takes each time it hits you.",
+  Wither: "The boss deals 1.5% less damage for each stack (up to 20).",
+  Skill: "An ability that casts by itself, over and over. A skill is not an attack, and has its own kind of damage.",
+  Path: "Your speciality, chosen once after the first boss. It opens cards nobody else is offered.",
 };
 
 // ---------------------------------------------------------------- the stats a card can touch
@@ -72,9 +79,24 @@ export const STATS = {
   spellRes: { name: "less damage from spells", unit: "%", worth: 14, noun: "Spellguard" },
   physRes: { name: "less damage from blows", unit: "%", worth: 9, noun: "Toughness" },
   linger: { name: "slower fading of what you inflict", unit: "%", worth: 25, noun: "Lingering" },
+  fireP: { name: "fire damage", unit: "%", worth: 20, noun: "Flame" },
+  coldP: { name: "cold damage", unit: "%", worth: 20, noun: "Rime" },
+  lightP: { name: "lightning damage", unit: "%", worth: 20, noun: "Voltage" },
+  shadowP: { name: "shadow damage", unit: "%", worth: 20, noun: "Gloom" },
+  skillP: { name: "skill damage", unit: "%", worth: 18, noun: "Mastery" },
+  cdr: { name: "faster skill cooldowns", unit: "%", worth: 12, noun: "Alacrity" },
+  critSkill: { name: "crit chance for skills", unit: "%", worth: 10, noun: "Insight" },
+  stunP: { name: "longer stuns", unit: "%", worth: 25, noun: "Concussion" },
+  shieldP: { name: "more Shield from everything", unit: "%", worth: 25, noun: "Fortification" },
+  ailP: { name: "Bleed, Burn and Poison damage", unit: "%", worth: 14, noun: "Affliction" },
 };
+/** "More damage" multiplies with everything else; it is not a stat a plain card can have. */
+const MORE = { name: "more damage", unit: "%" };
+const statOf = (k) => STATS[k] ?? MORE;
 
 const TAGS_OF_STAT = { crit: ["crit"], critMult: ["crit"], armor: ["armour"], resist: ["spell"], dodge: ["dodge"], block: ["block"], steal: ["heal"], regen: ["heal"], healP: ["heal"], thorns: ["thorns"], bleedP: ["bleed"], burnP: ["burn"], poisonP: ["poison"], magicP: ["magic"], physP: ["phys"], gold: ["gold"], shield0: ["shield"], fury0: ["fury"], haste0: ["haste"], focus0: ["focus", "crit"], spellRes: ["spell"], speed: ["speed"], hp: ["health"] };
+
+Object.assign(TAGS_OF_STAT, { fireP: ["fire"], coldP: ["cold", "chill"], lightP: ["lightning", "shock"], shadowP: ["shadow", "wither"], skillP: ["skill"], cdr: ["skill"], critSkill: ["skill", "crit"], stunP: ["stun"], shieldP: ["shield"], ailP: ["bleed", "burn", "poison"] });
 
 const cards = [];
 const add = (c) => cards.push({ rarity: 0, tags: [], ...c });
@@ -107,6 +129,13 @@ const WHEN = [
   { id: "shieldBreak", adj: "Shattering", text: "When your Shield breaks", every: 10, tags: ["shield"], rarity: 1 },
   { id: "stun", adj: "Opportunist", text: "When the boss is stunned", every: 8, tags: ["stun"], rarity: 1 },
   { id: "selfHurt", adj: "Masochist", text: "When you hurt yourself", every: 3, tags: ["blood"], rarity: 1 },
+  { id: "cast", adj: "Spellwoven", text: "When you cast a skill", every: 3.5, tags: ["skill"], rarity: 1 },
+  { id: "fire", adj: "Fireborn", text: "When you hit with fire", every: 3, tags: ["fire"], rarity: 1 },
+  { id: "cold", adj: "Frostborn", text: "When you hit with cold", every: 3.5, tags: ["cold"], rarity: 1 },
+  { id: "light", adj: "Stormborn", text: "When you hit with lightning", every: 3.5, tags: ["lightning"], rarity: 1 },
+  { id: "shadow", adj: "Duskborn", text: "When you hit with shadow", every: 3.5, tags: ["shadow"], rarity: 1 },
+  { id: "skillCrit", adj: "Inspired", text: "When a skill crits", every: 9, tags: ["skill", "crit"], rarity: 1 },
+  { id: "bossHalf", adj: "Finishing", text: "The first time the boss falls below half health", every: 16, tags: [], rarity: 1 },
 ];
 
 /** `per` is how much it does for each second of `every`. `whole` effects come in whole numbers, so cheap triggers get a chance instead. */
@@ -127,9 +156,15 @@ const DO = [
   { id: "extra", noun: "Echo", per: 5, chanceOnly: true, tags: ["speed"], rarity: 1, text: () => `attack again at once` },
   { id: "gold", noun: "Greed", per: 0.07, whole: true, tags: ["gold"], rarity: 1, text: (v) => `find ${v} gold` },
   { id: "blood", noun: "Bloodletting", per: 16, tags: ["blood", "phys"], rarity: 1, text: (v) => `lose 2% of your health and deal ${fmt(v)}% of your weapon's damage` },
+  { id: "fireHit", noun: "Flare", per: 9, tags: ["fire", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as fire` },
+  { id: "coldHit", noun: "Icicle", per: 9, tags: ["cold", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as cold` },
+  { id: "lightHit", noun: "Bolt", per: 9, tags: ["lightning", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as lightning` },
+  { id: "shadowHit", noun: "Shade", per: 9, tags: ["shadow", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as shadow` },
+  { id: "wither", noun: "Blight", per: 0.3, whole: true, tags: ["wither", "shadow"], text: (v) => `apply ${v} Wither` },
+  { id: "cool", noun: "Quickening", per: 0.11, fine: true, tags: ["skill"], rarity: 1, text: (v) => `your skills are ready ${fmt(v)}s sooner` },
 ];
 
-const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra"]);
+const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra", "bossHalf:extra", "bossHalf:gold", "start:cool"]);
 
 for (const w of WHEN) {
   for (const d of DO) {
@@ -140,6 +175,7 @@ for (const w of WHEN) {
     else if (d.whole && v < 1) (chance = Math.max(10, Math.round((v * 100) / 5) * 5)), (v = 1);
     else if (d.whole) v = Math.round(v);
     else if (d.id === "stun") v = Math.min(1.2, Math.round(v * 10) / 10);
+    else if (d.fine) v = Math.round(v * 10) / 10;
     else v = Math.round(v);
     add({ id: `t-${w.id}-${d.id}`, name: `${w.adj} ${d.noun}`, family: "trigger", rarity: (w.rarity ?? 0) + (d.rarity ?? 0), tags: [...new Set([...w.tags, ...d.tags])], tr: [{ on: w.id, n: w.n, chance, act: d.id, v, whole: !!d.whole }] });
   }
@@ -165,15 +201,20 @@ const WITH = [
   { id: "armor", adj: "Ironclad", text: "Armour you have", typical: 30, tags: ["armour"] },
   { id: "time", adj: "Enduring", text: "second the fight has lasted", typical: 18, tags: [] },
   { id: "levels", adj: "Scholar's", text: "level on your cards above the first", typical: 5, tags: [] },
+  { id: "wither", adj: "Blighted", text: "Wither on the boss", typical: 8, tags: ["wither"] },
+  { id: "skills", adj: "Arcanist's", text: "skill in your deck", typical: 3, tags: ["skill"] },
+  { id: "casts", adj: "Channeller's", text: "skill you have cast this fight", typical: 9, tags: ["skill"] },
+  { id: "hp", adj: "Giant's", text: "10 max health you have", typical: 18, tags: ["health"] },
+  { id: "ailments", adj: "Tormentor's", text: "kind of ailment on the boss", typical: 2.5, tags: [] },
 ];
-const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block"];
+const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block", "skillP", "cdr"];
 const NOT = new Set(["armor:armor", "haste:speed", "focus:crit", "fury:dmg", "missing:regen"]);
 
 for (const src of WITH) {
   for (const stat of GROWS) {
     if (NOT.has(`${src.id}:${stat}`)) continue;
     const per = Math.round(((STATS[stat].worth * 1.25) / src.typical) * 100) / 100;
-    add({ id: `x-${src.id}-${stat}`, name: `${src.adj} ${STATS[stat].noun}`, family: "scaling", rarity: ["cards", "gold", "stage", "levels", "time"].includes(src.id) ? 2 : 1, tags: [...new Set([...src.tags, ...(TAGS_OF_STAT[stat] ?? [])])], sc: [{ stat, per, src: src.id }] });
+    add({ id: `x-${src.id}-${stat}`, name: `${src.adj} ${STATS[stat].noun}`, family: "scaling", rarity: ["cards", "gold", "stage", "levels", "time", "casts", "ailments"].includes(src.id) ? 2 : 1, tags: [...new Set([...src.tags, ...(TAGS_OF_STAT[stat] ?? [])])], sc: [{ stat, per, src: src.id }] });
   }
 }
 
@@ -193,8 +234,13 @@ const WHILE = [
   { id: "poisoned", adj: "Poisoner's", text: "While the boss has 12 or more Poison", tags: ["poison"] },
   { id: "shocked", adj: "Stormcaller's", text: "While the boss has 8 or more Shock", tags: ["shock"] },
   { id: "chilled", adj: "Frostbound", text: "While the boss has 6 or more Chill", tags: ["chill"] },
+  { id: "withered", adj: "Reaper's", text: "While the boss has 6 or more Wither", tags: ["wither"] },
+  { id: "casting", adj: "Spellflushed", text: "For 2 seconds after you cast a skill", tags: ["skill"], mult: 1.3 },
+  { id: "enraged", adj: "Defiant", text: "While the boss is enraged", tags: [], mult: 1.6 },
+  { id: "ailing3", adj: "Sadist's", text: "While the boss has 3 or more kinds of ailment", tags: [] },
+  { id: "unhurt", adj: "Untouchable", text: "While the boss has not hurt you for 3 seconds", tags: ["dodge"] },
 ];
-const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen"];
+const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block"];
 
 for (const c of WHILE) {
   for (const stat of STANCE) {
@@ -264,6 +310,271 @@ key("pain", "Pain Engine", ["blood", "fury"], { tr: [{ on: "selfHurt", chance: 1
 key("echoes", "Aftermath", ["speed"], { s: { dmg: 8 }, tr: [{ on: "nth3", n: 3, chance: 100, act: "extra", v: 1, fixed: true }] }, (l) => `Every 3rd attack, attack again at once. +${up(8, l)}% damage.`);
 key("colossus", "Colossus", ["health"], { s: { hp: 80 }, fl: { hpDmg: 4 } }, (l) => `+${up(80, l)} max health. Your hits deal extra damage equal to ${up(4, l)}% of your max health.`);
 
+
+// ---------------------------------------------------------------- more keystones
+
+const KIND = { phys: "physical", fire: "fire", cold: "cold", light: "lightning", poison: "poison", shadow: "shadow" };
+const KIND_TAG = { phys: "phys", fire: "fire", cold: "cold", light: "lightning", poison: "poison", shadow: "shadow" };
+const AIL = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither" };
+/** What each kind of damage leaves behind. */
+export const AIL_OF = { phys: "bleed", fire: "burn", cold: "chill", light: "shock", poison: "poison", shadow: "wither" };
+const whole = (n, l) => Math.max(1, Math.round(scale(n, l)));
+
+key("prism", "Prism", ["fire", "cold", "lightning", "shadow"], { fl: { prism: 12 } }, (l) => `Each different kind of damage you hit with in the last 5 seconds gives ${up(12, l)}% more damage.`);
+key("spellblade", "Spellblade", ["skill", "crit"], { tr: [{ on: "crit", chance: 100, act: "cool", v: 0.5 }] }, (l) => `When you crit, your skills are ready ${up(0.5, l)}s sooner.`);
+key("archmage", "Archmage", ["skill"], { fl: { skillMore: 60, weaponLess: 40 } }, (l) => `Your skills deal ${up(60, l)}% more damage. Your weapon deals 40% less.`);
+key("brute", "Brute Force", ["phys"], { fl: { weaponMore: 50, noSkills: 1 } }, (l) => `Your weapon deals ${up(50, l)}% more damage. Your skills never cast.`);
+key("shatter", "Shatter", ["cold", "stun"], { fl: { shatter: 80 } }, (l) => `Cold hits on a stunned boss deal ${up(80, l)}% more damage.`);
+key("avatar", "Avatar of Fire", ["fire", "burn"], { fl: { allEl: 1 }, s: { fireP: 25 } }, (l) => `Everything you hit with deals fire damage. +${up(25, l)}% fire damage.`);
+key("thermal", "Thermal Shock", ["burn", "chill", "fire", "cold"], { fl: { thermal: 30 } }, (l) => `A boss that has both Burn and Chill takes ${up(30, l)}% more damage.`);
+key("conductor", "Conductor", ["shock", "lightning"], { fl: { shockCap: 20 } }, (l) => `The boss can hold ${up(20, l)} more Shock.`);
+key("virulence", "Virulence", ["poison"], { fl: { poisonFast: 1 }, s: { poisonP: 10 } }, (l) => `Poison hurts the boss twice a second instead of once. +${up(10, l)}% Poison damage.`);
+key("doom", "Doom", ["wither", "shadow"], { fl: { doom: 1.5 } }, (l) => `The boss also takes ${up(1.5, l)}% more damage for each Wither on it.`);
+key("overcharge", "Overcharge", ["skill", "blood"], { fl: { skillMore: 50, skillCost: 3 } }, (l) => `Your skills deal ${up(50, l)}% more damage. Every cast costs you 3% of your health.`);
+key("echo", "Spell Echo", ["skill"], { fl: { echoAll: 1, cdSlow: 40 }, s: { skillP: 5 } }, (l) => `Every skill is cast twice. Skills recharge 40% slower. +${up(5, l)}% skill damage.`);
+key("third", "Crescendo", ["skill"], { fl: { third: 150 } }, (l) => `Every 3rd skill you cast deals ${up(150, l)}% more damage.`);
+key("siphon", "Soul Siphon", ["skill", "heal"], { fl: { skillLeech: 10 } }, (l) => `You heal for ${up(10, l)}% of the damage your skills do.`);
+key("spellshield", "Spellshield", ["skill", "shield"], { fl: { skillShield: 12 } }, (l) => `You gain Shield equal to ${up(12, l)}% of the damage your skills do.`);
+key("wild", "Wild Magic", ["crit", "burn", "chill", "shock", "wither"], { tr: [{ on: "crit", chance: 100, act: "wild", v: 2, whole: true }] }, (l) => `Your crits apply ${whole(2, l)} of a random ailment: Bleed, Burn, Poison, Shock, Chill or Wither.`);
+key("quickdraw", "Quickdraw", ["skill"], { s: { cdr: 40 }, fl: { skillLess: 15 } }, (l) => `Your skills recharge ${up(40, l)}% faster and deal 15% less damage.`);
+key("leviathan", "Leviathan", ["health"], { s: { hp: 20 }, sc: [{ stat: "dmg", per: 1.2, src: "hp" }] }, (l) => `+${up(20, l)} max health. +${up(1.2, l)}% damage for each 10 max health you have.`);
+key("razorhide", "Razor Hide", ["thorns", "armour"], { fl: { armorThorns: 15 } }, (l) => `You have Thorns equal to ${up(15, l)}% of your Armour.`);
+key("alchemist", "Alchemist", ["bleed", "burn", "poison", "shock", "chill", "wither"], { fl: { alch: 10 } }, (l) => `${up(10, l)}% more damage for each kind of ailment on the boss.`);
+key("lucky", "Lucky", ["crit"], { fl: { lucky: 1 }, s: { crit: 2 } }, (l) => `Every crit is rolled twice, and the better roll counts. +${up(2, l)}% crit chance.`);
+key("chainreact", "Chain Reaction", ["skill", "crit"], { fl: { resetCrit: 40 } }, (l) => `When a skill crits, there is a ${Math.min(100, Math.round(scale(40, l)))}% chance it is ready again at once.`);
+key("spellstorm", "Spellstorm", ["skill", "haste"], { tr: [{ on: "cast", chance: 100, act: "haste", v: 1, whole: true }] }, (l) => `Every skill you cast gives ${whole(1, l)} Haste.`);
+key("sealed", "Sealed Fate", [], { cd: [{ cond: "after20", stat: "more", v: 100 }] }, (l) => `After 20 seconds of a fight, deal ${up(100, l)}% more damage.`);
+key("reaper", "Reaper", ["shadow", "wither", "heal"], { tr: [{ on: "shadow", chance: 100, act: "wither", v: 1, whole: true }, { on: "shadow", chance: 100, act: "heal", v: 3 }] }, (l) => `When you hit with shadow, apply ${whole(1, l)} Wither and heal ${up(3, l)}.`);
+key("elementalist", "Elementalist", ["fire", "cold", "lightning"], { s: { fireP: 25, coldP: 25, lightP: 25 } }, (l) => `+${up(25, l)}% fire, cold and lightning damage.`);
+key("berserk", "Berserker", ["lowhp", "speed"], { cd: [{ cond: "low", stat: "speed", v: 45 }], fl: { takeMore: 15 } }, (l) => `While below half health you attack ${up(45, l)}% faster. You take 15% more damage.`);
+
+// ---------------------------------------------------------------- skills: abilities that cast by themselves
+
+const list = (parts) => (parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts.at(-1));
+
+/**
+ * `cd` seconds between casts. `dmg` is a number of its own, not a share of the weapon, so a
+ * skill is worth the same to every weapon. `per` counts something on the boss instead.
+ */
+export const SKILLS = [
+  { id: "fireball", name: "Fireball", el: "fire", cd: 4, dmg: 8, ail: { burn: 2 } },
+  { id: "flamewave", name: "Flame Wave", el: "fire", cd: 7, dmg: 6, ail: { burn: 5 } },
+  { id: "meteor", name: "Meteor", el: "fire", cd: 12, dmg: 36, stun: 0.4, rarity: 2 },
+  { id: "immolate", name: "Immolate", el: "fire", cd: 9, per: { src: "burn", dmg: 1.2 } },
+  { id: "iceshard", name: "Ice Shard", el: "cold", cd: 3, dmg: 7, ail: { chill: 2 } },
+  { id: "frostnova", name: "Frost Nova", el: "cold", cd: 9, dmg: 10, ail: { chill: 7 } },
+  { id: "blizzard", name: "Blizzard", el: "cold", cd: 12, hits: 6, dmg: 4, ail: { chill: 1 }, rarity: 2 },
+  { id: "glacial", name: "Glacial Spike", el: "cold", cd: 8, dmg: 16, bonus: "chilled" },
+  { id: "jolt", name: "Jolt", el: "light", cd: 2.5, dmg: 5, ail: { shock: 1 } },
+  { id: "arc", name: "Arc Lightning", el: "light", cd: 6, hits: 3, dmg: 4, ail: { shock: 1 } },
+  { id: "thunderbolt", name: "Thunderbolt", el: "light", cd: 10, dmg: 26, stun: 0.5, rarity: 2 },
+  { id: "static", name: "Static Field", el: "light", cd: 9, per: { src: "shock", dmg: 1.6 } },
+  { id: "cleave", name: "Cleave", el: "phys", cd: 4, dmg: 8, ail: { bleed: 2 } },
+  { id: "whirlwind", name: "Whirlwind", el: "phys", cd: 8, hits: 5, dmg: 3, asHit: true, rarity: 2 },
+  { id: "slam", name: "Ground Slam", el: "phys", cd: 9, dmg: 18, stun: 0.5 },
+  { id: "rend", name: "Rend", el: "phys", cd: 7, dmg: 4, ail: { bleed: 6 } },
+  { id: "dart", name: "Venom Dart", el: "poison", cd: 3, dmg: 3, ail: { poison: 2 } },
+  { id: "cloud", name: "Toxic Cloud", el: "poison", cd: 10, ail: { poison: 9 } },
+  { id: "plague", name: "Plague Burst", el: "poison", cd: 9, per: { src: "poison", dmg: 0.7 } },
+  { id: "corrode", name: "Corrosion", el: "poison", cd: 11, dmg: 8, ail: { poison: 3, shock: 4 } },
+  { id: "shadowbolt", name: "Shadow Bolt", el: "shadow", cd: 3.5, dmg: 8, ail: { wither: 2 } },
+  { id: "drain", name: "Drain Life", el: "shadow", cd: 6, dmg: 12, leech: 60 },
+  { id: "curse", name: "Curse", el: "shadow", cd: 11, ail: { wither: 8, shock: 3 } },
+  { id: "soulrip", name: "Soul Rip", el: "shadow", cd: 10, dmg: 24, gain: { fury: 3 }, rarity: 2 },
+  { id: "bloodrite", name: "Blood Rite", el: "shadow", cd: 7, dmg: 24, self: 4, tags: ["blood"] },
+  { id: "warcry", name: "War Cry", cd: 10, gain: { fury: 3 }, tags: ["fury"] },
+  { id: "ironskin", name: "Iron Skin", cd: 8, shield: 12, tags: ["shield"] },
+  { id: "breath", name: "Second Breath", cd: 10, heal: 10, tags: ["heal"] },
+  { id: "blink", name: "Blink", cd: 9, gain: { haste: 2 }, evade: 1, tags: ["haste", "dodge"] },
+  { id: "trance", name: "Battle Trance", cd: 10, gain: { focus: 3 }, tags: ["focus", "crit"] },
+];
+
+function skillText(d, l) {
+  const p = [];
+  if (d.self) p.push(`lose ${d.self}% of your health`);
+  if (d.dmg) p.push(`deal ${fmt(scale(d.dmg, l))} ${KIND[d.el]} damage`);
+  if (d.per) p.push(`deal ${fmt(scale(d.per.dmg, l))} ${KIND[d.el]} damage for each ${AIL[d.per.src]} on the boss`);
+  for (const [k, n] of Object.entries(d.ail ?? {})) p.push(`apply ${whole(n, l)} ${AIL[k]}`);
+  if (d.stun) p.push(`stun the boss for ${fmt(scale(d.stun, l))}s`);
+  if (d.heal) p.push(`heal ${fmt(scale(d.heal, l))}`);
+  if (d.shield) p.push(`gain ${fmt(scale(d.shield, l))} Shield`);
+  for (const [k, n] of Object.entries(d.gain ?? {})) p.push(`gain ${whole(n, l)} ${k[0].toUpperCase() + k.slice(1)}`);
+  if (d.evade) p.push("dodge the boss's next blow");
+  let out = `Skill. Every ${d.cd} seconds, ${d.hits > 1 ? d.hits + " times: " : ""}${list(p)}.`;
+  if (d.leech) out += ` You heal for ${d.leech}% of the damage.`;
+  if (d.bonus) out += " Double damage if the boss has 6 or more Chill.";
+  if (d.asHit) out += " Each one counts as an attack.";
+  return out;
+}
+
+const skillTags = (d) => [...new Set(["skill", ...(d.el ? [KIND_TAG[d.el]] : []), ...Object.keys(d.ail ?? {}), ...(d.per ? [d.per.src] : []), ...(d.stun ? ["stun"] : []), ...(d.tags ?? [])])];
+for (const d of SKILLS) add({ id: "sk-" + d.id, name: d.name, family: "skill", rarity: d.rarity ?? 1, tags: skillTags(d), skill: d, text: (l) => skillText(d, l) });
+
+// ---------------------------------------------------------------- skill cards: SKILLS x MODS
+
+/**
+ * A skill card changes one skill, and is only offered once you hold that skill. `fits` says
+ * which skills it makes sense for. Numbers in `m` grow with the card's level unless they are
+ * a fact (a kind of damage, a trigger, a drawback).
+ */
+const hurts = (d) => !!(d.dmg || d.per);
+const MODS = [
+  { id: "enh", pre: "Enhanced", m: { dmg: 35 }, text: (n, m) => `+${fmt(m.dmg)}% to everything ${n} does.` },
+  { id: "rapid", pre: "Rapid", m: { cd: 18 }, text: (n, m) => `${n} recharges ${fmt(m.cd)}% faster.` },
+  { id: "twin", pre: "Twin", rarity: 2, m: { twice: 25 }, text: (n, m) => `${fmt(Math.min(100, m.twice))}% chance to cast ${n} twice.` },
+  { id: "crit", pre: "Critical", fits: hurts, tags: ["crit"], m: { crit: 20, critMult: 40 }, text: (n, m) => `${n} has +${fmt(m.crit)}% crit chance and +${fmt(m.critMult)}% crit damage.` },
+  { id: "ail", pre: "Lingering", fits: (d) => !!d.ail, m: { ail: 2 }, text: (n, m, d) => `${n} applies ${m.ail} more ${Object.keys(d.ail).map((k) => AIL[k]).join(" and ")}.` },
+  { id: "fury", pre: "Furious", fits: (d) => !d.gain?.fury, tags: ["fury"], m: { gain: { fury: 1 } }, text: (n, m) => `Casting ${n} gives ${m.gain.fury} Fury.` },
+  { id: "haste", pre: "Quickening", fits: (d) => !d.gain?.haste, tags: ["haste"], m: { gain: { haste: 1 } }, text: (n, m) => `Casting ${n} gives ${m.gain.haste} Haste.` },
+  { id: "focus", pre: "Focusing", fits: (d) => !d.gain?.focus, tags: ["focus"], m: { gain: { focus: 1 } }, text: (n, m) => `Casting ${n} gives ${m.gain.focus} Focus.` },
+  { id: "ward", pre: "Warding", fits: (d) => !d.shield, tags: ["shield"], m: { shield: 5 }, text: (n, m) => `Casting ${n} gives ${fmt(m.shield)} Shield.` },
+  { id: "mend", pre: "Mending", fits: (d) => !d.heal && !d.leech, tags: ["heal"], m: { heal: 4 }, text: (n, m) => `Casting ${n} heals ${fmt(m.heal)}.` },
+  { id: "emp", pre: "Empowering", m: { empower: 60 }, text: (n, m) => `After ${n}, your next attack deals ${fmt(m.empower)}% more damage.` },
+  { id: "open", pre: "Opening", m: { ready: 1, dmg: 10 }, text: (n, m) => `${n} is cast as the fight starts. +${fmt(m.dmg)}% to everything it does.` },
+  { id: "great", pre: "Greater", rarity: 2, m: { dmg: 90, slow: 40 }, text: (n, m) => `+${fmt(m.dmg)}% to everything ${n} does. It recharges 40% slower.` },
+  { id: "oncrit", pre: "Deadly", rarity: 2, tags: ["crit"], m: { trig: "crit", dmg: 8 }, text: (n, m) => `${n} is also cast when you crit (at most once every 3 seconds). +${fmt(m.dmg)}% to everything it does.` },
+  { id: "onhurt", pre: "Vengeful", rarity: 2, tags: ["hurt"], m: { trig: "hurt", dmg: 8 }, text: (n, m) => `${n} is also cast when the boss hits you (at most once every 3 seconds). +${fmt(m.dmg)}% to everything it does.` },
+  { id: "onguard", pre: "Reactive", rarity: 2, tags: ["dodge", "block"], m: { trig: "guard", dmg: 8 }, text: (n, m) => `${n} is also cast when you dodge or block. +${fmt(m.dmg)}% to everything it does.` },
+  { id: "onstun", pre: "Opportunist", rarity: 2, tags: ["stun"], m: { trig: "stun", dmg: 8 }, text: (n, m) => `${n} is also cast when the boss is stunned. +${fmt(m.dmg)}% to everything it does.` },
+  ...[["fire", "Burning"], ["cold", "Frozen"], ["light", "Charged"], ["shadow", "Umbral"]].map(([el, pre]) => ({
+    id: "to" + el, pre, tags: [KIND_TAG[el], AIL_OF[el]], fits: (d) => hurts(d) && d.el !== el && !d.per && !d.bonus, m: { el, dmg: 10 },
+    text: (n, m, d) => `${n} deals ${KIND[el]} damage${d.ail?.[AIL_OF[d.el]] ? ` and applies ${AIL[AIL_OF[el]]} instead of ${AIL[AIL_OF[d.el]]}` : ""}. +${fmt(m.dmg)}% damage.`,
+  })),
+];
+/** These parts of a skill card are facts, not numbers that grow. */
+const MOD_FIXED = new Set(["ready", "slow", "trig", "el"]);
+/** What a skill card does at a level. */
+export function modAt(m, level) {
+  const out = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (MOD_FIXED.has(k)) out[k] = v;
+    else if (k === "gain") out[k] = Object.fromEntries(Object.entries(v).map(([g, n]) => [g, whole(n, level)]));
+    else if (k === "ail") out[k] = whole(v, level);
+    else out[k] = scale(v, level);
+  }
+  return out;
+}
+for (const d of SKILLS) {
+  for (const mod of MODS) {
+    if (mod.fits && !mod.fits(d)) continue;
+    add({ id: `m-${d.id}-${mod.id}`, name: `${mod.pre} ${d.name}`, family: "mod", rarity: mod.rarity ?? 1, needs: "sk-" + d.id, tags: [...new Set(["skill", ...(d.el ? [KIND_TAG[d.el]] : []), ...(mod.tags ?? [])])], mod: { skill: d.id, m: mod.m }, text: (l) => mod.text(d.name, modAt(mod.m, l), d) });
+  }
+}
+
+// ---------------------------------------------------------------- paths: a speciality for each weapon
+
+const path = (weaponId, id, name, tags, body, text) => add({ id: "p-" + id, name, family: "path", weapon: weaponId, rarity: 2, tags, text, ...body });
+path("sword", "fencer", "Fencer", ["dodge", "crit"], { s: { dodge: 10, crit: 8, critMult: 20 }, fl: { dodgeCrit: 1 } }, (l) => `Path. +${up(10, l)}% dodge chance, +${up(8, l)}% crit chance and +${up(20, l)}% crit damage. After you dodge, your next attack always crits.`);
+path("sword", "bloodletter", "Bloodletter", ["bleed", "heal"], { s: { bleedP: 15 }, fl: { bleedHold: 1, bleedSteal: 4 } }, (l) => `Path. Bleed closes half as fast. +${up(15, l)}% Bleed damage. You heal for ${up(4, l)}% of the damage your Bleed does.`);
+path("sword", "dancer", "Bladedancer", ["speed", "haste", "dodge"], { s: { speed: 10, dodge: 5 }, fl: { combo: 4 } }, (l) => `Path. +${up(10, l)}% attack speed and +${up(5, l)}% dodge chance. Each attack in a row gives ${up(4, l)}% more damage, up to 15 attacks. A blow from the boss halves the chain.`);
+path("wand", "pyro", "Pyromancer", ["fire", "burn", "skill"], { s: { fireP: 20 }, fl: { wandBurn: 1, pyro: 25 } }, (l) => `Path. +${up(20, l)}% fire damage. Your wand applies ${l} more Burn. Fire skills recharge 25% faster.`);
+path("wand", "storm", "Stormcaller", ["lightning", "shock", "skill"], { s: { lightP: 20 }, fl: { wandEl: 2, shockCap: 10 } }, (l) => `Path. Your wand deals lightning damage and applies Shock instead of Burn. +${up(20, l)}% lightning damage. The boss can hold ${up(10, l)} more Shock.`);
+path("wand", "frost", "Frostbinder", ["cold", "chill", "skill"], { s: { coldP: 20 }, fl: { wandEl: 3, brittle: 1 } }, (l) => `Path. Your wand deals cold damage and applies Chill instead of Burn. +${up(20, l)}% cold damage. The boss takes ${up(1, l)}% more damage for each Chill on it.`);
+path("hammer", "jugg", "Juggernaut", ["armour", "health", "thorns"], { s: { armor: 25, hp: 20 }, sc: [{ stat: "dmg", per: 0.2, src: "armor" }] }, (l) => `Path. +${up(25, l)} Armour and +${up(20, l)} max health. +${up(0.2, l)}% damage for each Armour you have.`);
+path("hammer", "breaker", "Earthbreaker", ["stun"], { s: { stunP: 30 }, fl: { stunVuln: 25 } }, (l) => `Path. Stuns last ${up(30, l)}% longer. The boss takes ${up(25, l)}% more damage while stunned and for 2 seconds after.`);
+path("hammer", "crusader", "Crusader", ["heal", "shield"], { tr: [{ on: "hit", chance: 100, act: "heal", v: 1.5 }, { on: "hit", chance: 100, act: "shield", v: 1.5 }], sc: [{ stat: "dmg", per: 0.25, src: "shield" }] }, (l) => `Path. Each hit heals ${up(1.5, l)} and gives ${up(1.5, l)} Shield. +${up(0.25, l)}% damage for each point of Shield you hold.`);
+
+// ---------------------------------------------------------------- path cards: only offered on that path
+
+const T = (on, act, v, more = {}) => ({ on, chance: 100, act, v, ...more });
+const W1 = { whole: true };
+const PATH_CARDS = {
+  fencer: [
+    ["Feint", ["dodge"], { s: { dodge: 10 } }],
+    ["En Garde", ["dodge", "focus"], { tr: [T("dodge", "focus", 3, W1)] }],
+    ["Lunge", ["crit"], { cd: [{ cond: "fresh", stat: "critMult", v: 60 }] }],
+    ["Parry", ["block"], { s: { block: 10 }, tr: [T("block", "dmg", 120)] }],
+    ["Flourish", ["crit", "haste"], { tr: [T("crit", "haste", 1, W1)] }],
+    ["Touché", ["dodge"], { tr: [T("dodge", "dmg", 180)] }],
+    ["Poise", ["crit"], { cd: [{ cond: "high", stat: "crit", v: 15 }] }],
+    ["Coup de Grâce", [], { cd: [{ cond: "exec", stat: "more", v: 30 }] }],
+  ],
+  bloodletter: [
+    ["Deep Cuts", ["bleed"], { s: { bleedP: 40 } }],
+    ["Bloodbath", ["bleed", "heal"], { sc: [{ stat: "steal", per: 0.4, src: "bleed" }] }],
+    ["Arterial", ["bleed"], { tr: [T("nth3", "bleed", 4, { n: 3, ...W1 })] }],
+    ["Leech Blade", ["heal"], { s: { steal: 6 } }],
+    ["Open Wound", ["bleed", "crit"], { cd: [{ cond: "bleeding", stat: "crit", v: 18 }] }],
+    ["Red Mist", ["crit", "fury"], { tr: [T("crit", "fury", 1, W1)] }],
+    ["Exsanguinate", ["bleed"], { sc: [{ stat: "dmg", per: 1.5, src: "bleed" }] }],
+    ["Butcher", ["bleed"], { cd: [{ cond: "bleeding", stat: "more", v: 25 }] }],
+  ],
+  dancer: [
+    ["Tempo", ["speed"], { s: { speed: 16 } }],
+    ["Footwork", ["dodge", "speed"], { s: { dodge: 7, speed: 6 } }],
+    ["Quickstep", ["haste", "crit"], { sc: [{ stat: "crit", per: 1, src: "haste" }] }],
+    ["Pirouette", ["speed"], { tr: [{ on: "nth5", n: 5, chance: 60, act: "extra", v: 1 }] }],
+    ["Blade Storm", ["haste"], { tr: [{ on: "hit", chance: 25, act: "haste", v: 1, whole: true }] }],
+    ["Encore", ["phys"], { tr: [T("nth3", "dmg", 60, { n: 3 })] }],
+    ["Rhythm", ["dodge", "speed"], { cd: [{ cond: "unhurt", stat: "speed", v: 25 }] }],
+    ["Finale", [], { cd: [{ cond: "late", stat: "more", v: 25 }] }],
+  ],
+  pyro: [
+    ["Tinder", ["burn"], { s: { burnP: 40 } }],
+    ["Hearth", ["fire"], { s: { fireP: 30 } }],
+    ["Wildfire", ["fire", "burn"], { tr: [T("fire", "burn", 1, W1)] }],
+    ["Backdraft", ["burn"], { sc: [{ stat: "dmg", per: 1.6, src: "burn" }] }],
+    ["Cinders", ["burn", "crit"], { cd: [{ cond: "burning", stat: "crit", v: 18 }] }],
+    ["Fuel", ["skill", "burn"], { tr: [T("cast", "burn", 2, W1)] }],
+    ["Heat Haze", ["burn", "dodge"], { cd: [{ cond: "burning", stat: "dodge", v: 14 }] }],
+    ["Inferno", ["burn"], { cd: [{ cond: "burning", stat: "more", v: 25 }] }],
+  ],
+  storm: [
+    ["Voltaic", ["lightning"], { s: { lightP: 30 } }],
+    ["Conduction", ["lightning", "shock"], { tr: [{ on: "light", chance: 60, act: "shock", v: 1, whole: true }] }],
+    ["Thunderhead", ["shock", "skill"], { sc: [{ stat: "skillP", per: 2.2, src: "shock" }] }],
+    ["Live Wire", ["lightning", "skill"], { tr: [T("light", "cool", 0.3)] }],
+    ["Power Surge", ["shock", "speed"], { cd: [{ cond: "shocked", stat: "speed", v: 25 }] }],
+    ["Ball Lightning", ["lightning"], { tr: [T("nth5", "lightHit", 140, { n: 5 })] }],
+    ["Grounded", ["shock", "armour"], { cd: [{ cond: "shocked", stat: "armor", v: 40 }] }],
+    ["Tempest", ["shock"], { cd: [{ cond: "shocked", stat: "more", v: 25 }] }],
+  ],
+  frost: [
+    ["Hoarfrost", ["cold"], { s: { coldP: 30 } }],
+    ["Deep Freeze", ["cold", "chill"], { tr: [T("cold", "chill", 1, W1)] }],
+    ["Hailstone", ["cold"], { tr: [T("nth3", "coldHit", 60, { n: 3 })] }],
+    ["Permafrost", ["chill"], { s: { linger: 50 } }],
+    ["Frostbite", ["chill"], { sc: [{ stat: "dmg", per: 2, src: "chill" }] }],
+    ["Ice Armour", ["chill", "armour"], { sc: [{ stat: "armor", per: 4, src: "chill" }] }],
+    ["Cold Snap", ["skill", "chill"], { tr: [T("cast", "chill", 2, W1)] }],
+    ["Absolute Zero", ["chill"], { cd: [{ cond: "chilled", stat: "more", v: 25 }] }],
+  ],
+  jugg: [
+    ["Plating", ["armour"], { s: { armor: 40 } }],
+    ["Bulk", ["health"], { s: { hp: 50 } }],
+    ["Spikes", ["thorns"], { s: { thorns: 6 } }],
+    ["Unstoppable", ["armour", "spell"], { s: { physRes: 12, spellRes: 12 } }],
+    ["Mass", ["health"], { sc: [{ stat: "dmg", per: 0.7, src: "hp" }] }],
+    ["Retaliate", ["hurt"], { tr: [T("hurt", "dmg", 50)] }],
+    ["Bastion", ["block", "shield"], { tr: [T("block", "shield", 12)] }],
+    ["Immovable", [], { cd: [{ cond: "high", stat: "more", v: 25 }] }],
+  ],
+  breaker: [
+    ["Concussive", ["stun"], { s: { stunP: 40 } }],
+    ["Tremor", ["stun"], { tr: [T("stun", "dmg", 80)] }],
+    ["Faultline", ["stun"], { tr: [T("nth5", "stun", 0.5, { n: 5 })] }],
+    ["Rubble", ["stun", "shock"], { tr: [T("stun", "shock", 4, W1)] }],
+    ["Seeing Stars", ["stun", "crit"], { cd: [{ cond: "stunned", stat: "crit", v: 40 }] }],
+    ["Shockwave", ["stun", "skill"], { tr: [T("stun", "cool", 1)] }],
+    ["Landslide", ["stun", "fury"], { tr: [T("stun", "fury", 2, W1)] }],
+    ["Cataclysm", ["stun"], { cd: [{ cond: "stunned", stat: "more", v: 50 }] }],
+  ],
+  crusader: [
+    ["Devotion", ["heal"], { s: { healP: 40 } }],
+    ["Sanctuary", ["shield"], { s: { shield0: 30 } }],
+    ["Holy Fire", ["heal", "fire"], { tr: [T("healed", "fireHit", 40)] }],
+    ["Consecrate", ["heal"], { tr: [T("sec3", "heal", 4, { n: 3 })] }],
+    ["Aegis of Faith", ["block", "heal"], { tr: [T("block", "heal", 8)] }],
+    ["Righteous", ["shield"], { sc: [{ stat: "dmg", per: 0.6, src: "shield" }] }],
+    ["Judgement", ["phys"], { tr: [T("nth5", "dmg", 120, { n: 5 })] }],
+    ["Zeal", ["shield"], { cd: [{ cond: "shielded", stat: "more", v: 25 }] }],
+  ],
+};
+for (const [pathId, rows] of Object.entries(PATH_CARDS)) {
+  const owner = cards.find((c) => c.id === "p-" + pathId);
+  rows.forEach(([name, tags, body], i) => add({ id: `pc-${pathId}-${i + 1}`, name, family: "pathcard", weapon: owner.weapon, needs: owner.id, rarity: body.cd?.[0]?.stat === "more" ? 2 : 1, tags, ...body }));
+}
+
 // ---------------------------------------------------------------- reading a card
 
 const AFTER = { on: "When", sc: "for each", cd: "While" };
@@ -272,9 +583,9 @@ const AFTER = { on: "When", sc: "for each", cd: "While" };
 export function describe(card, level = 1) {
   if (card.text) return card.text(level);
   const out = [];
-  for (const [stat, v] of Object.entries(card.s ?? {})) out.push(`+${fmt(scale(v, level))}${STATS[stat].unit} ${STATS[stat].name}.`);
-  for (const x of card.sc ?? []) out.push(`+${fmt(scale(x.per, level))}${STATS[x.stat].unit} ${STATS[x.stat].name} for each ${WITH.find((w) => w.id === x.src).text}.`);
-  for (const c of card.cd ?? []) out.push(`${WHILE.find((w) => w.id === c.cond).text}: +${fmt(scale(c.v, level))}${STATS[c.stat].unit} ${STATS[c.stat].name}.`);
+  for (const [stat, v] of Object.entries(card.s ?? {})) out.push(`+${fmt(scale(v, level))}${statOf(stat).unit} ${statOf(stat).name}.`);
+  for (const x of card.sc ?? []) out.push(`+${fmt(scale(x.per, level))}${statOf(x.stat).unit} ${statOf(x.stat).name} for each ${WITH.find((w) => w.id === x.src).text}.`);
+  for (const c of card.cd ?? []) out.push(`${WHILE.find((w) => w.id === c.cond).text}: ${c.stat === "more" ? "" : "+"}${fmt(scale(c.v, level))}${statOf(c.stat).unit} ${statOf(c.stat).name}.`);
   for (const t of card.tr ?? []) {
     const when = WHEN.find((w) => w.id === t.on);
     const what = DO.find((d) => d.id === t.act);
@@ -295,6 +606,7 @@ export function amount(t, level) {
     v = t.v * Math.max(1, grown / 100);
   }
   if (t.whole) v = Math.max(1, Math.round(v));
+  else if (v < 10) v = Math.round(v * 100) / 100;
   return { v, chance };
 }
 

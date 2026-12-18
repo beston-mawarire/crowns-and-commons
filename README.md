@@ -5,9 +5,10 @@ Two small games for the browser. No accounts, no game engine.
 - **Passive Aggressive**: for one player. Pick a weapon (sword, wand or hammer), then build
   a deck of passive abilities, one card out of three at a time. After six choices the deck
   fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
-  up a card before the next six choices and the next boss. There are 599 cards and twelve
-  bosses, and new cards open up after every boss. It runs entirely in the browser, at
-  `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
+  up a card before the next six choices and the next boss. There are 1,711 cards: plain
+  stats, triggers, skills that cast themselves, cards that change one skill, nine paths
+  (three for each weapon) and 62 keystones that bend the rules. It runs entirely in the
+  browser, at `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).
 
@@ -83,9 +84,14 @@ Trade and Treachery: every number that matters is in `TRADE` at the top of `src/
 
 Passive Aggressive: the fight's numbers are in `RULES` (`public/play/sim.js`) and a run's
 numbers (gold, costs, how fast bosses grow, how rare each rarity is) are in `RUN`
-(`public/play/run.js`). Most cards come from four small tables in `public/play/cards.js`:
-`WHEN` × `DO` (when this happens, do that), `WITH` (a stat that grows with something),
-`WHILE` (a stat that holds under a condition) and `STATS`. Adding one row to a table adds a
-whole family of cards. The cards with rules of their own are in the `keystone` list in the
-same file. The tests check every card is well formed and does something;
+(`public/play/run.js`). Most cards come from small tables in `public/play/cards.js`:
+
+- `WHEN` × `DO`: when this happens, do that.
+- `WITH`: a stat that grows with something. `WHILE`: a stat that holds under a condition.
+- `SKILLS` × `MODS`: every skill, and every way a skill card can change one.
+- `PATH_CARDS`: eight cards for each path.
+
+Adding one row to a table adds a whole family of cards. Paths and keystones are written
+one by one in the same file, and most need a line or two in the fight (`sim.js`) for their
+rule. The tests check every card is well formed and that the fight never breaks;
 `scripts/sim-play.mjs` shows whether runs still end where they should.

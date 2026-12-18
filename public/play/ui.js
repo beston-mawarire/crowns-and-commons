@@ -34,7 +34,7 @@ const PATHS = {
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h8M8 11h6",
 };
 const icon = (id, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`;
-const STATUS = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", fury: "Fury", haste: "Haste", focus: "Focus" };
+const STATUS = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither", fury: "Fury", haste: "Haste", focus: "Focus" };
 
 function save() {
   store.set("pa:run", S.run);
@@ -107,7 +107,7 @@ function title() {
     </div>
     <p class="quiet">${S.best ? `Furthest so far: boss ${S.best}.` : ""}${S.crowns ? ` Runs won: ${S.crowns}.` : ""}</p>
     <ol class="how">
-      <li>Pick a weapon, then one card out of three, five times.</li>
+      <li>Pick a weapon, then one card out of three, five times. After the first boss you choose a path.</li>
       <li>Your deck fights the boss by itself. Win, and you get gold and six more choices.</li>
       <li>Gold rerolls a choice or levels up a card. Beat ${RUN.crown} bosses to win the run.</li>
     </ol>
@@ -119,13 +119,14 @@ function draft() {
   const run = S.run;
   const picking = run.phase === "draft";
   const first = run.offer[0]?.weapon;
+  const fork = run.offer[0]?.path;
   const cost = rerollCost(run);
   const head = `<header class="bar"><button class="link" data-do="title">Menu</button>
     <span class="steps" aria-label="Choice ${Math.min(run.round, RUN.rounds)} of ${RUN.rounds}">${Array.from({ length: RUN.rounds }, (_, i) => `<i class="${i + 1 < run.round ? "done" : i + 1 === run.round && picking ? "now" : ""}"></i>`).join("")}</span>
     <span class="gold">${icon("gold")}<b>${run.gold}</b></span></header>`;
   let body;
   if (picking) {
-    body = `<h2>${first ? "Choose your weapon" : `Choose a card`}</h2>
+    body = `<h2>${first ? "Choose your weapon" : fork ? "Choose your path" : `Choose a card`}</h2>
       <div class="offer">${run.offer
         .map((o, i) => {
           if (o.weapon) return weaponFace(weaponOf(o.weapon), i);
@@ -133,7 +134,7 @@ function draft() {
           return cardFace(cardById(o.card), 1, { act: "pick", i, owned: mine?.level ?? 0, cls: S.seen.has(o.card) ? "" : "" });
         })
         .join("")}</div>
-      ${first ? `<p class="quiet centre">You keep it for the whole run. Every choice after this is a card.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
+      ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
   } else {
     body = `<h2>Your deck is ready</h2>${bossLine(run)}<div class="row"><button class="btn big" data-do="fight">Fight</button></div>
       <p class="quiet centre">Tap a card below to read it, or to spend gold on levelling it up.</p>`;
@@ -142,7 +143,7 @@ function draft() {
 }
 
 function codex() {
-  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
+  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["skill", "Skills"], ["mod", "Skill cards"], ["path", "Paths"], ["pathcard", "Path cards"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
   const list = CARDS.filter((c) => S.codex === "all" || c.family === S.codex);
   const seen = list.filter((c) => S.seen.has(c.id)).length;
   return `<main class="codex"><header class="bar"><button class="link" data-do="title">Menu</button><span>${seen} of ${list.length} seen</span></header>
@@ -250,6 +251,8 @@ function show(e) {
     case "atk": float("boss", e.v, e.crit ? "crit" : "hit"); if (e.crit) say(`Crit! ${e.v}`, "good"); break;
     case "proc": if (e.v) float("boss", e.v, "proc"); if (e.note === "executed") say("Executed.", "good"); else if (e.note === "saved") say("Second Wind saves you.", "good"); else if (e.v) say(`${e.from}: ${e.v}`); break;
     case "dot": float("boss", e.v, e.s); break;
+    case "skill": say(`${e.from}`, "cast"); break;
+    case "skillhit": float("boss", e.v, e.crit ? "crit" : "el-" + (e.el ?? "phys")); if (e.crit) say(`${e.from} crits! ${e.v}`, "good"); break;
     case "boss": if (e.dodge) { float("hero", "dodge", "info"); break; } float("hero", e.v, e.block ? "info" : "hurt"); break;
     case "cast": $("#cast").textContent = e.name; $("#cast").classList.remove("on"); void $("#cast").offsetWidth; $("#cast").classList.add("on"); break;
     case "spell": float("hero", e.v, "spell"); say(`${e.name} hits you for ${e.v}`, "bad"); break;
@@ -263,7 +266,7 @@ function show(e) {
     case "gold": say(`${e.from}: ${e.v} gold`, "good"); break;
     case "snap": {
       const mark = (k, v) => (v ? `<i class="m-${k}">${STATUS[k]} ${v}</i>` : "");
-      $("#b-st").innerHTML = ["bleed", "burn", "poison", "shock", "chill"].map((k) => mark(k, e.st[k])).join("") + (e.st.stun ? `<i class="m-stun">Stunned</i>` : "") + (e.st.rage ? `<i class="m-rage">Rage ${e.st.rage}%</i>` : "");
+      $("#b-st").innerHTML = ["bleed", "burn", "poison", "shock", "chill", "wither"].map((k) => mark(k, e.st[k])).join("") + (e.st.stun ? `<i class="m-stun">Stunned</i>` : "") + (e.st.rage ? `<i class="m-rage">Rage ${e.st.rage}%</i>` : "");
       $("#h-st").innerHTML = ["fury", "haste", "focus"].map((k) => mark(k, e.st[k])).join("");
       break;
     }

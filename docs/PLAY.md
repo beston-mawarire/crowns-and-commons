@@ -11,8 +11,8 @@ and they do the fighting.
    - Wand: slower magic hits. Every hit puts a Burn on the boss.
    - Hammer: slow, heavy hits. Every third hit stuns the boss.
 2. **Pick cards**: three are shown and you keep one. There are six choices before each boss
-   (before the first boss, the weapon is one of the six). You may skip a choice for a little
-   gold. Picking a card you already hold levels it up instead.
+   (before the first boss, the weapon is one of the six; before the second, your path is).
+   You may skip a choice for a little gold. Picking a card you already hold levels it up instead.
 3. **Fight**: your deck fights the boss by itself. You can watch at 1×, 2× or 4× speed, or
    skip to the end. Afterwards you are shown which cards did the damage.
 4. **Win** and you are paid gold, more for each boss. Gold does two things: **reroll** the
@@ -21,27 +21,63 @@ and they do the fighting.
 5. **Lose** and the run is over. Beat **twelve bosses** to win; after that you may carry on
    for as long as you last.
 
+## Paths
+
+After the first boss you choose a **path**: one of three for your weapon. A path has a
+rule of its own, and opens eight cards that nobody else is offered.
+
+- Sword: **Fencer** (dodge, then crit), **Bloodletter** (Bleed that lasts and heals you),
+  **Bladedancer** (damage that builds with every attack in a row).
+- Wand: **Pyromancer** (more Burn, faster fire skills), **Stormcaller** (the wand deals
+  lightning and Shocks), **Frostbinder** (the wand deals cold and Chills).
+- Hammer: **Juggernaut** (Armour becomes damage), **Earthbreaker** (longer stuns, and a
+  stunned boss takes more), **Crusader** (every hit heals and shields you).
+
 ## Cards
 
-There are 599 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
+There are 1,711 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
 keystone (orange). Rarer cards turn up more often the further you get, and **new cards
-open up after every boss**, so the last ones are only ever seen deep into a run. The codex
-on the title screen lists every card you have been shown.
+open up after every boss**. From the third boss on, the first choice after every win
+always has a keystone in it. The codex on the title screen lists every card you have been
+shown.
 
-- **Plain cards** raise one number: damage, attack speed, crit chance, health, armour, dodge…
-- **When… cards** do something when something happens: when you crit, when you are hit, when
-  you dodge, every few seconds, when a spell hurts you…
+- **Plain cards** raise one number: damage, attack speed, crit chance, health, armour,
+  fire damage, skill damage, cooldowns…
+- **When… cards** do something when something happens: when you crit, when you are hit,
+  when you dodge, when you cast a skill, when you hit with fire, when a spell hurts you…
 - **Growing cards** make one number rise with another: damage for each Bleed on the boss,
-  life steal for each Haste you have, armour for the health you are missing…
-- **While… cards** hold as long as a condition does: while you are above half health, while
-  the boss burns, in the first seconds of a fight…
-- **Weapon cards** only appear for the weapon you chose.
-- **Keystones**, 35 of them, each have a rule of their own, usually with a price. *Blood Price*
-  makes every hit cost you health and deal much more. *Spellscar* turns spell damage you
-  take into damage you deal.
+  skill damage for each Shock, armour for the health you are missing…
+- **While… cards** hold as long as a condition does: while you are above half health,
+  while the boss burns, for two seconds after you cast a skill…
+- **Skills** cast by themselves, over and over: Fireball, Frost Nova, Arc Lightning,
+  Whirlwind, Drain Life, War Cry and two dozen more. A skill is not an attack. Each has
+  its own kind of damage and leaves its own mark.
+- **Skill cards** change one skill, and are only offered once you hold it: more damage, a
+  faster cooldown, a second cast, a different kind of damage (*Frozen Fireball*), or a new
+  moment to cast it (*Deadly Meteor* is also cast when you crit).
+- **Weapon cards** and **path cards** only appear for your weapon and your path.
+- **Keystones**, 62 of them, each have a rule of their own, usually with a price. *Blood
+  Price* makes every hit cost you health and deal much more. *Spellscar* turns spell
+  damage you take into damage you deal. *Archmage* makes skills hit harder and the weapon
+  softer. *Avatar of Fire* turns everything you hit with into fire.
 
-Cards are meant to be stacked. Cards that share a theme with your deck (bleed, burn, crit,
-shield, thorns, and so on) are a little more likely to be offered. Tap any card for the
+### Kinds of damage
+
+| Kind | Leaves | What that does |
+| --- | --- | --- |
+| Physical | Bleed | damage every second; closes slowly |
+| Fire | Burn | more damage every second; burns out fast |
+| Poison | Poison | a little damage every second; never wears off |
+| Lightning | Shock | the boss takes more damage |
+| Cold | Chill | the boss attacks and casts more slowly |
+| Shadow | Wither | the boss deals less damage |
+
+Physical damage is cut by the boss's Armour and everything else by its Resistance. Many
+cards wait for one kind of damage ("when you hit with cold"), so the kind your weapon and
+skills deal decides which cards come alive.
+
+Cards are meant to be stacked. Cards that share a theme with your deck are more likely to
+be offered, and cards for a skill or path you hold more likely still. Tap any card for the
 meaning of its words.
 
 ## Fights
@@ -50,5 +86,8 @@ Both sides attack on their own clock. Every boss has its own trick (a heal, a sh
 spell, a swarm), which is shown before the fight. A fight that drags on makes the boss
 **enraged**: after 50 seconds it hits harder every second, so a deck that only defends
 loses in the end.
+
+Two limits keep fights honest: after a stun the boss cannot be stunned again for a second
+and a half, and you can hold no more Shield than you have max health.
 
 A run is saved in your browser after every choice, so you can close the page and come back.

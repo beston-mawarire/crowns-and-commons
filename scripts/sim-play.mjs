@@ -8,6 +8,7 @@ const policy = process.argv[3] ?? "themed";
 const forced = process.argv[4];
 const reached = [];
 const byWeapon = {};
+const byPath = {};
 let seconds = 0, fights = 0, timeouts = 0;
 for (let i = 0; i < runs; i++) {
   const run = newRun(1000 + i * 7919);
@@ -32,6 +33,8 @@ for (let i = 0; i < runs; i++) {
   }
   reached.push(run.stage);
   (byWeapon[run.weapon] ??= []).push(run.stage);
+  const path = run.deck.map((c) => cardById(c.id)).find((c) => c.family === "path");
+  if (path) (byPath[path.name] ??= []).push(run.stage);
 }
 const mean = (a) => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(2);
 const hist = {};
@@ -39,3 +42,4 @@ for (const s of reached) hist[s] = (hist[s] ?? 0) + 1;
 console.log(`${runs} runs, ${policy}${forced ? ", " + forced : ""}: mean boss reached ${mean(reached)}, best ${Math.max(...reached)}`);
 console.log("died at boss:", Object.entries(hist).map(([s, n]) => `${s}: ${Math.round((n / runs) * 100)}%`).join("  "));
 console.log("by weapon:", Object.entries(byWeapon).map(([w, a]) => `${w} ${mean(a)}`).join("  "), `| mean fight ${(seconds / fights).toFixed(1)}s, timeouts ${Math.round((timeouts / fights) * 100)}%`);
+console.log("by path:", Object.entries(byPath).map(([k, v]) => `${k} ${mean(v)}`).join("  "));

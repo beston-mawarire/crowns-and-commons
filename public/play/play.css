@@ -109,12 +109,13 @@ button.chip:hover { border-color: var(--r); }
 .hp span { position: relative; font: 400 17px/24px var(--num); text-shadow: 0 1px 2px #000; }
 .marks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; min-height: 26px; margin-top: 8px; }
 .marks i { font: 400 14px var(--sc); font-style: normal; padding: 0 6px; border: 1px solid currentColor; }
-.m-bleed { color: var(--bleed); } .m-burn { color: var(--burn); } .m-poison { color: var(--poison); } .m-shock { color: var(--shock); } .m-chill { color: var(--chill); }
+.m-bleed { color: var(--bleed); } .m-burn { color: var(--burn); } .m-poison { color: var(--poison); } .m-shock { color: var(--shock); } .m-chill { color: var(--chill); } .m-wither { color: #b79ad6; }
 .m-stun { color: var(--gold); background: rgba(227, 176, 75, 0.15); } .m-rage { color: #ff9f93; } .m-fury { color: #ff9f93; } .m-haste { color: var(--chill); } .m-focus { color: var(--r2); }
 .floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .float { position: absolute; top: 46%; font: 400 22px var(--num); text-shadow: 0 2px 3px #000; animation: rise 0.9s ease-out forwards; }
 @keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-74px); opacity: 0; } }
 .float.hit { color: var(--bone); } .float.crit { color: var(--r2); font-size: 32px; } .float.proc { color: var(--r1); } .float.bleed { color: var(--bleed); font-size: 18px; } .float.burn { color: var(--burn); font-size: 18px; } .float.poison { color: var(--poison); font-size: 18px; }
+.float.el-fire { color: var(--burn); } .float.el-cold { color: var(--chill); } .float.el-light { color: #ffe36e; } .float.el-shadow { color: #b79ad6; } .float.el-poison { color: var(--poison); } .float.el-phys { color: var(--bone); }
 .float.hurt { color: #ff7468; } .float.spell { color: var(--shock); } .float.self { color: var(--blood); } .float.heal { color: #7fe08a; } .float.info { color: var(--chill); font-size: 17px; font-family: var(--sc); }
 .cast { text-align: center; font: 400 20px var(--sc); color: var(--shock); min-height: 1.5em; opacity: 0; margin-top: 8px; }
 .cast.on { animation: cast 1.6s ease-out; } @keyframes cast { 0% { opacity: 1; transform: scale(1.15); } 100% { opacity: 0; } }
