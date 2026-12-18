@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRoom, handle, join, nextAlarm, onAlarm, view, type Player, type Store } from "../src/game/game";
+import { createRoom, handle, heal, join, nextAlarm, onAlarm, view, type Player, type Store } from "../src/game/game";
 import { TRADE, wealth } from "../src/game/trade";
 
 let n = 0;
@@ -182,23 +182,25 @@ describe("Trade and Treachery: the host's two switches", () => {
   });
 });
 
-describe("the two games are separate", () => {
-  it("fixes a room's game when it is opened: nothing in the lobby can change it", () => {
-    const tradeRoom = table(3);
-    handle(tradeRoom.store, tradeRoom.ps[0].id, { type: "settings", mode: "king" }, 1500, newId);
-    handle(tradeRoom.store, tradeRoom.ps[1].id, { type: "settings", mode: "king" }, 1500, newId);
-    expect(view(tradeRoom.store.room, tradeRoom.ps[0].id, 1600).mode).toBe("trade");
-    handle(tradeRoom.store, tradeRoom.ps[0].id, { type: "start" }, 2000, newId);
-    expect(tradeRoom.store.room.phase).toBe("trading");
-    expect(view(tradeRoom.store.room, tradeRoom.ps[2].id, 2001).trade).not.toBeNull();
-
-    const store: Store = { room: createRoom("KINGS", 5, 1000) };
+describe("rooms left over from games this site no longer has", () => {
+  it("go back to the lobby as Trade and Treachery rooms, without their computer players", () => {
+    const store: Store = { room: createRoom("OLDIE", 5, 1000) };
     const ps = [0, 1, 2].map((i) => join(store.room, newId, "P" + i) as Player);
-    handle(store, ps[0].id, { type: "settings", mode: "trade" }, 1500, newId);
-    handle(store, ps[0].id, { type: "start" }, 2000, newId);
-    expect(store.room.phase).toBe("reign");
-    expect(view(store.room, ps[0].id, 2001)).toMatchObject({ mode: "king", trade: null });
-    expect(view(store.room, ps[0].id, 2001).king).not.toBeNull();
+    // As a Kingbreaker room in the middle of a game would have been stored.
+    Object.assign(store.room, { phase: "reign", king: { round: 3 }, settings: { mode: "king" } });
+    store.room.players.push({ id: "bot", token: "x", name: "King Aldric", color: "gold", bot: true, connected: true });
+    heal(store.room);
+    expect(store.room).toMatchObject({ phase: "lobby", settings: { mode: "trade" }, trade: null, hostId: ps[0].id });
+    expect("king" in store.room).toBe(false);
+    expect(store.room.players.map((p) => p.name)).toEqual(["P0", "P1", "P2"]);
+    expect(view(store.room, ps[0].id, 1600)).toMatchObject({ mode: "trade", phase: "lobby" });
+    // It can be played from there.
+    expect(handle(store, ps[0].id, { type: "start" }, 2000, newId)).toBeNull();
+    expect(store.room.phase).toBe("trading");
+    // A healthy room is left exactly as it is.
+    const before = JSON.stringify(store.room);
+    heal(store.room);
+    expect(JSON.stringify(store.room)).toBe(before);
   });
 });
 

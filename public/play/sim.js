@@ -74,7 +74,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   const hero = { hp: maxHp, max: maxHp, shield: D.s.shield0 ?? 0, fury: 0, haste: 0, focus: 0, buffs: [], next: 0, swings: 0, hits: 0, first: true, cheated: false, lowFired: false, healedAt: -9, lost: 0, dots: [] };
   const boss = { hp: bossDef.hp, max: bossDef.hp, shield: 0, next: bossDef.interval, spells: bossDef.spells.map((s) => ({ ...s, next: s.every * 0.6 })), stun: 0, bleed: 0, burn: 0, poison: 0, shock: 0, chill: 0, rage: 0 };
 
-  const ev = (k, more = {}) => log.push({ t: Math.round(t * 100) / 100, k, h: Math.max(0, Math.round(hero.hp)), s: Math.round(hero.shield), b: Math.max(0, Math.round(boss.hp)), bs: Math.round(boss.shield), ...more });
+  const ev = (k, more = {}) => log.push({ t: Math.round(t * 100) / 100, k, h: Math.max(0, Math.round(hero.hp)), sh: Math.round(hero.shield), b: Math.max(0, Math.round(boss.hp)), bs: Math.round(boss.shield), ...more });
   const snap = () => ev("snap", { st: { bleed: Math.floor(boss.bleed), burn: Math.floor(boss.burn), poison: Math.floor(boss.poison), shock: Math.floor(boss.shock), chill: Math.floor(boss.chill), stun: boss.stun > t, fury: hero.fury, haste: hero.haste, focus: hero.focus, rage: boss.rage } });
 
   // ---- what is true right now

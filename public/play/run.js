@@ -86,12 +86,25 @@ const tagsOf = (run) => {
   return tags;
 };
 
+/**
+ * New cards after every boss: each card first turns up at one boss, and can be offered from
+ * then on. Common cards come early; the rarest are spread all the way to the last boss.
+ */
+const OPENS = [[1, 4], [1, 7], [2, 10], [3, 12]];
+export function opensAt(card) {
+  if (card.weapon) return 1;
+  let h = 2166136261;
+  for (const ch of card.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const [lo, hi] = OPENS[card.rarity];
+  return lo + (h % (hi - lo + 1));
+}
+
 /** Put three choices on the table. */
 function deal(run) {
   if (run.stage === 1 && run.round === 1) return void (run.offer = WEAPONS.map((w) => ({ weapon: w.id })));
   const mine = tagsOf(run);
   const owned = new Map(run.deck.map((c) => [c.id, c.level]));
-  const pool = CARDS.filter((c) => (!c.weapon || c.weapon === run.weapon) && (owned.get(c.id) ?? 0) < MAX_LEVEL).map((c) => {
+  const pool = CARDS.filter((c) => (!c.weapon || c.weapon === run.weapon) && (owned.has(c.id) || opensAt(c) <= run.stage) && (owned.get(c.id) ?? 0) < MAX_LEVEL).map((c) => {
     const w = RUN.weights[c.rarity];
     const shared = Math.min(3, c.tags.filter((x) => mine.has(x)).length);
     return { c, weight: (w.base + w.stage * (run.stage - 1)) * (1 + RUN.kinship * shared) * (c.weapon ? 3 : 1) * (owned.has(c.id) ? 2.5 : 1) };

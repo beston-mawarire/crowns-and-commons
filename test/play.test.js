@@ -307,3 +307,22 @@ describe("a run", () => {
     expect(bleeders([{ id: "t-hit-bleed", level: 1 }, { id: "s-bleedP", level: 1 }])).toBeGreaterThan(bleeders([]) * 1.15);
   });
 });
+
+describe("new cards after every boss", () => {
+  it("opens each card at one boss, and never offers it before then", async () => {
+    const { opensAt, newRun, pick, fight, RUN } = await import("../public/play/run.js");
+    const { CARDS, cardById } = await import("../public/play/cards.js");
+    const at = CARDS.map(opensAt);
+    expect(Math.min(...at)).toBe(1);
+    expect(Math.max(...at)).toBeLessThanOrEqual(RUN.crown);
+    expect(at.filter((n) => n === 1).length).toBeGreaterThan(60); // plenty to choose from at the first boss
+    for (let seed = 1; seed <= 40; seed++) {
+      const run = newRun(seed);
+      while (run.phase === "draft" || run.phase === "ready") {
+        if (run.phase === "ready") { fight(run); continue; }
+        for (const o of run.offer) if (o.card && !run.deck.some((c) => c.id === o.card)) expect(opensAt(cardById(o.card))).toBeLessThanOrEqual(run.stage);
+        pick(run, 0);
+      }
+    }
+  });
+});

@@ -1,24 +1,18 @@
-# Kingbreaker, and Trade and Treachery
+# Passive Aggressive, and Trade and Treachery
 
-Two small multiplayer games for the browser, for friends with a link. No accounts, no game
-engine.
+Two small games for the browser. No accounts, no game engine.
 
-- **Kingbreaker**: one to six rulers on a shared map of provinces. A turn has three steps:
-  an event, chosen for you; a map action (claim land, build a fort, march on a neighbour's
-  province or defend your own, raise soldiers, deal with a faction); and a move on another
-  ruler (a deal for grain, timber, gold or soldiers, a pact, raiders, rumours, a spy).
-  Keep Treasury, Army, People and Nobles away from both empty and full, on a land with its
-  own factions and its own crisis. Everyone has a secret goal. It can be played alone, or
-  against rivals run by the computer, and has a look of its own (vellum, gold and
-  blackletter). Rules: [docs/KINGBREAKER.md](docs/KINGBREAKER.md).
+- **Passive Aggressive**: for one player. Pick a weapon (sword, wand or hammer), then build
+  a deck of passive abilities, one card out of three at a time. After six choices the deck
+  fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
+  up a card before the next six choices and the next boss. There are 599 cards and twelve
+  bosses, and new cards open up after every boss. It runs entirely in the browser, at
+  `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
-  shares and broken promises. Rules: [docs/TRADE.md](docs/TRADE.md).
-
-Each room plays the game it was opened for, chosen with the tabs on the front page.
+  shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).
 
 (The repository is still called `crowns-and-commons`, after the election game it began with.
-That game, and Silent Fleet, the hidden-ships battle that Kingbreaker replaced, are in the
-git history.)
+That game, Silent Fleet and Kingbreaker are in the git history.)
 
 ## Play it locally
 
@@ -27,8 +21,9 @@ npm install
 npm run dev          # http://127.0.0.1:8787
 ```
 
-Open the page, pick a game, press **Open a new room**, and open the link in more browser
-windows (private windows count as different players).
+Open the page and pick a game. Passive Aggressive starts at once. For Trade and Treachery,
+press **Open a new room** and open the link in more browser windows (private windows count
+as different players).
 
 ## Commands
 
@@ -36,8 +31,8 @@ windows (private windows count as different players).
 | --- | --- |
 | `npm run dev` | Runs the games locally with Wrangler (Worker, Durable Object and static files). |
 | `npm test` | Unit tests for the rules of both games. |
+| `node scripts/sim-play.mjs 400 random` | Plays hundreds of Passive Aggressive runs (`random`, `themed` or `upgrade` picking) and prints how far they got. Run it after changing cards or numbers. |
 | `npm run typecheck` | TypeScript check. |
-| `npx tsx scripts/sim-king.ts` | Plays hundreds of Kingbreaker games with computer rulers and prints how they went. Run it after changing cards or numbers. |
 | `npm run deploy` | Deploys to Cloudflare by hand (needs `wrangler login`). |
 
 ## Deploying
@@ -59,35 +54,38 @@ Pages also reconnect on their own after a phone sleeps or the network drops.
 ## How it is put together
 
 ```
-public/            the page: plain HTML, CSS and JavaScript modules, no build step
-  js/app.js        the front page, the connection and the lobby
-  js/king.js       the Kingbreaker screen
-  fonts/           the typefaces Kingbreaker uses, served from here
+public/            the pages: plain HTML, CSS and JavaScript modules, no build step
+  js/app.js        the front page, the connection and the Trade and Treachery lobby
   js/trade.js      the Trade and Treachery screen
+  play/            Passive Aggressive, a page of its own with no server behind it
+    cards.js       every card, built from a few tables, plus the hand-written ones
+    sim.js         the fight: a seeded, step-by-step simulation that returns a log
+    run.js         a run: the choices, gold, levelling up, the bosses
+    ui.js          the screens; plays the fight log back
+  fonts/           the typefaces Passive Aggressive uses, served from here
 src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file
 src/room.ts        the Durable Object: WebSockets, storage, one alarm as the room's clock
 src/game/
-  game.ts          the room: players, lobby, and which game is running
-  king.ts          the rules of Kingbreaker
-  king-cards.ts    its cards, factions, crises, traits and secret goals
+  game.ts          the room: players and the lobby
   trade.ts         the rules of Trade and Treachery
   util.ts          seeded random numbers and the players' colours
 ```
 
 The rules are plain functions over plain objects, with no networking, so they are tested
-without a server. **Hidden information never leaves the server**: each browser is sent only
-what its player is allowed to see (in Kingbreaker, its own bars, stores, traits, goal and
-event; never the numbers behind a choice, never what its earlier choices have set in motion,
-and never another ruler's bars or stores unless there is a pact or a spy).
+without a server. In Trade and Treachery, **hidden information never leaves the server**:
+each browser is sent only what its player is allowed to see. Passive Aggressive keeps a run,
+the cards you have seen and your best result in the browser's own storage, so progress
+belongs to one browser on one device.
 
 ## Tuning the balance
 
-Every number that matters is at the top of the rules file for its game: `KING` in
-`src/game/king.ts` (how hard an event hits, what land gives, what things cost, the crisis, glory) and `TRADE` in `src/game/trade.ts`.
+Trade and Treachery: every number that matters is in `TRADE` at the top of `src/game/trade.ts`.
 
-Kingbreaker's cards are plain data in `src/game/king-cards.ts`. A card is a sentence and two
-or three choices, and each choice's effect is a short code such as `"T-8 P+6 fav:temple+1"`.
-To add a card, copy one and change the title and the words; the tests check that it is well formed, and
-`scripts/sim-king.ts` shows whether the game still balances. The same file holds the two
-tables nobody playing ever sees: `FLAGS` (choices that come back later as events of their
-own) and `LEANS` (events that come looking for a ruler whose bars or stores are low or high).
+Passive Aggressive: the fight's numbers are in `RULES` (`public/play/sim.js`) and a run's
+numbers (gold, costs, how fast bosses grow, how rare each rarity is) are in `RUN`
+(`public/play/run.js`). Most cards come from four small tables in `public/play/cards.js`:
+`WHEN` × `DO` (when this happens, do that), `WITH` (a stat that grows with something),
+`WHILE` (a stat that holds under a condition) and `STATS`. Adding one row to a table adds a
+whole family of cards. The cards with rules of their own are in the `keystone` list in the
+same file. The tests check every card is well formed and does something;
+`scripts/sim-play.mjs` shows whether runs still end where they should.
