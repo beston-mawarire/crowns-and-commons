@@ -1,0 +1,309 @@
+import { describe, expect, it } from "vitest";
+import { CARDS, WEAPONS, WHEN, DO, WITH, WHILE, STATS, MAX_LEVEL, cardById, describe as read } from "../public/play/cards.js";
+import { simulate, compile, RULES } from "../public/play/sim.js";
+import { RUN, BOSSES, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight } from "../public/play/run.js";
+
+const boss = (id, stage = 1, more = {}) => ({ ...bossFor({ bosses: [id] }, 1), ...more, stage });
+/** A boss that cannot be killed and barely scratches: for measuring what a deck does. */
+const dummy = (more = {}) => ({ ...boss("mordrake"), hp: 1e9, dmg: 1, spells: [], armor: 0, resist: 0, ...more });
+const run = (weapon, ids, b = dummy(), more = {}) => simulate({ weapon, deck: ids.map((id) => (typeof id === "string" ? { id, level: 1 } : id)), boss: b, seed: 7, ...more });
+const done = (r) => 1e9 - r.log.at(-1).b;
+const count = (r, k, test = () => true) => r.log.filter((e) => e.k === k && test(e)).length;
+
+describe("the cards", () => {
+  it("are many, and no two share a name", () => {
+    expect(CARDS.length).toBeGreaterThanOrEqual(550);
+    expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
+    expect(new Set(CARDS.map((c) => c.name)).size).toBe(CARDS.length);
+    for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
+    for (const w of WEAPONS) expect(CARDS.filter((c) => c.weapon === w.id).length).toBeGreaterThanOrEqual(6);
+    expect(CARDS.filter((c) => c.rarity === 3).length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("can all be read in a sentence or two, at every level", () => {
+    for (const c of CARDS) {
+      for (let level = 1; level <= MAX_LEVEL; level++) {
+        const text = read(c, level);
+        expect(text.length, c.id).toBeGreaterThan(8);
+        expect(text.length, c.id + ": " + text).toBeLessThan(150);
+        expect(text, c.id).not.toMatch(/undefined|NaN|\[object|\.\d{3}/);
+      }
+      expect(read(c, 5), c.id).not.toBe(read(c, 1)); // a level always changes something
+    }
+  });
+
+  it("are built only from parts the fight understands", () => {
+    for (const c of CARDS) {
+      for (const t of c.tr ?? []) {
+        expect(WHEN.some((w) => w.id === t.on), c.id).toBe(true);
+        expect(DO.some((d) => d.id === t.act) || ["self", "buff"].includes(t.act), c.id).toBe(true);
+      }
+      for (const x of c.sc ?? []) expect(WITH.some((w) => w.id === x.src) && STATS[x.stat], c.id).toBeTruthy();
+      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full"].includes(x.cond), c.id).toBe(true);
+      for (const k of Object.keys(c.s ?? {})) expect(STATS[k], c.id + " " + k).toBeTruthy();
+    }
+  });
+
+  it("lean on each other: what one card inflicts, others count", () => {
+    for (const tag of ["bleed", "burn", "poison", "shock", "chill", "shield", "fury", "crit", "heal", "stun", "blood"]) {
+      expect(CARDS.filter((c) => c.tags.includes(tag)).length, tag).toBeGreaterThanOrEqual(15);
+    }
+  });
+});
+
+describe("the fight", () => {
+  it("always ends, and the same seed gives the same fight", () => {
+    const a = run("sword", ["s-dmg"], boss("mordrake"));
+    const b = run("sword", ["s-dmg"], boss("mordrake"));
+    expect(a.log).toEqual(b.log);
+    expect(a.log.at(-1)).toMatchObject({ k: "end", win: a.win });
+    expect(a.time).toBeLessThanOrEqual(RULES.limit);
+    // A boss nobody can kill wins when time runs out.
+    const stall = run("sword", ["s-hp", "s-armor", "s-regen"].map((id) => ({ id, level: 5 })), dummy({ dmg: 0.01 }));
+    expect(stall).toMatchObject({ win: false, time: RULES.limit });
+    expect(stall.log.at(-1).timeout).toBe(true);
+  });
+
+  it("gives each weapon its own trick", () => {
+    const sword = run("sword", []);
+    const wand = run("wand", []);
+    const hammer = run("hammer", []);
+    expect(sword.dealt.Bleed).toBeGreaterThan(0);
+    expect(wand.dealt.Burn).toBeGreaterThan(0);
+    expect(count(hammer, "stun")).toBeGreaterThan(5);
+    expect(count(sword, "atk")).toBeGreaterThan(count(hammer, "atk") * 1.7);
+    // A wand's bolts are magic: armour does nothing to them, and resistance does.
+    const armoured = dummy({ armor: 200 });
+    expect(run("wand", [], armoured).dealt.Wand).toBeCloseTo(wand.dealt.Wand, 0);
+    expect(run("sword", [], armoured).dealt.Sword).toBeLessThan(sword.dealt.Sword * 0.4);
+    expect(run("wand", [], dummy({ resist: 200 })).dealt.Wand).toBeLessThan(wand.dealt.Wand * 0.4);
+  });
+
+  it("makes plain cards do what they say", () => {
+    const base = run("hammer", []);
+    expect(run("hammer", ["s-dmg"]).dealt.Hammer / base.dealt.Hammer).toBeCloseTo(1.14, 1);
+    expect(run("hammer", [{ id: "s-dmg", level: 5 }]).dealt.Hammer / base.dealt.Hammer).toBeCloseTo(1.42, 1);
+    expect(count(run("hammer", ["s-speed"]), "atk")).toBeGreaterThan(count(base, "atk"));
+    expect(run("hammer", ["s-hp"]).heroMax).toBe(122);
+    expect(compile([{ id: "s-armor", level: 3 }]).s.armor).toBe(36);
+    // Armour, dodge and block all keep you alive against blows.
+    const hits = (ids) => run("sword", ids, dummy({ dmg: 10 })).time;
+    expect(hits(["s-armor"])).toBeGreaterThan(hits([]));
+    expect(count(run("sword", [{ id: "s-dodge", level: 5 }], dummy()), "boss", (e) => e.dodge)).toBeGreaterThan(count(run("sword", [], dummy()), "boss", (e) => e.dodge));
+  });
+
+  it("fires trigger cards when their moment comes", () => {
+    const crits = run("sword", ["t-crit-burn"]);
+    expect(crits.dealt.Burn).toBeGreaterThan(0);
+    expect(count(crits, "apply", (e) => e.from === "Deadly Embers")).toBe(count(crits, "atk", (e) => e.crit));
+    // "When a spell hurts you" needs a boss that casts.
+    const quiet = run("sword", ["t-hurtSpell-dmg"]);
+    const caster = run("sword", ["t-hurtSpell-dmg"], dummy({ spells: [{ name: "Zap", every: 3, dmg: 1 }] }));
+    expect(quiet.dealt["Spellscarred Blow"]).toBeUndefined();
+    expect(caster.dealt["Spellscarred Blow"]).toBeGreaterThan(0);
+    expect(count(caster, "proc", (e) => e.from === "Spellscarred Blow")).toBe(count(caster, "spell") - 1); // every spell but the one that killed
+    // Every 3rd attack means every 3rd attack.
+    const third = run("hammer", ["t-nth3-shield"]);
+    expect(count(third, "shield")).toBe(Math.floor(count(third, "atk") / 3));
+    expect(count(run("sword", ["t-start-shield"]), "shield")).toBe(1);
+  });
+
+  it("lets scaling and stance cards feed on what other cards do", () => {
+    // Damage for each Bleed on the boss: better with a sword (which bleeds) than a hammer (which does not).
+    const gain = (weapon) => run(weapon, ["x-bleed-dmg"]).dealt[weapon === "sword" ? "Sword" : "Hammer"] / run(weapon, []).dealt[weapon === "sword" ? "Sword" : "Hammer"];
+    expect(gain("sword")).toBeGreaterThan(1.03);
+    expect(gain("hammer")).toBeCloseTo(1, 2);
+    // ...and better still with another card that bleeds.
+    const alone = run("hammer", ["x-bleed-dmg"]).dealt.Hammer;
+    expect(run("hammer", ["x-bleed-dmg", { id: "t-hit-bleed", level: 5 }]).dealt.Hammer).toBeGreaterThan(alone * 1.04);
+    // A stance is on only while its moment lasts: the boss here never drops below 70% health, and never below 30%.
+    expect(run("hammer", ["w-fresh-dmg"]).dealt.Hammer / run("hammer", []).dealt.Hammer).toBeCloseTo(1.24, 1);
+    expect(run("hammer", ["w-exec-dmg"]).dealt.Hammer).toBeCloseTo(run("hammer", []).dealt.Hammer, 0);
+    // Gold in hand and bosses beaten are counted too.
+    expect(run("hammer", ["x-gold-dmg"], dummy(), { gold: 40 }).dealt.Hammer).toBeGreaterThan(run("hammer", ["x-gold-dmg"], dummy(), { gold: 0 }).dealt.Hammer * 1.3);
+  });
+
+  it("plays the two cards the game was imagined around", () => {
+    // Blood Price: every hit of yours costs you health, and you deal more.
+    const price = run("sword", ["k-bloodprice"]);
+    const plain = run("sword", []);
+    expect(count(price, "self")).toBeGreaterThan(10);
+    expect(price.dealt.Sword / count(price, "atk")).toBeGreaterThan((plain.dealt.Sword / count(plain, "atk")) * 1.3);
+    expect(price.time).toBeLessThan(plain.time); // and it kills you sooner
+    // Spellscar: more damage for a while after a spell hurts you.
+    const caster = dummy({ spells: [{ name: "Zap", every: 4, dmg: 1 }] });
+    expect(run("hammer", ["k-spellscar"], caster).dealt.Hammer).toBeGreaterThan(run("hammer", [], caster).dealt.Hammer * 1.15);
+    expect(run("hammer", ["k-spellscar"]).dealt.Hammer).toBeCloseTo(run("hammer", []).dealt.Hammer, 0);
+    // Together with a card that fires when you hurt yourself, they feed each other.
+    expect(run("sword", ["k-bloodprice", "t-selfHurt-fury"]).dealt.Sword).toBeGreaterThan(price.dealt.Sword * 1.15);
+  });
+
+  it("honours the keystones' bargains", () => {
+    expect(run("sword", ["k-glass"]).heroMax).toBe(50);
+    expect(count(run("sword", ["k-unbroken", { id: "s-crit", level: 5 }]), "atk", (e) => e.crit)).toBe(0);
+    const hard = dummy({ dmg: 30 });
+    const saved = run("sword", ["k-second"], hard);
+    expect(count(saved, "proc", (e) => e.note === "saved")).toBe(1);
+    expect(saved.time).toBeGreaterThan(run("sword", [], hard).time);
+    const exec = run("sword", ["k-execute"], { ...boss("mordrake"), hp: 400, dmg: 0.1, spells: [] });
+    expect(exec.win).toBe(true);
+    expect(exec.dealt.Executioner).toBeGreaterThan(10);
+    expect(count(run("sword", ["k-twin"]), "atk", (e) => e.twin)).toBe(count(run("sword", ["k-twin"]), "atk", (e) => !e.twin));
+    expect(run("sword", ["k-mirror"], dummy({ spells: [{ name: "Zap", every: 3, dmg: 10 }] })).dealt["Mirror Skin"]).toBeGreaterThan(0);
+    expect(run("sword", ["k-bulwark"], dummy({ dmg: 5 })).log.some((e) => e.k === "heal")).toBe(false);
+  });
+
+  it("never breaks, whatever single card is in the deck", () => {
+    const foes = [boss("ashveil", 3), boss("jackals", 2), boss("warden", 4)];
+    for (const c of CARDS) {
+      for (const level of [1, MAX_LEVEL]) {
+        const weapon = c.weapon ?? WEAPONS[c.name.length % 3].id;
+        const r = simulate({ weapon, deck: [{ id: c.id, level }], boss: foes[c.name.length % 3], seed: 3, gold: 20, stage: 3 });
+        const last = r.log.at(-1);
+        expect(last.k, c.id).toBe("end");
+        for (const v of [last.h, last.b, r.time, r.heroMax, ...Object.values(r.dealt)]) expect(Number.isFinite(v), c.id).toBe(true);
+        expect(r.log.length, c.id).toBeLessThan(6000);
+      }
+    }
+  });
+
+  it("copes with a huge deck of everything at once", () => {
+    const deck = CARDS.filter((c) => !c.weapon || c.weapon === "sword").map((c) => ({ id: c.id, level: 5 }));
+    const r = simulate({ weapon: "sword", deck, boss: boss("titan", 6), seed: 5, gold: 50, stage: 6 });
+    expect(r.log.at(-1).k).toBe("end");
+    expect(r.win).toBe(true);
+    expect(Number.isFinite(r.log.at(-1).h)).toBe(true);
+  });
+});
+
+describe("a run", () => {
+  it("starts with the weapon, then five cards, then a boss", () => {
+    const r = newRun(11);
+    expect(r.offer).toEqual([{ weapon: "sword" }, { weapon: "wand" }, { weapon: "hammer" }]);
+    expect(skip(r)).toMatch(/need a weapon/);
+    expect(reroll(r)).toMatch(/nothing to reroll/);
+    expect(pick(r, 2)).toBeNull();
+    expect(r).toMatchObject({ weapon: "hammer", round: 2, phase: "draft" });
+    for (let i = 0; i < 5; i++) {
+      expect(r.offer).toHaveLength(3);
+      expect(new Set(r.offer.map((o) => o.card)).size).toBe(3);
+      for (const o of r.offer) expect(["sword", "wand"]).not.toContain(cardById(o.card).weapon);
+      expect(pick(r, 0)).toBeNull();
+    }
+    expect(r).toMatchObject({ phase: "ready", offer: [] });
+    expect(r.deck).toHaveLength(5);
+    expect(pick(r, 0)).toMatch(/nothing to choose/);
+    expect(bossFor(r)).toMatchObject({ stage: 1 });
+  });
+
+  it("gives gold and six more choices for a win, and ends on a loss", () => {
+    const r = newRun(11);
+    pick(r, 0);
+    for (let i = 0; i < 5; i++) pick(r, 0);
+    r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-hp", level: 5 }, { id: "s-armor", level: 5 }]; // strong enough for the first boss
+    const won = fight(r);
+    expect(won.win).toBe(true);
+    expect(won.reward).toBe(RUN.winGold.base + RUN.winGold.stage);
+    expect(r).toMatchObject({ stage: 2, round: 1, phase: "draft", gold: won.reward, kills: 1 });
+    expect(r.offer.every((o) => o.card)).toBe(true); // the weapon is only ever chosen once
+    for (let i = 0; i < 6; i++) expect(pick(r, 1)).toBeNull();
+    expect(r.phase).toBe("ready");
+    expect(bossFor(r).hp).toBeGreaterThan(bossFor(r, 1).hp);
+    r.deck = [];
+    r.stage = 9;
+    expect(fight(r).win).toBe(false);
+    expect(r).toMatchObject({ phase: "dead", stage: 9 });
+    expect(fight(r)).toBeNull();
+  });
+
+  it("spends gold on rerolls and on levels, and pays for a skipped choice", () => {
+    const r = newRun(5);
+    pick(r, 0);
+    expect(reroll(r)).toMatch(/costs 2 gold/);
+    expect(skip(r)).toBeNull();
+    expect(r).toMatchObject({ gold: RUN.skipGold, round: 3 });
+    expect(r.deck).toHaveLength(0);
+    r.gold = 20;
+    const before = r.offer.map((o) => o.card);
+    expect(reroll(r)).toBeNull();
+    expect(r.gold).toBe(18);
+    expect(r.offer.map((o) => o.card)).not.toEqual(before);
+    expect(rerollCost(r)).toBe(3); // each one costs more, until the next boss
+    pick(r, 0);
+    const mine = r.deck[0];
+    expect(levelUp(r, "nope")).toMatch(/do not have/);
+    expect(levelUp(r, mine.id)).toBeNull();
+    expect(mine.level).toBe(2);
+    expect(r.gold).toBe(18 - levelCost(1));
+    r.gold = 0;
+    expect(levelUp(r, mine.id)).toMatch(/costs 8 gold/);
+    mine.level = MAX_LEVEL;
+    r.gold = 99;
+    expect(levelUp(r, mine.id)).toMatch(/highest level/);
+  });
+
+  it("levels a card up when it is chosen a second time, and never offers one that is full", () => {
+    const r = newRun(9);
+    pick(r, 0);
+    r.offer = [{ card: "s-dmg" }, { card: "s-hp" }, { card: "s-crit" }];
+    pick(r, 0);
+    r.offer = [{ card: "s-dmg" }, { card: "s-hp" }, { card: "s-crit" }];
+    pick(r, 0);
+    expect(r.deck).toEqual([{ id: "s-dmg", level: 2 }]);
+    r.deck[0].level = MAX_LEVEL;
+    for (let i = 0; i < 300; i++) {
+      r.round = 2;
+      r.phase = "draft";
+      reroll(Object.assign(r, { gold: 999, rerolls: 0 }));
+      expect(r.offer.map((o) => o.card)).not.toContain("s-dmg");
+    }
+  });
+
+  it("is the same run again from the same seed, and survives being saved", () => {
+    const play = (r) => {
+      pick(r, 1);
+      for (let i = 0; i < 5; i++) pick(r, i % 3);
+      return fight(r);
+    };
+    const a = newRun(123);
+    const b = newRun(123);
+    expect(a.bosses).toEqual(b.bosses);
+    expect(new Set(a.bosses).size).toBe(BOSSES.length);
+    const saved = JSON.parse(JSON.stringify(a)); // what the browser keeps between visits
+    expect(play(saved).log).toEqual(play(b).log);
+    expect(newRun(124).bosses.join()).not.toBe(a.bosses.join());
+  });
+
+  it("makes the bosses harder each time, and harder again once all twelve have been met", () => {
+    const r = newRun(3);
+    const hp = Array.from({ length: 14 }, (_, i) => bossFor(r, i + 1));
+    expect(new Set(hp.slice(0, 12).map((b) => b.id)).size).toBe(12);
+    expect(hp[12].id).toBe(hp[0].id);
+    expect(hp[12].hp / hp[0].hp).toBeGreaterThan(RUN.boss.hpGrow ** 12 * 2);
+    for (let i = 1; i < 12; i++) expect(hp[i].scale).toBeGreaterThan(hp[i - 1].scale);
+    expect(RUN.crown).toBe(12);
+  });
+
+  it("offers more of the rare cards the further a run goes, and favours cards that suit the deck", () => {
+    const rarity = (stage) => {
+      let rare = 0;
+      for (let seed = 1; seed <= 150; seed++) {
+        const r = Object.assign(newRun(seed), { weapon: "sword", stage, round: 2, gold: 99, offer: [{ card: "s-dmg" }] });
+        reroll(r);
+        rare += r.offer.filter((o) => cardById(o.card).rarity >= 2).length;
+      }
+      return rare;
+    };
+    expect(rarity(8)).toBeGreaterThan(rarity(1) * 1.5);
+    const bleeders = (deck) => {
+      let n = 0;
+      for (let seed = 1; seed <= 200; seed++) {
+        const r = Object.assign(newRun(seed), { weapon: "hammer", stage: 2, round: 2, gold: 99, deck, offer: [{ card: "s-dmg" }] });
+        reroll(r);
+        n += r.offer.filter((o) => cardById(o.card).tags.includes("bleed")).length;
+      }
+      return n;
+    };
+    expect(bleeders([{ id: "t-hit-bleed", level: 1 }, { id: "s-bleedP", level: 1 }])).toBeGreaterThan(bleeders([]) * 1.15);
+  });
+});
