@@ -12,7 +12,7 @@ const count = (r, k, test = () => true) => r.log.filter((e) => e.k === k && test
 
 describe("the cards", () => {
   it("are many, and no two share a name", () => {
-    expect(CARDS.length).toBeGreaterThanOrEqual(1700);
+    expect(CARDS.length).toBeGreaterThanOrEqual(2200);
     expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
     expect(new Set(CARDS.map((c) => c.name)).size).toBe(CARDS.length);
     for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone", "skill", "mod", "path", "pathcard"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
@@ -533,5 +533,35 @@ describe("armour breaking, poison, and striking more than once", () => {
     expect(over("sword", ["k-barrage"], "atk") / over("sword", [], "atk")).toBeCloseTo(1.5 * 1.05, 1);
     expect(over("hammer", ["sk-fireball", L5("s-multicast")], "skill") / over("hammer", ["sk-fireball"], "skill")).toBeGreaterThan(1.18);
     expect(over("hammer", ["t-nth3-shield", L5("s-echoP")], "shield") / over("hammer", ["t-nth3-shield"], "shield")).toBeCloseTo(1.24, 1);
+  });
+});
+
+describe("time: cooldowns, timed cards and things that wait", () => {
+  const L5 = (id) => ({ id, level: 5 });
+  const procs = (r, name) => count(r, "proc", (e) => e.from === name) + (r.dealt[name] ? 0 : 0);
+  it("makes timed cards count faster, and winds them forward", () => {
+    const blows = (ids) => { const r = run("hammer", ["k-unbroken", "t-sec5-dmg", ...ids]); return r.dealt["Measured Blow"]; };
+    expect(blows([L5("s-timerP")]) / blows([])).toBeCloseTo(1.36, 1);
+    expect(blows(["k-clockmaker"]) / blows([])).toBeGreaterThan(1.3);
+    expect(blows(["k-slowburn"]) / blows([])).toBeLessThan(1.2); // 40% more a blow, but fewer blows
+    expect(blows([L5("t-hit-wind")])).toBeGreaterThan(blows([]) * 1.15);
+    expect(blows(["k-headstart"])).toBeGreaterThan(blows([]));
+    // Cards that wait for a moment get there sooner too.
+    const at = (ids) => run("hammer", ["t-at25-dmg", ...ids]).log.find((e) => e.from === "Fated Blow").t;
+    expect(at([])).toBeCloseTo(25, 0);
+    expect(at([L5("s-timerP")])).toBeCloseTo(25 / 1.36, 0);
+    const late = (ids) => run("hammer", ["k-unbroken", "w-late-more", ...ids], dummy({ dmg: 0 })).dealt.Hammer;
+    expect(late([L5("s-timerP")])).toBeGreaterThan(late([]));
+  });
+
+  it("fires cards that listen for timed cards, and lets the boss rage later", () => {
+    const fury = (ids) => count(run("hammer", ["t-tick-fury", ...ids]), "gain");
+    expect(fury([])).toBe(0);
+    expect(fury(["t-sec3-shield"])).toBeGreaterThan(25);
+    const lasts = (ids) => run("sword", ids, { ...dummy({ dmg: 3 }), hp: 1e9 }).time;
+    expect(lasts(["k-hourglass"])).toBeGreaterThan(lasts([]) + 1);
+    // Faster cooldowns also shorten the wait on skills cast by something happening.
+    const casts = (ids) => count(run("sword", ["sk-fireball", "m-fireball-onhurt", ...ids], dummy({ interval: 0.5 })), "skill");
+    expect(casts([L5("s-cdr")])).toBeGreaterThan(casts([]) * 1.2);
   });
 });

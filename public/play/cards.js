@@ -41,6 +41,7 @@ export const WORDS = {
   Bleed: "Physical damage every second for each stack. Stacks slowly close. It hurts half again as much while the boss is stunned.",
   Burn: "Fire damage every second for each stack. Burns out fast. Each stack melts 1 of the boss's Armour and Resistance.",
   Poison: "A little damage every second for each stack. Never wears off. A poisoned boss is weak: it deals 0.75% less damage for each stack (up to 30%).",
+  timed: "A timed card counts seconds: \"Every … seconds\", \"… seconds into the fight\", \"After … seconds\". Faster timed effects make all of them count faster.",
   Sunder: "The boss loses 2 Armour for each stack (up to 30). Below zero Armour, physical damage hurts it more. Physical crits deal 2% more for each stack.",
   Shock: "The boss takes 2% more damage for each stack (up to 30).",
   Chill: "The boss attacks and casts 2.5% slower for each stack (up to 20). Crits against it deal 2% more for each stack.",
@@ -88,6 +89,8 @@ export const STATS = {
   spellRes: { name: "less damage from spells", unit: "%", worth: 14, noun: "Spellguard" },
   physRes: { name: "less damage from blows", unit: "%", worth: 9, noun: "Toughness" },
   linger: { name: "slower fading of what you inflict", unit: "%", worth: 25, noun: "Lingering" },
+  timerP: { name: "faster timed effects", unit: "%", worth: 12, noun: "Clockwork" },
+  durP: { name: "longer temporary bonuses", unit: "%", worth: 20, noun: "Persistence" },
   double: { name: "chance to strike twice", unit: "%", worth: 8, noun: "Doublestrike" },
   echoP: { name: "chance for your cards' effects to happen twice", unit: "%", worth: 8, noun: "Reverberation" },
   multicast: { name: "chance to cast skills twice", unit: "%", worth: 10, noun: "Duplication" },
@@ -108,7 +111,7 @@ const statOf = (k) => STATS[k] ?? MORE;
 
 const TAGS_OF_STAT = { crit: ["crit"], critMult: ["crit"], armor: ["armour"], resist: ["spell"], dodge: ["dodge"], block: ["block"], steal: ["heal"], regen: ["heal"], healP: ["heal"], thorns: ["thorns"], bleedP: ["bleed"], burnP: ["burn"], poisonP: ["poison"], magicP: ["magic"], physP: ["phys"], gold: ["gold"], shield0: ["shield"], fury0: ["fury"], haste0: ["haste"], focus0: ["focus", "crit"], spellRes: ["spell"], speed: ["speed"], hp: ["health"] };
 
-Object.assign(TAGS_OF_STAT, { double: ["speed"], echoP: [], multicast: ["skill"], fireP: ["fire"], coldP: ["cold", "chill"], lightP: ["lightning", "shock"], shadowP: ["shadow", "wither"], skillP: ["skill"], cdr: ["skill"], critSkill: ["skill", "crit"], stunP: ["stun"], shieldP: ["shield"], ailP: ["bleed", "burn", "poison"] });
+Object.assign(TAGS_OF_STAT, { timerP: ["time"], durP: ["time"], double: ["speed"], echoP: [], multicast: ["skill"], fireP: ["fire"], coldP: ["cold", "chill"], lightP: ["lightning", "shock"], shadowP: ["shadow", "wither"], skillP: ["skill"], cdr: ["skill"], critSkill: ["skill", "crit"], stunP: ["stun"], shieldP: ["shield"], ailP: ["bleed", "burn", "poison"] });
 
 const cards = [];
 const add = (c) => cards.push({ rarity: 0, tags: [], ...c });
@@ -133,8 +136,13 @@ const WHEN = [
   { id: "bossCast", adj: "Counterspell", text: "When the boss casts a spell", every: 6, tags: ["spell"] },
   { id: "dodge", adj: "Elusive", text: "When you dodge", every: 9, tags: ["dodge"], rarity: 1 },
   { id: "block", adj: "Stalwart", text: "When you block", every: 8, tags: ["block"], rarity: 1 },
-  { id: "sec3", adj: "Steady", text: "Every 3 seconds", every: 3, n: 3, tags: [] },
-  { id: "sec7", adj: "Tidal", text: "Every 7 seconds", every: 7, n: 7, tags: [] },
+  { id: "sec3", adj: "Steady", text: "Every 3 seconds", every: 3, n: 3, tags: ["time"] },
+  { id: "sec7", adj: "Tidal", text: "Every 7 seconds", every: 7, n: 7, tags: ["time"] },
+  { id: "sec5", adj: "Measured", text: "Every 5 seconds", every: 5, n: 5, tags: ["time"] },
+  { id: "sec12", adj: "Unhurried", text: "Every 12 seconds", every: 12, n: 12, tags: ["time"] },
+  { id: "at10", adj: "Delayed", text: "10 seconds into the fight", every: 15, tags: ["time"] },
+  { id: "at25", adj: "Fated", text: "25 seconds into the fight", every: 26, tags: ["time"], rarity: 1 },
+  { id: "tick", adj: "Ticking", text: "When one of your timed cards fires", every: 4, tags: ["time"], rarity: 1 },
   { id: "start", adj: "Opening", text: "When the fight starts", every: 14, tags: [] },
   { id: "low", adj: "Desperate", text: "The first time you fall below half health", every: 16, tags: ["lowhp"], rarity: 1 },
   { id: "healed", adj: "Grateful", text: "When you are healed (once a second)", every: 2.5, tags: ["heal"], rarity: 1 },
@@ -176,10 +184,11 @@ const DO = [
   { id: "sunder", noun: "Ruin", per: 0.4, whole: true, tags: ["sunder", "phys"], text: (v) => `apply ${v} Sunder` },
   { id: "crush", noun: "Crush", per: 7, tags: ["sunder", "phys"], text: (v) => `deal ${fmt(v)}% of your weapon's damage, doubled against a boss with 5 or more Sunder` },
   { id: "fang", noun: "Fang", per: 7, tags: ["poison"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as poison, doubled against a boss with 5 or more Poison` },
+  { id: "wind", noun: "Winding", per: 0.11, fine: true, tags: ["time"], rarity: 1, text: (v) => `your timed cards jump ${fmt(v)}s ahead` },
   { id: "cool", noun: "Quickening", per: 0.11, fine: true, tags: ["skill"], rarity: 1, text: (v) => `your skills are ready ${fmt(v)}s sooner` },
 ];
 
-const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra", "bossHalf:extra", "bossHalf:gold", "start:cool"]);
+const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra", "bossHalf:extra", "bossHalf:gold", "start:cool", "start:wind", "sec3:wind", "sec5:wind", "sec7:wind", "sec12:wind", "tick:wind", "tick:extra", "at10:extra", "at25:extra"]);
 
 for (const w of WHEN) {
   for (const d of DO) {
@@ -223,7 +232,7 @@ const WITH = [
   { id: "hp", adj: "Giant's", text: "10 max health you have", typical: 18, tags: ["health"] },
   { id: "ailments", adj: "Tormentor's", text: "kind of ailment on the boss", typical: 2.5, tags: [] },
 ];
-const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block", "skillP", "cdr", "double", "echoP"];
+const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block", "skillP", "cdr", "double", "echoP", "timerP"];
 const NOT = new Set(["armor:armor", "haste:speed", "focus:crit", "fury:dmg", "missing:regen"]);
 
 for (const src of WITH) {
@@ -257,7 +266,7 @@ const WHILE = [
   { id: "ailing3", adj: "Sadist's", text: "While the boss has 3 or more kinds of ailment", tags: [] },
   { id: "unhurt", adj: "Untouchable", text: "While the boss has not hurt you for 3 seconds", tags: ["dodge"] },
 ];
-const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block", "double", "multicast"];
+const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block", "double", "multicast", "timerP", "cdr"];
 
 for (const c of WHILE) {
   add({ id: `w-${c.id}-more`, name: `${c.adj} Wrath`, family: "stance", rarity: 2, tags: c.tags, cd: [{ cond: c.id, stat: "more", v: Math.round(12 * (c.mult ?? 1)) }] });
@@ -662,6 +671,10 @@ key("pierce", "Impale", ["phys", "sunder"], { fl: { pierce: 30 } }, (l) => `Your
 key("envenom", "Envenomed", ["poison"], { fl: { venomHit: 1.5 } }, (l) => `Everything of yours but Bleed, Burn and Poison deals ${up(1.5, l)}% more for each Poison on the boss (up to 40).`);
 key("barrage", "Barrage", ["speed"], { fl: { barrage: 1 }, s: { speed: 5 } }, (l) => `Every 4th attack strikes three times. +${up(5, l)}% attack speed.`);
 key("paralytic", "Paralytic Venom", ["poison", "chill"], { fl: { poisonSlow: 1 } }, (l) => `The boss attacks and casts ${up(1, l)}% slower for each Poison on it (up to 30).`);
+key("clockmaker", "Clockmaker", ["time", "skill"], { s: { timerP: 40, cdr: 25 } }, (l) => `+${up(40, l)}% faster timed effects. +${up(25, l)}% faster skill cooldowns.`);
+key("hourglass", "Hourglass", ["time"], { fl: { enrageLate: 15 } }, (l) => `The boss grows enraged ${up(15, l)} seconds later.`);
+key("headstart", "Head Start", ["time"], { fl: { headStart: 1 }, s: { timerP: 8 } }, (l) => `As the fight starts, every "Every … seconds" card of yours fires once. +${up(8, l)}% faster timed effects.`);
+key("slowburn", "Slow Burn", ["time", "skill"], { fl: { timeSlow: 30 }, more: 40 }, (l) => `Deal ${up(40, l)}% more damage. Your timed cards and skills are 30% slower.`);
 key("bottomless", "Bottomless", ["fury", "haste", "focus"], { fl: { stackCap: 15 } }, (l) => `You can hold ${up(15, l)} more Fury, Haste and Focus.`);
 
 // ---------------------------------------------------------------- reading a card

@@ -35,7 +35,7 @@ rule of its own, and opens eight cards that nobody else is offered.
 
 ## Cards
 
-There are 2,069 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
+There are 2,285 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
 keystone (orange). Rarer cards turn up more often the further you get, and **new cards
 open up after every boss**. From the third boss on, the first choice after every win
 always has a keystone in it. The codex on the title screen lists every card you have been
@@ -56,7 +56,7 @@ shown.
   faster cooldown, a second cast, a different kind of damage (*Frozen Fireball*), or a new
   moment to cast it (*Deadly Meteor* is also cast when you crit).
 - **Weapon cards** and **path cards** only appear for your weapon and your path.
-- **Keystones**, 75 of them, each have a rule of their own, usually with a price. *Blood
+- **Keystones**, 79 of them, each have a rule of their own, usually with a price. *Blood
   Price* makes every hit cost you health and deal much more. *Spellscar* turns spell
   damage you take into damage you deal. *Archmage* makes skills hit harder and the weapon
   softer. *Avatar of Fire* turns everything you hit with into fire.
@@ -71,6 +71,10 @@ Nothing on a card tells you what it goes well with. That is yours to find.
 - **Adepts**: every other card that mentions a word (Bleed, fire, crits, Shield…) counts
   as one or more levels higher, even past level 5.
 - **Conversions**: one stat is also added as another (dodge chance as crit chance).
+- **Time**: "faster timed effects" makes every card that counts seconds count faster
+  ("Every 5 seconds", "25 seconds into the fight", "After 15 seconds"); other cards wind
+  those clocks forward, fire when a timed card fires, speed up skill cooldowns, or make
+  temporary bonuses last longer.
 - **Striking twice**: a chance to attack twice, to cast a skill twice, or for any card's
   effect to happen twice.
 - **Wraths**: "more damage" while something is true. Every "more damage" multiplies with

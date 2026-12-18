@@ -5,9 +5,9 @@ Two small games for the browser. No accounts, no game engine.
 - **Passive Aggressive**: for one player. Pick a weapon (sword, wand or hammer), then build
   a deck of passive abilities, one card out of three at a time. After six choices the deck
   fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
-  up a card before the next six choices and the next boss. There are 2,069 cards: plain
+  up a card before the next six choices and the next boss. There are 2,285 cards: plain
   stats, triggers, skills that cast themselves, cards that change one skill, nine paths
-  (three for each weapon), cards that lift other cards, and 75 keystones that bend the rules. It runs entirely in the
+  (three for each weapon), cards that lift other cards, and 79 keystones that bend the rules. It runs entirely in the
   browser, at `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).

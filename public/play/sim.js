@@ -36,7 +36,7 @@ export const RULES = {
 };
 
 /** These flags are a fact about the card, not a number that grows with its level. */
-const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro", "ailPlus", "barrage"]);
+const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro", "ailPlus", "barrage", "headStart", "timeSlow"]);
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -110,7 +110,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   let over = null;
 
   const maxHp = Math.max(10, Math.round((R.hp + (D.s.hp ?? 0)) * (F.hpMul ?? 1)));
-  const hero = { hp: maxHp, max: maxHp, shield: Math.min(maxHp, D.s.shield0 ?? 0), fury: 0, haste: 0, focus: 0, buffs: [], next: 0, swings: 0, hits: 0, first: true, cheated: false, lowFired: false, healedAt: -9, lost: 0, dots: [], casts: 0, mains: 0, lastCast: -9, lastHurt: -9, combo: 0, nextCrit: false, evade: 0, empower: 0, lastEl: {} };
+  const hero = { hp: maxHp, max: maxHp, shield: Math.min(maxHp, D.s.shield0 ?? 0), fury: 0, haste: 0, focus: 0, buffs: [], next: 0, swings: 0, hits: 0, first: true, cheated: false, lowFired: false, healedAt: -9, lost: 0, dots: [], casts: 0, mains: 0, clock: 0, ticks: 0, lastCast: -9, lastHurt: -9, combo: 0, nextCrit: false, evade: 0, empower: 0, lastEl: {} };
   const boss = { hp: bossDef.hp, max: bossDef.hp, shield: 0, next: bossDef.interval, spells: bossDef.spells.map((s) => ({ ...s, next: s.every * 0.6 })), stun: 0, bleed: 0, burn: 0, poison: 0, shock: 0, chill: 0, wither: 0, sunder: 0, rage: 0, halved: false, stunFree: 0 };
   const skills = F.noSkills ? [] : D.skills.map((sk) => ({ ...sk, next: 0, last: -9, trigAt: -9, reset: false }));
   const AILMENTS = ["bleed", "burn", "poison", "shock", "chill", "wither", "sunder"];
@@ -152,7 +152,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       case "stunned": return boss.stun > t;
       case "shielded": return hero.shield > 0;
       case "early": return t < 6;
-      case "late": return t > 15;
+      case "late": return hero.clock > 15;
       case "bleeding": return boss.bleed >= 10;
       case "burning": return boss.burn >= 8;
       case "poisoned": return boss.poison >= 12;
@@ -161,14 +161,18 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       case "withered": return boss.wither >= 6;
       case "sundered": return boss.sunder >= 8;
       case "exposed": return armourNow() < 0;
-      case "casting": return t - hero.lastCast <= 2;
-      case "enraged": return t > R.enrageAt || boss.rage > 0;
+      case "casting": return t - hero.lastCast <= 2 * lasting();
+      case "enraged": return t > enrageAt() || boss.rage > 0;
       case "ailing3": return ailing() >= 3;
       case "unhurt": return t - hero.lastHurt >= 3;
-      case "after20": return t >= 20;
+      case "after20": return hero.clock >= 20;
       default: return false;
     }
   };
+  // Timed cards count on a clock of their own, which "faster timed effects" speeds up.
+  const timerRate = () => Math.max(0.2, (1 + stat("timerP") / 100) * (1 - (F.timeSlow ?? 0) / 100));
+  const lasting = () => 1 + stat("durP") / 100;
+  const enrageAt = () => R.enrageAt + (F.enrageLate ?? 0);
   const stat = (k, converted = true) => {
     let v = D.s[k] ?? 0;
     // One stat added as another. What is added is never converted again, so there are no loops.
@@ -397,23 +401,36 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
         case "fang": hurtBoss(proc("poison") * (boss.poison >= 5 ? 2 : 1), "poison", from); break;
         case "wild": { const kind = AILMENTS[Math.floor(rnd() * AILMENTS.length)]; inflict(kind, v, from); ev("apply", { from, s: kind, v }); break; }
         case "cool": cool(v); break;
+        case "wind": hero.clock += v; break;
         case "fury": case "haste": case "focus": gain(tr.act, v); ev("gain", { from, s: tr.act, v }); break;
         case "stun": stun(v, from); break;
         case "extra": extras++; break;
         case "gold": found += v; ev("gold", { from, v }); break;
         case "blood": selfHurt(2, from); hurtBoss(proc("phys"), "phys", from); break;
         case "self": selfHurt(v, from); break;
-        case "buff": hero.buffs.push({ stat: tr.stat, v: scale(tr.v, level), until: t + tr.dur }); ev("gain", { from, s: "buff", v: Math.round(scale(tr.v, level)) }); break;
+        case "buff": hero.buffs.push({ stat: tr.stat, v: scale(tr.v, level), until: t + tr.dur * lasting() }); ev("gain", { from, s: "buff", v: Math.round(scale(tr.v, level)) }); break;
       }
     }
     depth--;
+  }
+
+  const TIMED = ["sec3", "sec5", "sec7", "sec12"];
+  function timedTick() {
+    hero.ticks++;
+    for (const on of TIMED) {
+      if (!D.on[on] || over) continue;
+      fire(on, hero.ticks);
+      if (D.on[on].some((x) => !x.t.n || hero.ticks % x.t.n === 0)) fire("tick");
+    }
+    if (hero.ticks === 10) fire("at10");
+    if (hero.ticks === 25) fire("at25");
   }
 
   // ---- skills: they cast themselves
   const cooldown = (sk) => {
     const fire = (sk.m.el ?? sk.def.el) === "fire";
     const faster = (1 - Math.min(60, sk.m.cd) / 100) / (1 + (stat("cdr") + (fire ? (F.pyro ?? 0) : 0)) / 100);
-    return sk.def.cd * Math.max(R.cdFloor, faster * (F.oneTrick && skills.length === 1 ? 0.7 : 1)) * (1 + sk.m.slow / 100) * (1 + (F.cdSlow ?? 0) / 100);
+    return sk.def.cd * Math.max(R.cdFloor, faster * (F.oneTrick && skills.length === 1 ? 0.7 : 1)) * (1 + sk.m.slow / 100) * (1 + (F.cdSlow ?? 0) / 100) / (1 - (F.timeSlow ?? 0) / 100);
   };
   /** Bring every skill closer to ready. None can be cast faster than a third of its cooldown. */
   function cool(secs) {
@@ -422,7 +439,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   function alsoCast(when) {
     for (const sk of skills) {
       if (over) return;
-      if (!sk.m.trig.includes(when) || t - sk.trigAt < R.skillWait[when]) continue;
+      if (!sk.m.trig.includes(when) || t - sk.trigAt < R.skillWait[when] / (1 + Math.max(0, stat("cdr")) / 100)) continue;
       sk.trigAt = t;
       castSkill(sk);
     }
@@ -538,7 +555,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
 
   // ---- the boss's turn
   const bossPace = () => (1 + (Math.min(R.cap.chill, boss.chill) * R.chill.slow) / 100) * (1 + (F.bossSlow ?? 0) / 100) * (1 + (Math.min(30, boss.poison) * (F.poisonSlow ?? 0)) / 100);
-  const bossPower = () => (1 + boss.rage / 100) * (t > R.enrageAt ? 1 + ((t - R.enrageAt) * R.enrage) / 100 : 1) * (1 - (boss.wither * R.wither.less) / 100) * (1 - Math.min(R.poison.weakCap, boss.poison * R.poison.weak) / 100);
+  const bossPower = () => (1 + boss.rage / 100) * (t > enrageAt() ? 1 + ((t - enrageAt()) * R.enrage) / 100 : 1) * (1 - (boss.wither * R.wither.less) / 100) * (1 - Math.min(R.poison.weakCap, boss.poison * R.poison.weak) / 100);
 
   function bossHit() {
     if (hero.evade > 0 || rnd() * 100 < Math.min(R.cap.dodge, R.dodge + stat("dodge"))) {
@@ -627,8 +644,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     hero.dots = hero.dots.filter((d) => d.until > t);
     hero.buffs = hero.buffs.filter((b) => b.until > t);
     if (over) return;
-    fire("sec3", whole);
-    fire("sec7", whole);
+
     snap();
   }
 
@@ -644,6 +660,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   snap();
   for (const sk of skills) sk.next = sk.m.ready ? 0.2 : cooldown(sk) * 0.5;
   fire("start");
+  if (F.headStart) for (const on of TIMED) fire(on);
   hero.next = 0.4;
   let nextSecond = 1;
   while (!over) {
@@ -662,6 +679,9 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       const pace = (1 + (F.slow ?? 0) / 100) / Math.max(0.3, 1 + stat("speed") / 100);
       hero.next = t + weapon.interval * pace;
     }
+    // The timed cards' clock. Winding it forward can make several seconds pass at once.
+    hero.clock += R.step * timerRate();
+    for (let guard = 0; guard < 6 && hero.ticks < Math.floor(hero.clock + 1e-9) && !over; guard++) timedTick();
     for (const sk of skills) {
       if (over || t < sk.next) continue;
       sk.last = t;
