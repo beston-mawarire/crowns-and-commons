@@ -35,7 +35,7 @@ rule of its own, and opens eight cards that nobody else is offered.
 
 ## Cards
 
-There are 1,826 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
+There are 2,069 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
 keystone (orange). Rarer cards turn up more often the further you get, and **new cards
 open up after every boss**. From the third boss on, the first choice after every win
 always has a keystone in it. The codex on the title screen lists every card you have been
@@ -56,7 +56,7 @@ shown.
   faster cooldown, a second cast, a different kind of damage (*Frozen Fireball*), or a new
   moment to cast it (*Deadly Meteor* is also cast when you crit).
 - **Weapon cards** and **path cards** only appear for your weapon and your path.
-- **Keystones**, 69 of them, each have a rule of their own, usually with a price. *Blood
+- **Keystones**, 75 of them, each have a rule of their own, usually with a price. *Blood
   Price* makes every hit cost you health and deal much more. *Spellscar* turns spell
   damage you take into damage you deal. *Archmage* makes skills hit harder and the weapon
   softer. *Avatar of Fire* turns everything you hit with into fire.
@@ -71,6 +71,8 @@ Nothing on a card tells you what it goes well with. That is yours to find.
 - **Adepts**: every other card that mentions a word (Bleed, fire, crits, Shield…) counts
   as one or more levels higher, even past level 5.
 - **Conversions**: one stat is also added as another (dodge chance as crit chance).
+- **Striking twice**: a chance to attack twice, to cast a skill twice, or for any card's
+  effect to happen twice.
 - **Wraths**: "more damage" while something is true. Every "more damage" multiplies with
   every other.
 
@@ -84,10 +86,14 @@ cards of different kinds are worth more than two of the same.
 | --- | --- | --- |
 | Physical | Bleed | damage every second; closes slowly; half again as much on a stunned boss |
 | Fire | Burn | more damage every second; burns out fast; melts the boss's Armour and Resistance |
-| Poison | Poison | a little damage every second; never wears off |
+| Poison | Poison | a little damage every second; never wears off; a poisoned boss deals less damage |
 | Lightning | Shock | the boss takes more damage |
 | Cold | Chill | the boss attacks and casts more slowly; crits against it hit harder |
 | Shadow | Wither | the boss deals less damage; Bleed, Burn and Poison on it deal more |
+
+One more mark belongs to no kind of damage: **Sunder**. Each stack takes 2 of the boss's
+Armour, below zero if need be (then physical damage hurts it more), and makes physical
+crits hit harder.
 
 Physical damage is cut by the boss's Armour and everything else by its Resistance. Many
 cards wait for one kind of damage ("when you hit with cold"), so the kind your weapon and

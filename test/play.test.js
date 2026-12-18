@@ -39,7 +39,7 @@ describe("the cards", () => {
         expect(DO.some((d) => d.id === t.act) || ["self", "buff", "wild"].includes(t.act), c.id).toBe(true);
       }
       for (const x of c.sc ?? []) expect(WITH.some((w) => w.id === x.src) && STATS[x.stat], c.id).toBeTruthy();
-      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full", "after20"].includes(x.cond), c.id).toBe(true);
+      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full", "after20", "exposed"].includes(x.cond), c.id).toBe(true);
       for (const c2 of [c]) if (c2.needs) expect(CARDS.some((o) => o.id === c2.needs), c.id).toBe(true);
       for (const k of Object.keys(c.s ?? {})) expect(STATS[k], c.id + " " + k).toBeTruthy();
     }
@@ -384,7 +384,7 @@ describe("skills, elements and paths", () => {
     expect(snaps(run("wand", ["p-frost"]), "chill")).toBeGreaterThan(5);
     expect(snaps(run("wand", ["p-pyro"]), "burn")).toBeGreaterThan(snaps(run("wand", []), "burn"));
     expect(run("hammer", ["p-jugg"]).heroMax).toBe(120);
-    expect(run("hammer", ["p-jugg"]).dealt.Hammer / run("hammer", []).dealt.Hammer).toBeCloseTo(1.05, 1);
+    expect(run("hammer", ["p-jugg", "k-unbroken"]).dealt.Hammer / run("hammer", ["k-unbroken"]).dealt.Hammer).toBeCloseTo(1.05, 1);
     expect(run("hammer", ["p-breaker"]).dealt.Hammer).toBeGreaterThan(run("hammer", []).dealt.Hammer);
     expect(count(run("hammer", ["p-crusader"]), "shield")).toBeGreaterThan(count(run("hammer", []), "atk") - 3);
     expect(run("sword", ["p-bloodletter"]).dealt.Bleed).toBeGreaterThan(run("sword", []).dealt.Bleed * 1.5);
@@ -499,5 +499,39 @@ describe("cards that make other cards better", () => {
       expect(whole / parts, name).toBeGreaterThan(2.5);
       expect(whole / base, name).toBeGreaterThan(3);
     }
+  });
+});
+
+describe("armour breaking, poison, and striking more than once", () => {
+  const L5 = (id) => ({ id, level: 5 });
+  it("breaks Armour for physical builds, below zero and on crits", () => {
+    const plated = dummy({ armor: 70 });
+    const hit = (ids, b = plated) => run("hammer", ["k-unbroken", ...ids], b).dealt.Hammer;
+    expect(hit(["hammer-sunder"]) / hit([])).toBeGreaterThan(1.12); // Armour stripped away
+    expect(hit(["hammer-sunder"], dummy()) / hit([], dummy())).toBeGreaterThan(1.2); // and below zero it hurts more
+    expect(hit(["k-pierce"]) / hit([])).toBeCloseTo(1.7 / 1.4, 1);
+    const crits = (ids) => Math.max(...run("sword", [L5("s-crit"), ...ids]).log.filter((e) => e.k === "atk" && e.crit).map((e) => e.v));
+    expect(crits([L5("t-hit-sunder")])).toBeGreaterThan(crits([]) * 1.5);
+    // A wand's fire does not care about Armour.
+    expect(run("wand", ["k-unbroken", "k-pierce"], plated).dealt.Wand).toBeCloseTo(run("wand", ["k-unbroken"], plated).dealt.Wand, 0);
+    expect(run("sword", ["k-corrupt", L5("t-hit-poison"), "k-exposed"]).log.some((e) => e.k === "atk" && e.crit)).toBe(true);
+  });
+
+  it("makes a poisoned boss weak, and some cards hit it harder", () => {
+    const lasts = (ids) => run("sword", ids, dummy({ dmg: 5 })).time;
+    expect(lasts([L5("t-hit-poison")])).toBeGreaterThan(lasts([]) * 1.15);
+    const fang = (ids) => run("hammer", ["k-unbroken", "t-nth3-fang", ...ids]).dealt["Rhythmic Fang"];
+    expect(fang([L5("t-hit-poison")]) / fang([])).toBeGreaterThan(1.9);
+    const hit = (ids) => run("hammer", ["k-unbroken", ...ids]).dealt.Hammer;
+    expect(hit(["k-envenom", L5("t-hit-poison")]) / hit([L5("t-hit-poison")])).toBeGreaterThan(1.4);
+  });
+
+  it("strikes, casts and triggers more than once", () => {
+    // Chances, so count over a few fights with different dice.
+    const over = (weapon, ids, k, b = dummy({ dmg: 0 })) => [1, 2, 3, 4, 5, 6].reduce((n, seed) => n + count(run(weapon, ids, b, { seed }), k), 0);
+    expect(over("sword", [L5("s-double")], "atk") / over("sword", [], "atk")).toBeCloseTo(1.24, 1);
+    expect(over("sword", ["k-barrage"], "atk") / over("sword", [], "atk")).toBeCloseTo(1.5 * 1.05, 1);
+    expect(over("hammer", ["sk-fireball", L5("s-multicast")], "skill") / over("hammer", ["sk-fireball"], "skill")).toBeGreaterThan(1.18);
+    expect(over("hammer", ["t-nth3-shield", L5("s-echoP")], "shield") / over("hammer", ["t-nth3-shield"], "shield")).toBeCloseTo(1.24, 1);
   });
 });

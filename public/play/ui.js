@@ -34,7 +34,7 @@ const PATHS = {
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h8M8 11h6",
 };
 const icon = (id, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`;
-const STATUS = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither", fury: "Fury", haste: "Haste", focus: "Focus" };
+const STATUS = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither", sunder: "Sunder", fury: "Fury", haste: "Haste", focus: "Focus" };
 
 function save() {
   store.set("pa:run", S.run);
@@ -276,7 +276,7 @@ function show(e) {
     case "gold": say(`${e.from}: ${e.v} gold`, "good"); break;
     case "snap": {
       const mark = (k, v) => (v ? `<i class="m-${k}">${STATUS[k]} ${v}</i>` : "");
-      $("#b-st").innerHTML = ["bleed", "burn", "poison", "shock", "chill", "wither"].map((k) => mark(k, e.st[k])).join("") + (e.st.stun ? `<i class="m-stun">Stunned</i>` : "") + (e.st.rage ? `<i class="m-rage">Rage ${e.st.rage}%</i>` : "");
+      $("#b-st").innerHTML = ["bleed", "burn", "poison", "shock", "chill", "wither", "sunder"].map((k) => mark(k, e.st[k])).join("") + (e.st.stun ? `<i class="m-stun">Stunned</i>` : "") + (e.st.rage ? `<i class="m-rage">Rage ${e.st.rage}%</i>` : "");
       $("#h-st").innerHTML = ["fury", "haste", "focus"].map((k) => mark(k, e.st[k])).join("");
       break;
     }

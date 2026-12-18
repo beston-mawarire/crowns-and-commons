@@ -40,7 +40,8 @@ export const WEAPONS = [
 export const WORDS = {
   Bleed: "Physical damage every second for each stack. Stacks slowly close. It hurts half again as much while the boss is stunned.",
   Burn: "Fire damage every second for each stack. Burns out fast. Each stack melts 1 of the boss's Armour and Resistance.",
-  Poison: "A little damage every second for each stack. Never wears off.",
+  Poison: "A little damage every second for each stack. Never wears off. A poisoned boss is weak: it deals 0.75% less damage for each stack (up to 30%).",
+  Sunder: "The boss loses 2 Armour for each stack (up to 30). Below zero Armour, physical damage hurts it more. Physical crits deal 2% more for each stack.",
   Shock: "The boss takes 2% more damage for each stack (up to 30).",
   Chill: "The boss attacks and casts 2.5% slower for each stack (up to 20). Crits against it deal 2% more for each stack.",
   Stun: "The boss can do nothing at all. After a stun it cannot be stunned again for 1.5 seconds.",
@@ -87,6 +88,9 @@ export const STATS = {
   spellRes: { name: "less damage from spells", unit: "%", worth: 14, noun: "Spellguard" },
   physRes: { name: "less damage from blows", unit: "%", worth: 9, noun: "Toughness" },
   linger: { name: "slower fading of what you inflict", unit: "%", worth: 25, noun: "Lingering" },
+  double: { name: "chance to strike twice", unit: "%", worth: 8, noun: "Doublestrike" },
+  echoP: { name: "chance for your cards' effects to happen twice", unit: "%", worth: 8, noun: "Reverberation" },
+  multicast: { name: "chance to cast skills twice", unit: "%", worth: 10, noun: "Duplication" },
   fireP: { name: "fire damage", unit: "%", worth: 20, noun: "Flame" },
   coldP: { name: "cold damage", unit: "%", worth: 20, noun: "Rime" },
   lightP: { name: "lightning damage", unit: "%", worth: 20, noun: "Voltage" },
@@ -104,7 +108,7 @@ const statOf = (k) => STATS[k] ?? MORE;
 
 const TAGS_OF_STAT = { crit: ["crit"], critMult: ["crit"], armor: ["armour"], resist: ["spell"], dodge: ["dodge"], block: ["block"], steal: ["heal"], regen: ["heal"], healP: ["heal"], thorns: ["thorns"], bleedP: ["bleed"], burnP: ["burn"], poisonP: ["poison"], magicP: ["magic"], physP: ["phys"], gold: ["gold"], shield0: ["shield"], fury0: ["fury"], haste0: ["haste"], focus0: ["focus", "crit"], spellRes: ["spell"], speed: ["speed"], hp: ["health"] };
 
-Object.assign(TAGS_OF_STAT, { fireP: ["fire"], coldP: ["cold", "chill"], lightP: ["lightning", "shock"], shadowP: ["shadow", "wither"], skillP: ["skill"], cdr: ["skill"], critSkill: ["skill", "crit"], stunP: ["stun"], shieldP: ["shield"], ailP: ["bleed", "burn", "poison"] });
+Object.assign(TAGS_OF_STAT, { double: ["speed"], echoP: [], multicast: ["skill"], fireP: ["fire"], coldP: ["cold", "chill"], lightP: ["lightning", "shock"], shadowP: ["shadow", "wither"], skillP: ["skill"], cdr: ["skill"], critSkill: ["skill", "crit"], stunP: ["stun"], shieldP: ["shield"], ailP: ["bleed", "burn", "poison"] });
 
 const cards = [];
 const add = (c) => cards.push({ rarity: 0, tags: [], ...c });
@@ -169,6 +173,9 @@ const DO = [
   { id: "lightHit", noun: "Bolt", per: 9, tags: ["lightning", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as lightning` },
   { id: "shadowHit", noun: "Shade", per: 9, tags: ["shadow", "magic"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as shadow` },
   { id: "wither", noun: "Blight", per: 0.3, whole: true, tags: ["wither", "shadow"], text: (v) => `apply ${v} Wither` },
+  { id: "sunder", noun: "Ruin", per: 0.4, whole: true, tags: ["sunder", "phys"], text: (v) => `apply ${v} Sunder` },
+  { id: "crush", noun: "Crush", per: 7, tags: ["sunder", "phys"], text: (v) => `deal ${fmt(v)}% of your weapon's damage, doubled against a boss with 5 or more Sunder` },
+  { id: "fang", noun: "Fang", per: 7, tags: ["poison"], text: (v) => `deal ${fmt(v)}% of your weapon's damage as poison, doubled against a boss with 5 or more Poison` },
   { id: "cool", noun: "Quickening", per: 0.11, fine: true, tags: ["skill"], rarity: 1, text: (v) => `your skills are ready ${fmt(v)}s sooner` },
 ];
 
@@ -210,12 +217,13 @@ const WITH = [
   { id: "time", adj: "Enduring", text: "second the fight has lasted", typical: 18, tags: [] },
   { id: "levels", adj: "Scholar's", text: "level on your cards above the first", typical: 5, tags: [] },
   { id: "wither", adj: "Blighted", text: "Wither on the boss", typical: 8, tags: ["wither"] },
+  { id: "sunder", adj: "Sundering", text: "Sunder on the boss", typical: 10, tags: ["sunder"] },
   { id: "skills", adj: "Arcanist's", text: "skill in your deck", typical: 3, tags: ["skill"] },
   { id: "casts", adj: "Channeller's", text: "skill you have cast this fight", typical: 9, tags: ["skill"] },
   { id: "hp", adj: "Giant's", text: "10 max health you have", typical: 18, tags: ["health"] },
   { id: "ailments", adj: "Tormentor's", text: "kind of ailment on the boss", typical: 2.5, tags: [] },
 ];
-const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block", "skillP", "cdr"];
+const GROWS = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "thorns", "regen", "block", "skillP", "cdr", "double", "echoP"];
 const NOT = new Set(["armor:armor", "haste:speed", "focus:crit", "fury:dmg", "missing:regen"]);
 
 for (const src of WITH) {
@@ -242,13 +250,14 @@ const WHILE = [
   { id: "poisoned", adj: "Poisoner's", text: "While the boss has 12 or more Poison", tags: ["poison"] },
   { id: "shocked", adj: "Stormcaller's", text: "While the boss has 8 or more Shock", tags: ["shock"] },
   { id: "chilled", adj: "Frostbound", text: "While the boss has 6 or more Chill", tags: ["chill"] },
+  { id: "sundered", adj: "Ruinous", text: "While the boss has 8 or more Sunder", tags: ["sunder"] },
   { id: "withered", adj: "Reaper's", text: "While the boss has 6 or more Wither", tags: ["wither"] },
   { id: "casting", adj: "Spellflushed", text: "For 2 seconds after you cast a skill", tags: ["skill"], mult: 1.3 },
   { id: "enraged", adj: "Defiant", text: "While the boss is enraged", tags: [], mult: 1.6 },
   { id: "ailing3", adj: "Sadist's", text: "While the boss has 3 or more kinds of ailment", tags: [] },
   { id: "unhurt", adj: "Untouchable", text: "While the boss has not hurt you for 3 seconds", tags: ["dodge"] },
 ];
-const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block"];
+const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block", "double", "multicast"];
 
 for (const c of WHILE) {
   add({ id: `w-${c.id}-more`, name: `${c.adj} Wrath`, family: "stance", rarity: 2, tags: c.tags, cd: [{ cond: c.id, stat: "more", v: Math.round(12 * (c.mult ?? 1)) }] });
@@ -276,7 +285,7 @@ weapon("hammer", "quake", "Earthshaker", ["stun"], { fl: { hammerStun: 0.3 } }, 
 weapon("hammer", "crush", "Crushing Weight", ["phys"], { s: { physP: 28 } });
 weapon("hammer", "windup", "Wind-up", ["crit"], { s: { critMult: 60 } });
 weapon("hammer", "anvil", "Anvil", ["armour"], { s: { armor: 25, hp: 15 } });
-weapon("hammer", "sunder", "Sunder", ["phys"], { tr: [{ on: "hit", chance: 100, act: "shock", v: 2, whole: true }] });
+weapon("hammer", "sunder", "Sundering Blows", ["phys", "sunder"], { tr: [{ on: "hit", chance: 100, act: "sunder", v: 2, whole: true }] });
 weapon("hammer", "aftershock", "Aftershock", ["stun"], { tr: [{ on: "stun", chance: 100, act: "dmg", v: 60 }] });
 
 // ---------------------------------------------------------------- keystones: rare cards that bend the rules
@@ -324,7 +333,7 @@ key("colossus", "Colossus", ["health"], { s: { hp: 80 }, fl: { hpDmg: 4 } }, (l)
 
 const KIND = { phys: "physical", fire: "fire", cold: "cold", light: "lightning", poison: "poison", shadow: "shadow" };
 const KIND_TAG = { phys: "phys", fire: "fire", cold: "cold", light: "lightning", poison: "poison", shadow: "shadow" };
-const AIL = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither" };
+const AIL = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither", sunder: "Sunder" };
 /** What each kind of damage leaves behind. */
 export const AIL_OF = { phys: "bleed", fire: "burn", cold: "chill", light: "shock", poison: "poison", shadow: "wither" };
 const whole = (n, l) => Math.max(1, Math.round(scale(n, l)));
@@ -378,6 +387,8 @@ export const SKILLS = [
   { id: "arc", name: "Arc Lightning", el: "light", cd: 6, hits: 3, dmg: 4, ail: { shock: 1 } },
   { id: "thunderbolt", name: "Thunderbolt", el: "light", cd: 10, dmg: 26, stun: 0.5, rarity: 2 },
   { id: "static", name: "Static Field", el: "light", cd: 9, per: { src: "shock", dmg: 1.6 } },
+  { id: "crushing", name: "Crushing Blow", el: "phys", cd: 6, dmg: 8, ail: { sunder: 5 } },
+  { id: "acid", name: "Acid Flask", el: "poison", cd: 8, dmg: 5, ail: { poison: 4, sunder: 4 } },
   { id: "cleave", name: "Cleave", el: "phys", cd: 4, dmg: 8, ail: { bleed: 2 } },
   { id: "whirlwind", name: "Whirlwind", el: "phys", cd: 8, hits: 5, dmg: 3, asHit: true, rarity: 2 },
   { id: "slam", name: "Ground Slam", el: "phys", cd: 9, dmg: 18, stun: 0.5 },
@@ -588,8 +599,8 @@ for (const [pathId, rows] of Object.entries(PATH_CARDS)) {
 // ---------------------------------------------------------------- cards that make other cards better
 
 // Chains: applying one ailment also applies another.
-const AIL_ADJ = { bleed: "Bloody", burn: "Searing", poison: "Rotting", shock: "Crackling", chill: "Biting", wither: "Wasting" };
-const AIL_NOUN = { bleed: "Gash", burn: "Scorch", poison: "Rot", shock: "Static", chill: "Shiver", wither: "Decay" };
+const AIL_ADJ = { bleed: "Bloody", burn: "Searing", poison: "Rotting", shock: "Crackling", chill: "Biting", wither: "Wasting", sunder: "Rending" };
+const AIL_NOUN = { bleed: "Gash", burn: "Scorch", poison: "Rot", shock: "Static", chill: "Shiver", wither: "Decay", sunder: "Crack" };
 for (const from of Object.keys(AIL)) {
   for (const to of Object.keys(AIL)) {
     if (from === to) continue;
@@ -609,7 +620,7 @@ for (const w of WHEN) {
 }
 
 // Adepts: every other card that mentions a word counts as a higher level, even past the last.
-const ADEPT = ["Bleed", "Burn", "Poison", "Shock", "Chill", "Wither", "Fury", "Haste", "Focus", "Shield", "Thorns", "Armour", ["Stun", "stun"], ["Crit", "crit"], ["Healing", "heal"], ["Dodge", "dodge"], ["Block", "block"], ["Fire", "fire"], ["Cold", "cold"], ["Lightning", "lightning"], ["Shadow", "shadow"], ["Skill", "skill"], ["Gold", "gold"], ["Health", "health"]];
+const ADEPT = ["Bleed", "Burn", "Poison", "Shock", "Chill", "Wither", "Sunder", "Fury", "Haste", "Focus", "Shield", "Thorns", "Armour", ["Stun", "stun"], ["Crit", "crit"], ["Healing", "heal"], ["Dodge", "dodge"], ["Block", "block"], ["Fire", "fire"], ["Cold", "cold"], ["Lightning", "lightning"], ["Shadow", "shadow"], ["Skill", "skill"], ["Gold", "gold"], ["Health", "health"]];
 export const adeptLevels = (level) => 1 + Math.floor((level - 1) / 2);
 const mentionCache = new Map();
 /** Does this card's text use the word? ("heal" also finds "heals" and "healing", but not "health".) */
@@ -645,6 +656,12 @@ key("sharp", "Sharpened Edges", ["crit"], { fl: { procCrit: 20 } }, (l) => `Dama
 key("minimalist", "Minimalist", [], { fl: { minimal: 6 } }, (l) => `${up(6, l)}% more damage for each card fewer than 20 in your deck.`);
 key("fanatic", "Fanatic", [], { fl: { amp: 30 } }, (l) => `Everything of yours that says "more damage" is ${up(30, l)}% stronger.`);
 key("catalyst", "Catalyst", ["bleed", "burn", "poison", "shock", "chill", "wither"], { fl: { ailPlus: 1 }, s: { ailP: 10 } }, (l) => `Whenever you apply an ailment, apply 1 more. +${up(10, l)}% Bleed, Burn and Poison damage.`);
+key("corrupt", "Corruption", ["poison", "sunder"], { fl: { poisonSunder: 0.5 } }, (l) => `Each Poison on the boss also eats ${up(0.5, l)} of its Armour.`);
+key("exposed", "Shattered Plate", ["sunder", "crit", "phys"], { cd: [{ cond: "exposed", stat: "critMult", v: 60 }, { cond: "exposed", stat: "crit", v: 8 }] }, (l) => `While the boss's Armour is below zero: +${up(8, l)}% crit chance and +${up(60, l)}% crit damage.`);
+key("pierce", "Impale", ["phys", "sunder"], { fl: { pierce: 30 } }, (l) => `Your physical damage counts the boss's Armour as ${up(30, l)} lower.`);
+key("envenom", "Envenomed", ["poison"], { fl: { venomHit: 1.5 } }, (l) => `Everything of yours but Bleed, Burn and Poison deals ${up(1.5, l)}% more for each Poison on the boss (up to 40).`);
+key("barrage", "Barrage", ["speed"], { fl: { barrage: 1 }, s: { speed: 5 } }, (l) => `Every 4th attack strikes three times. +${up(5, l)}% attack speed.`);
+key("paralytic", "Paralytic Venom", ["poison", "chill"], { fl: { poisonSlow: 1 } }, (l) => `The boss attacks and casts ${up(1, l)}% slower for each Poison on it (up to 30).`);
 key("bottomless", "Bottomless", ["fury", "haste", "focus"], { fl: { stackCap: 15 } }, (l) => `You can hold ${up(15, l)} more Fury, Haste and Focus.`);
 
 // ---------------------------------------------------------------- reading a card
