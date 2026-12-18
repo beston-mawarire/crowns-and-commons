@@ -2,7 +2,7 @@
 // out everything that happens, twenty times a second, and writes it down as a list of events
 // for the screen to play back. The same seed always gives the same fight.
 
-import { WEAPONS, AIL_OF, cardById, scale, amount, modAt } from "./cards.js";
+import { WEAPONS, AIL_OF, cardById, scale, amount, modAt, mentions, adeptLevels } from "./cards.js";
 
 export const RULES = {
   hp: 100,
@@ -17,12 +17,13 @@ export const RULES = {
   limit: 110,
   cap: { dodge: 60, block: 60, shock: 30, chill: 20, wither: 20, stack: 25 },
   /** Damage a second for each stack, and how much of the stack fades each second. */
-  bleed: { dmg: 0.5, fade: 0.15 },
-  burn: { dmg: 0.9, fade: 0.3 },
+  /** Ailments also work on each other's builds: see `stunned`, `melt`, `brittle` and `rot`. */
+  bleed: { dmg: 0.5, fade: 0.15, stunned: 1.5 },
+  burn: { dmg: 0.9, fade: 0.3, melt: 1 },
   poison: { dmg: 0.18, fade: 0 },
   shock: { amp: 2, fade: 0.08 },
-  chill: { slow: 2.5, fade: 0.08 },
-  wither: { less: 1.5, fade: 0.08 },
+  chill: { slow: 2.5, fade: 0.08, brittle: 2 },
+  wither: { less: 1.5, fade: 0.08, rot: 2 },
   /** A skill that is also cast by something happening waits this long between such casts. */
   skillWait: { crit: 3, hurt: 3, guard: 0.5, stun: 0.5 },
   stack: { fury: 2, haste: 2, focus: 1.5 },
@@ -34,7 +35,7 @@ export const RULES = {
 };
 
 /** These flags are a fact about the card, not a number that grows with its level. */
-const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro"]);
+const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro", "ailPlus"]);
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -49,12 +50,25 @@ function mulberry(seed) {
 
 /** Read a deck once, before the fight: what is always on, and what waits for something to happen. */
 export function compile(deck) {
-  const out = { s: {}, more: [], sc: [], cd: [], on: {}, fl: {}, levels: 0, size: deck.length, skills: [] };
+  const out = { s: {}, more: [], sc: [], cd: [], on: {}, fl: {}, levels: 0, size: deck.length, skills: [], chain: {}, echo: {}, cv: [] };
   const skills = new Map();
   const mods = [];
-  for (const { id, level } of deck) {
-    const c = cardById(id);
-    if (!c) continue;
+  // Some cards lift others: work out the level every card really plays at before reading any of them.
+  const held = deck.map(({ id, level }) => ({ c: cardById(id), real: level, level })).filter((x) => x.c);
+  for (const a of held) {
+    if (!a.c.adept) continue;
+    for (const x of held) if (x !== a && !x.c.adept && mentions(x.c, a.c.adept.word)) x.level += adeptLevels(a.real);
+  }
+  const fav = held.find((x) => x.c.fl?.favourite);
+  if (fav) {
+    const best = held.filter((x) => x !== fav && !x.c.adept).sort((a, b) => b.real - a.real)[0];
+    if (best) best.level += 1 + adeptLevels(fav.real);
+  }
+  for (const { c, level, real } of held) {
+    if (c.chain) (out.chain[c.chain.from] ??= []).push({ to: c.chain.to, chance: scale(c.chain.chance, level), name: c.name });
+    if (c.echo) out.echo[c.echo.on] = Math.min(100, scale(c.echo.chance, level));
+    for (const x of c.cv ?? []) out.cv.push({ from: x.from, to: x.to, pct: scale(x.pct, level) });
+    out.levels -= level - real; // only levels you paid for count as levels
     if (c.skill) skills.set(c.skill.id, { card: c, def: c.skill, level, m: { dmg: 0, cd: 0, twice: 0, crit: 0, critMult: 0, ail: 0, gain: {}, shield: 0, heal: 0, empower: 0, slow: 0, ready: false, trig: [], el: null } });
     if (c.mod) mods.push({ skill: c.mod.skill, m: modAt(c.mod.m, level) });
     out.levels += level - 1;
@@ -150,37 +164,44 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       default: return false;
     }
   };
-  const stat = (k) => {
+  const stat = (k, converted = true) => {
     let v = D.s[k] ?? 0;
+    // One stat added as another. What is added is never converted again, so there are no loops.
+    if (converted) for (const x of D.cv) if (x.to === k) v += (Math.max(0, stat(x.from, false)) * x.pct) / 100;
     for (const x of D.sc) if (x.stat === k) v += x.per * source(x.src);
     for (const x of D.cd) if (x.stat === k && holds(x.cond)) v += x.v;
     for (const b of hero.buffs) if (b.stat === k && b.until > t) v += b.v;
     if (k === "dmg") v += hero.fury * R.stack.fury;
     if (k === "speed") v += hero.haste * R.stack.haste;
     if (k === "crit") v += hero.focus * R.stack.focus;
-    if (k === "thorns" && F.armorThorns) v += (Math.max(0, stat("armor")) * F.armorThorns) / 100;
+    if (k === "thorns" && F.armorThorns && converted) v += (Math.max(0, stat("armor", false)) * F.armorThorns) / 100;
     return v;
   };
   /** Everything that says "more damage" multiplies together. */
   const more = () => {
+    const amp = 1 + (F.amp ?? 0) / 100;
     let m = 1;
-    for (const v of D.more) m *= 1 + v / 100;
-    for (const x of D.cd) if (x.stat === "more" && holds(x.cond)) m *= 1 + x.v / 100;
-    for (const b of hero.buffs) if (b.stat === "more" && b.until > t) m *= 1 + b.v / 100;
+    const by = (v) => (m *= 1 + (v * amp) / 100);
+    for (const v of D.more) by(v);
+    for (const x of D.cd) if (x.stat === "more" && holds(x.cond)) by(x.v);
+    for (const b of hero.buffs) if (b.stat === "more" && b.until > t) by(b.v);
     if (F.lessDmg) m *= 1 - F.lessDmg / 100;
-    if (F.prism) m *= 1 + (F.prism * Object.values(hero.lastEl).filter((at) => t - at <= 5).length) / 100;
-    if (F.alch) m *= 1 + (F.alch * ailing()) / 100;
-    if (F.combo) m *= 1 + (F.combo * Math.min(15, hero.combo)) / 100;
+    if (F.prism) by(F.prism * Object.values(hero.lastEl).filter((at) => t - at <= 5).length);
+    if (F.alch) by(F.alch * ailing());
+    if (F.combo) by(F.combo * Math.min(15, hero.combo));
+    if (F.minimal) by(F.minimal * Math.max(0, 20 - D.size));
     return m;
   };
   /** What the weapon hits with. A wand can be taught another element; some keystones change everything. */
   const kindOf = () => (F.allEl ? "fire" : F.convert ? "magic" : weapon.id === "wand" && F.wandEl ? (F.wandEl === 2 ? "light" : "cold") : weapon.el);
   const EL_STAT = { fire: "fireP", cold: "coldP", light: "lightP", shadow: "shadowP", poison: "poisonP" };
   const weaponDmg = () => weapon.dmg + stat("flat") + (F.hpDmg ? (hero.max * F.hpDmg) / 100 : 0);
-  const increased = (el, skill = false) => 1 + (stat("dmg") + stat(el === "phys" ? "physP" : "magicP") + (EL_STAT[el] ? stat(EL_STAT[el]) : 0) + (skill ? stat("skillP") : 0)) / 100;
+  /** Each kind of bonus is a multiplier of its own: damage, physical or magic, the element, and skill damage all multiply. */
+  const increased = (el, skill = false) => (1 + stat("dmg") / 100) * (1 + stat(el === "phys" ? "physP" : "magicP") / 100) * (1 + (EL_STAT[el] ? stat(EL_STAT[el]) : 0) / 100) * (skill ? 1 + stat("skillP") / 100 : 1);
   const critChance = () => (F.noCrit ? 0 : weapon.crit + stat("crit"));
   const rollCrit = (chance) => !F.noCrit && (rnd() * 100 < chance || (!!F.lucky && rnd() * 100 < chance));
-  const critTimes = () => (R.critMult + stat("critMult")) / 100;
+  /** A chilled boss is brittle: crits against it hit harder. */
+  const critTimes = (extra = 0) => (R.critMult + stat("critMult") + extra + boss.chill * R.chill.brittle) / 100;
 
   // ---- hurting the boss
   function hurtBoss(amount, kind, from, extra = {}) {
@@ -190,7 +211,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     if (F.doom) d *= 1 + (boss.wither * F.doom) / 100;
     if (F.stunVuln && boss.stun > 0 && t < boss.stun + 2) d *= 1 + F.stunVuln / 100;
     if (F.thermal && boss.burn >= 1 && boss.chill >= 1) d *= 1 + F.thermal / 100;
-    const guard = kind === "phys" ? bossDef.armor : bossDef.resist;
+    const guard = Math.max(0, (kind === "phys" ? bossDef.armor : bossDef.resist) - boss.burn * R.burn.melt); // Burn melts its guard
     d *= 1 - guard / (guard + 100);
     if (boss.shield > 0) {
       const soaked = Math.min(boss.shield, d);
@@ -231,8 +252,16 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     if (!quiet && v >= 1) ev("shield", { v: Math.round(v), from });
   }
 
-  function inflict(kind, n, from) {
+  function inflict(kind, n, from, chained = false) {
     if (over || n <= 0) return;
+    if (!chained) {
+      n += F.ailPlus ?? 0;
+      // One ailment bringing another. What a chain applies never starts a chain of its own.
+      for (const ch of D.chain[kind] ?? []) {
+        const extra = Math.floor(ch.chance / 100) + (rnd() * 100 < ch.chance % 100 ? 1 : 0);
+        if (extra) inflict(ch.to, extra, ch.name, true);
+      }
+    }
     const cap = R.cap[kind] ? R.cap[kind] + (kind === "shock" ? (F.shockCap ?? 0) : 0) : 0;
     boss[kind] = cap ? Math.min(cap, boss[kind] + n) : boss[kind] + n;
     // Some keystones go off when enough has built up.
@@ -324,7 +353,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   }
 
   function gain(kind, n) {
-    hero[kind] = Math.min(R.cap.stack + (kind === "haste" ? (F.hasteCap ?? 0) : 0), hero[kind] + n);
+    hero[kind] = Math.min(R.cap.stack + (F.stackCap ?? 0) + (kind === "haste" ? (F.hasteCap ?? 0) : 0), hero[kind] + n);
   }
 
   // ---- cards that wait for something to happen
@@ -340,16 +369,23 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       if (chance < 100 && rnd() * 100 >= chance) continue;
       const from = card.name;
       const base = weapon.dmg + stat("flat");
+      const proc = (el) => {
+        let d = (base * v) / 100 * increased(el) * more();
+        if (rollCrit(critChance() + (F.procCrit ?? 0))) d *= critTimes();
+        return d;
+      };
+      const twice = D.echo[on] && rnd() * 100 < D.echo[on];
+      for (let go = 0; go < (twice ? 2 : 1) && !over; go++)
       switch (tr.act) {
-        case "dmg": hurtBoss((base * v) / 100 * increased("phys") * more(), "phys", from); break;
-        case "bolt": hurtBoss((base * v) / 100 * increased("magic") * more(), "magic", from); break;
+        case "dmg": hurtBoss(proc("phys"), "phys", from); break;
+        case "bolt": hurtBoss(proc("magic"), "magic", from); break;
         case "bleed": case "burn": case "poison": case "shock": case "chill": inflict(tr.act, v, from); ev("apply", { from, s: tr.act, v }); break;
         case "heal": heal(v, from); break;
         case "shield": addShield(v, from); break;
-        case "fireHit": hurtBoss((base * v) / 100 * increased("fire") * more(), "fire", from); break;
-        case "coldHit": hurtBoss((base * v) / 100 * increased("cold") * more(), "cold", from); break;
-        case "lightHit": hurtBoss((base * v) / 100 * increased("light") * more(), "light", from); break;
-        case "shadowHit": hurtBoss((base * v) / 100 * increased("shadow") * more(), "shadow", from); break;
+        case "fireHit": hurtBoss(proc("fire"), "fire", from); break;
+        case "coldHit": hurtBoss(proc("cold"), "cold", from); break;
+        case "lightHit": hurtBoss(proc("light"), "light", from); break;
+        case "shadowHit": hurtBoss(proc("shadow"), "shadow", from); break;
         case "wither": inflict("wither", v, from); ev("apply", { from, s: "wither", v }); break;
         case "wild": { const kind = AILMENTS[Math.floor(rnd() * AILMENTS.length)]; inflict(kind, v, from); ev("apply", { from, s: kind, v }); break; }
         case "cool": cool(v); break;
@@ -357,7 +393,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
         case "stun": stun(v, from); break;
         case "extra": extras++; break;
         case "gold": found += v; ev("gold", { from, v }); break;
-        case "blood": selfHurt(2, from); hurtBoss((base * v) / 100 * increased("phys") * more(), "phys", from); break;
+        case "blood": selfHurt(2, from); hurtBoss(proc("phys"), "phys", from); break;
         case "self": selfHurt(v, from); break;
         case "buff": hero.buffs.push({ stat: tr.stat, v: scale(tr.v, level), until: t + tr.dur }); ev("gain", { from, s: "buff", v: Math.round(scale(tr.v, level)) }); break;
       }
@@ -369,7 +405,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   const cooldown = (sk) => {
     const fire = (sk.m.el ?? sk.def.el) === "fire";
     const faster = (1 - Math.min(60, sk.m.cd) / 100) / (1 + (stat("cdr") + (fire ? (F.pyro ?? 0) : 0)) / 100);
-    return sk.def.cd * Math.max(R.cdFloor, faster) * (1 + sk.m.slow / 100) * (1 + (F.cdSlow ?? 0) / 100);
+    return sk.def.cd * Math.max(R.cdFloor, faster * (F.oneTrick && skills.length === 1 ? 0.7 : 1)) * (1 + sk.m.slow / 100) * (1 + (F.cdSlow ?? 0) / 100);
   };
   /** Bring every skill closer to ready. None can be cast faster than a third of its cooldown. */
   function cool(secs) {
@@ -394,6 +430,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     if (def.self) selfHurt(def.self, def.name);
     if (F.skillCost) selfHurt(F.skillCost, "Overcharge");
     let mult = eff * (1 + (F.skillMore ?? 0) / 100) * (1 - (F.skillLess ?? 0) / 100);
+    if (F.oneTrick && skills.length === 1) mult *= 1 + F.oneTrick / 100;
     if (F.third && hero.casts % 3 === 0) mult *= 1 + F.third / 100;
     let anyCrit = false;
     for (let i = 0; i < (def.hits ?? 1) && !over; i++) {
@@ -403,7 +440,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
         if (def.bonus && holds(def.bonus)) d *= 2;
         const crit = rollCrit(critChance() + stat("critSkill") + m.crit);
         if (crit) {
-          d *= (R.critMult + stat("critMult") + m.critMult) / 100;
+          d *= critTimes(m.critMult);
           anyCrit = true;
         }
         const did = strike(d, el, def.name, { k: "skillhit", ev: { crit, el: F.allEl ? "fire" : el } });
@@ -548,7 +585,9 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   function second(whole) {
     const dot = (kind, pstat, label) => {
       if (boss[kind] < 0.5) return void (boss[kind] = 0);
-      let d = boss[kind] * R[kind].dmg * (1 + (stat(pstat) + stat("ailP")) / 100) * more();
+      // Its own bonus, the bonus to all three, and the element behind it each multiply. Wither rots the boss.
+      let d = boss[kind] * R[kind].dmg * (1 + stat(pstat) / 100) * (1 + stat("ailP") / 100) * (1 + (kind === "bleed" ? stat("physP") : kind === "burn" ? stat("fireP") : 0) / 100) * (1 + (boss.wither * R.wither.rot) / 100) * more();
+      if (kind === "bleed" && boss.stun > t) d *= R.bleed.stunned;
       if (F.dotCrit && rnd() * 100 < critChance()) d *= critTimes();
       const did = hurtBoss(d, kind === "bleed" ? "phys" : kind === "burn" ? "fire" : "poison", label, { k: "dot", ev: { s: kind } });
       if (F.dotSteal) heal((did * F.dotSteal) / 100, "Blood Drinker");

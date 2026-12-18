@@ -13,7 +13,7 @@ and they do the fighting.
 2. **Pick cards**: three are shown and you keep one. There are six choices before each boss
    (before the first boss, the weapon is one of the six; before the second, your path is).
    You may skip a choice for a little gold. Picking a card you already hold levels it up instead.
-3. **Fight**: your deck fights the boss by itself. You can watch at 1×, 2× or 4× speed, or
+3. **Fight**: press **Start the fight** and your deck fights the boss by itself. You can watch at 1×, 2× or 4× speed, or
    skip to the end. Afterwards you are shown which cards did the damage.
 4. **Win** and you are paid gold, more for each boss. Gold does two things: **reroll** the
    three cards on offer (each reroll in a stage costs 1 more), or **level up** a card you
@@ -35,7 +35,7 @@ rule of its own, and opens eight cards that nobody else is offered.
 
 ## Cards
 
-There are 1,711 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
+There are 1,826 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
 keystone (orange). Rarer cards turn up more often the further you get, and **new cards
 open up after every boss**. From the third boss on, the first choice after every win
 always has a keystone in it. The codex on the title screen lists every card you have been
@@ -56,21 +56,38 @@ shown.
   faster cooldown, a second cast, a different kind of damage (*Frozen Fireball*), or a new
   moment to cast it (*Deadly Meteor* is also cast when you crit).
 - **Weapon cards** and **path cards** only appear for your weapon and your path.
-- **Keystones**, 62 of them, each have a rule of their own, usually with a price. *Blood
+- **Keystones**, 69 of them, each have a rule of their own, usually with a price. *Blood
   Price* makes every hit cost you health and deal much more. *Spellscar* turns spell
   damage you take into damage you deal. *Archmage* makes skills hit harder and the weapon
   softer. *Avatar of Fire* turns everything you hit with into fire.
+
+### Cards that make other cards better
+
+Nothing on a card tells you what it goes well with. That is yours to find.
+
+- **Chains**: applying one ailment also applies another.
+- **Resonances**: everything with one trigger ("On crit", "When you cast a skill") may
+  happen twice.
+- **Adepts**: every other card that mentions a word (Bleed, fire, crits, Shield…) counts
+  as one or more levels higher, even past level 5.
+- **Conversions**: one stat is also added as another (dodge chance as crit chance).
+- **Wraths**: "more damage" while something is true. Every "more damage" multiplies with
+  every other.
+
+Bonuses of different kinds multiply: damage, physical or magic damage, the element's
+damage, skill damage, crits and "more damage" are each a multiplier of their own. Two
+cards of different kinds are worth more than two of the same.
 
 ### Kinds of damage
 
 | Kind | Leaves | What that does |
 | --- | --- | --- |
-| Physical | Bleed | damage every second; closes slowly |
-| Fire | Burn | more damage every second; burns out fast |
+| Physical | Bleed | damage every second; closes slowly; half again as much on a stunned boss |
+| Fire | Burn | more damage every second; burns out fast; melts the boss's Armour and Resistance |
 | Poison | Poison | a little damage every second; never wears off |
 | Lightning | Shock | the boss takes more damage |
-| Cold | Chill | the boss attacks and casts more slowly |
-| Shadow | Wither | the boss deals less damage |
+| Cold | Chill | the boss attacks and casts more slowly; crits against it hit harder |
+| Shadow | Wither | the boss deals less damage; Bleed, Burn and Poison on it deal more |
 
 Physical damage is cut by the boss's Armour and everything else by its Resistance. Many
 cards wait for one kind of damage ("when you hit with cold"), so the kind your weapon and

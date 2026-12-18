@@ -64,7 +64,7 @@ function cardFace(card, level, opts = {}) {
     <span class="card-top"><span class="card-rarity">${RARITY[card.rarity]}</span>${owned ? `<span class="card-up">Level ${owned} to ${owned + 1}</span>` : level > 1 ? `<span class="card-up">Level ${level}</span>` : ""}</span>
     <span class="card-name">${esc(card.name)}</span>
     <span class="card-text">${esc(describe(card, shown))}</span>
-    <span class="card-tags">${card.tags.slice(0, 4).map((t) => `<i>${t}</i>`).join("")}</span></button>`;
+    </button>`;
 }
 
 function weaponFace(w, i) {
@@ -143,7 +143,7 @@ function draft() {
 }
 
 function codex() {
-  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["skill", "Skills"], ["mod", "Skill cards"], ["path", "Paths"], ["pathcard", "Path cards"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
+  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["skill", "Skills"], ["mod", "Skill cards"], ["path", "Paths"], ["pathcard", "Path cards"], ["chain", "Chains"], ["echo", "Resonances"], ["adept", "Adepts"], ["convert", "Conversions"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
   const list = CARDS.filter((c) => S.codex === "all" || c.family === S.codex);
   const seen = list.filter((c) => S.seen.has(c.id)).length;
   return `<main class="codex"><header class="bar"><button class="link" data-do="title">Menu</button><span>${seen} of ${list.length} seen</span></header>
@@ -186,6 +186,7 @@ function fightScreen() {
         <div class="hp"><u id="b-hp"></u><s id="b-sh"></s><span id="b-n"></span></div><div class="marks" id="b-st"></div><div class="floats"></div></div>
     </section>
     <p class="cast" id="cast">&nbsp;</p>
+    ${F.started ? "" : `<p class="centre" id="startrow"><button class="btn big" data-do="go">Start the fight</button></p>`}
     ${deckStrip(run)}
     <ol class="log" id="log"></ol></main>`;
 }
@@ -200,10 +201,19 @@ function startFight() {
   if (S.result.win && before.stage === RUN.crown) S.crowns++;
   notice();
   save();
-  Object.assign(F, { events: S.result.log, at: 0, clock: 0, last: 0, done: false });
+  Object.assign(F, { events: S.result.log, at: 0, clock: 0, last: 0, done: false, started: false });
   S.screen = "fight";
   render();
   cancelAnimationFrame(F.raf);
+  show(F.events[0]); // both sides at full health, waiting for the word
+}
+
+/** Nothing moves until the player says so. */
+function go() {
+  if (S.screen !== "fight" || F.started) return;
+  F.started = true;
+  F.last = 0;
+  $("#startrow")?.remove();
   F.raf = requestAnimationFrame(frame);
 }
 
@@ -354,6 +364,7 @@ document.addEventListener("click", (e) => {
     case "fight": return startFight();
     case "speed": F.speed = Number(d.v); document.querySelectorAll(".speeds [data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); return;
     case "skipfight": return endFight();
+    case "go": return go();
     case "onward": S.screen = "draft"; break;
   }
   render();

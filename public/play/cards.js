@@ -13,6 +13,14 @@
 //   paths            one of three per weapon, chosen after the first boss       "Stormcaller"
 //   path cards       only offered on that path
 //
+// And the cards that make other cards better, which is where the broken builds come from:
+//
+//   chains           applying one ailment also applies another          "Searing Rot"
+//   resonances       every card with one trigger may fire twice         "Deadly Resonance"
+//   adepts           every card that mentions a word counts as higher   "Burn Adept"
+//   conversions      one stat is also added as another                  "Deadly Grace"
+//   wraths           "more damage" while something is true; they multiply each other
+//
 // The parts are chosen so that cards lean on each other: a card that applies Bleed makes
 // every card that counts Bleed better.
 //
@@ -30,11 +38,11 @@ export const WEAPONS = [
 
 /** What the words on a card mean. Shown when a word is tapped. */
 export const WORDS = {
-  Bleed: "The boss loses health every second for each stack. Stacks slowly close.",
-  Burn: "Fire damage every second for each stack. Burns out fast.",
+  Bleed: "Physical damage every second for each stack. Stacks slowly close. It hurts half again as much while the boss is stunned.",
+  Burn: "Fire damage every second for each stack. Burns out fast. Each stack melts 1 of the boss's Armour and Resistance.",
   Poison: "A little damage every second for each stack. Never wears off.",
   Shock: "The boss takes 2% more damage for each stack (up to 30).",
-  Chill: "The boss attacks and casts 2.5% slower for each stack (up to 20).",
+  Chill: "The boss attacks and casts 2.5% slower for each stack (up to 20). Crits against it deal 2% more for each stack.",
   Stun: "The boss can do nothing at all. After a stun it cannot be stunned again for 1.5 seconds.",
   Fury: "You deal 2% more damage for each stack, until the fight ends.",
   Haste: "You attack 2% faster for each stack, until the fight ends.",
@@ -43,7 +51,7 @@ export const WORDS = {
   Armour: "Cuts physical damage you take.",
   Resistance: "Cuts magic damage you take.",
   Thorns: "Damage the boss takes each time it hits you.",
-  Wither: "The boss deals 1.5% less damage for each stack (up to 20).",
+  Wither: "The boss deals 1.5% less damage for each stack (up to 20). Bleed, Burn and Poison on it deal 2% more for each stack.",
   Skill: "An ability that casts by itself, over and over. A skill is not an attack, and has its own kind of damage.",
   Path: "Your speciality, chosen once after the first boss. It opens cards nobody else is offered.",
 };
@@ -243,6 +251,7 @@ const WHILE = [
 const STANCE = ["dmg", "speed", "crit", "critMult", "steal", "dodge", "armor", "regen", "skillP", "block"];
 
 for (const c of WHILE) {
+  add({ id: `w-${c.id}-more`, name: `${c.adj} Wrath`, family: "stance", rarity: 2, tags: c.tags, cd: [{ cond: c.id, stat: "more", v: Math.round(12 * (c.mult ?? 1)) }] });
   for (const stat of STANCE) {
     add({ id: `w-${c.id}-${stat}`, name: `${c.adj} ${STATS[stat].noun}`, family: "stance", rarity: 1, tags: [...new Set([...c.tags, ...(TAGS_OF_STAT[stat] ?? [])])], cd: [{ cond: c.id, stat, v: Math.round(STATS[stat].worth * 1.7 * (c.mult ?? 1) * 10) / 10 }] });
   }
@@ -574,6 +583,69 @@ for (const [pathId, rows] of Object.entries(PATH_CARDS)) {
   const owner = cards.find((c) => c.id === "p-" + pathId);
   rows.forEach(([name, tags, body], i) => add({ id: `pc-${pathId}-${i + 1}`, name, family: "pathcard", weapon: owner.weapon, needs: owner.id, rarity: body.cd?.[0]?.stat === "more" ? 2 : 1, tags, ...body }));
 }
+
+
+// ---------------------------------------------------------------- cards that make other cards better
+
+// Chains: applying one ailment also applies another.
+const AIL_ADJ = { bleed: "Bloody", burn: "Searing", poison: "Rotting", shock: "Crackling", chill: "Biting", wither: "Wasting" };
+const AIL_NOUN = { bleed: "Gash", burn: "Scorch", poison: "Rot", shock: "Static", chill: "Shiver", wither: "Decay" };
+for (const from of Object.keys(AIL)) {
+  for (const to of Object.keys(AIL)) {
+    if (from === to) continue;
+    add({
+      id: `c-${from}-${to}`, name: `${AIL_ADJ[from]} ${AIL_NOUN[to]}`, family: "chain", rarity: 1, tags: [from, to], chain: { from, to, chance: 30 },
+      text: (l) => {
+        const c = Math.round(scale(30, l));
+        return c < 100 ? `Whenever you apply ${AIL[from]}, ${c}% chance to also apply 1 ${AIL[to]}.` : `Whenever you apply ${AIL[from]}, also apply ${Math.floor(c / 100)} ${AIL[to]}${c % 100 ? `, with a ${c % 100}% chance of 1 more` : ""}.`;
+      },
+    });
+  }
+}
+
+// Resonances: every card that waits for the same moment may do its thing twice.
+for (const w of WHEN) {
+  add({ id: "e-" + w.id, name: `${w.adj} Resonance`, family: "echo", rarity: 2, tags: w.tags, echo: { on: w.id, chance: 35 }, text: (l) => `Everything of yours that says "${w.text}" has a ${Math.min(100, Math.round(scale(35, l)))}% chance to happen twice.` });
+}
+
+// Adepts: every other card that mentions a word counts as a higher level, even past the last.
+const ADEPT = ["Bleed", "Burn", "Poison", "Shock", "Chill", "Wither", "Fury", "Haste", "Focus", "Shield", "Thorns", "Armour", ["Stun", "stun"], ["Crit", "crit"], ["Healing", "heal"], ["Dodge", "dodge"], ["Block", "block"], ["Fire", "fire"], ["Cold", "cold"], ["Lightning", "lightning"], ["Shadow", "shadow"], ["Skill", "skill"], ["Gold", "gold"], ["Health", "health"]];
+export const adeptLevels = (level) => 1 + Math.floor((level - 1) / 2);
+const mentionCache = new Map();
+/** Does this card's text use the word? ("heal" also finds "heals" and "healing", but not "health".) */
+export function mentions(card, word) {
+  const key = card.id + "|" + word;
+  if (!mentionCache.has(key)) mentionCache.set(key, new RegExp(`\\b${word}(s|ed|ned|ing)?\\b`, "i").test(describe(card, 1)));
+  return mentionCache.get(key);
+}
+for (const row of ADEPT) {
+  const [label, word] = Array.isArray(row) ? row : [row, row];
+  add({ id: "a-" + word.toLowerCase(), name: `${label} Adept`, family: "adept", rarity: 2, tags: [({ armour: "armour", heal: "heal", lightning: "lightning" })[word.toLowerCase()] ?? word.toLowerCase()], adept: { word }, text: (l) => `Your other cards that mention ${word === "heal" ? "healing" : word === "stun" ? "stuns" : word === "crit" ? "crits" : word} count as ${adeptLevels(l)} level${adeptLevels(l) > 1 ? "s" : ""} higher.` });
+}
+
+// Conversions: one stat is also added as another.
+const convert = (id, name, from, to, pct) => add({ id: "v-" + id, name, family: "convert", rarity: 2, tags: [...new Set([...(TAGS_OF_STAT[from] ?? []), ...(TAGS_OF_STAT[to] ?? [])])], cv: [{ from, to, pct }], text: (l) => `${fmt(scale(pct, l))}% of your ${STATS[from].name} is also added as ${STATS[to].name}.` });
+convert("grace", "Deadly Grace", "dodge", "crit", 50);
+convert("tempered", "Tempered Fury", "speed", "dmg", 40);
+convert("quickmind", "Quick Mind", "speed", "cdr", 60);
+convert("stoneskin", "Stone Skin", "armor", "resist", 50);
+convert("livingwall", "Living Wall", "block", "dodge", 30);
+convert("instinct", "Killer Instinct", "crit", "critMult", 100);
+convert("scholar", "Battle Scholar", "skillP", "dmg", 50);
+convert("spellsword", "Spellsword", "dmg", "skillP", 50);
+convert("ironwill", "Iron Will", "armor", "dmg", 30);
+convert("hotblood", "Hot Blood", "regen", "thorns", 150);
+convert("bloodrush", "Blood Rush", "steal", "speed", 200);
+convert("mirrormind", "Mirror Mind", "resist", "skillP", 60);
+
+// Keystones that lift other cards.
+key("favourite", "Favourite", [], { fl: { favourite: 1 } }, (l) => `Your highest-level card counts as ${1 + adeptLevels(l)} levels higher.`);
+key("onetrick", "One Trick", ["skill"], { fl: { oneTrick: 150 } }, (l) => `If you hold exactly one skill, it deals ${up(150, l)}% more damage and recharges 30% faster.`);
+key("sharp", "Sharpened Edges", ["crit"], { fl: { procCrit: 20 } }, (l) => `Damage dealt by your cards' effects has +${up(20, l)}% crit chance.`);
+key("minimalist", "Minimalist", [], { fl: { minimal: 6 } }, (l) => `${up(6, l)}% more damage for each card fewer than 20 in your deck.`);
+key("fanatic", "Fanatic", [], { fl: { amp: 30 } }, (l) => `Everything of yours that says "more damage" is ${up(30, l)}% stronger.`);
+key("catalyst", "Catalyst", ["bleed", "burn", "poison", "shock", "chill", "wither"], { fl: { ailPlus: 1 }, s: { ailP: 10 } }, (l) => `Whenever you apply an ailment, apply 1 more. +${up(10, l)}% Bleed, Burn and Poison damage.`);
+key("bottomless", "Bottomless", ["fury", "haste", "focus"], { fl: { stackCap: 15 } }, (l) => `You can hold ${up(15, l)} more Fury, Haste and Focus.`);
 
 // ---------------------------------------------------------------- reading a card
 

@@ -5,9 +5,9 @@ Two small games for the browser. No accounts, no game engine.
 - **Passive Aggressive**: for one player. Pick a weapon (sword, wand or hammer), then build
   a deck of passive abilities, one card out of three at a time. After six choices the deck
   fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
-  up a card before the next six choices and the next boss. There are 1,711 cards: plain
+  up a card before the next six choices and the next boss. There are 1,826 cards: plain
   stats, triggers, skills that cast themselves, cards that change one skill, nine paths
-  (three for each weapon) and 62 keystones that bend the rules. It runs entirely in the
+  (three for each weapon), cards that lift other cards, and 69 keystones that bend the rules. It runs entirely in the
   browser, at `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).
@@ -32,6 +32,7 @@ as different players).
 | --- | --- |
 | `npm run dev` | Runs the games locally with Wrangler (Worker, Durable Object and static files). |
 | `npm test` | Unit tests for the rules of both games. |
+| `node scripts/combo-audit.mjs` | Pairs every card with a set of probe cards and reports which do more together than apart. Run it after adding cards. |
 | `node scripts/sim-play.mjs 400 random` | Plays hundreds of Passive Aggressive runs (`random`, `themed` or `upgrade` picking) and prints how far they got. Run it after changing cards or numbers. |
 | `npm run typecheck` | TypeScript check. |
 | `npm run deploy` | Deploys to Cloudflare by hand (needs `wrangler login`). |

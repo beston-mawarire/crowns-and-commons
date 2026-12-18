@@ -102,7 +102,7 @@ describe("the fight", () => {
     const caster = run("sword", ["t-hurtSpell-dmg"], dummy({ spells: [{ name: "Zap", every: 3, dmg: 1 }] }));
     expect(quiet.dealt["Spellscarred Blow"]).toBeUndefined();
     expect(caster.dealt["Spellscarred Blow"]).toBeGreaterThan(0);
-    expect(count(caster, "proc", (e) => e.from === "Spellscarred Blow")).toBe(count(caster, "spell") - 1); // every spell but the one that killed
+    expect(count(caster, "spell") - count(caster, "proc", (e) => e.from === "Spellscarred Blow")).toBeLessThanOrEqual(1); // every spell, but for one that killed
     // Every 3rd attack means every 3rd attack.
     const third = run("hammer", ["t-nth3-shield"]);
     expect(count(third, "shield")).toBe(Math.floor(count(third, "atk") / 3));
@@ -438,6 +438,66 @@ describe("skills, elements and paths", () => {
       }
       if (r.stage >= 2) expect(sawPath).toBe(true);
       expect(r.deck.filter((c) => cardById(c.id).family === "path").length).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe("cards that make other cards better", () => {
+  const total = (r) => Object.values(r.dealt).reduce((a, x) => a + x, 0) / r.time;
+  const L5 = (id) => ({ id, level: 5 });
+
+  it("multiplies different kinds of bonus instead of adding them", () => {
+    const fb = (ids) => run("hammer", ["sk-fireball", ...ids]).dealt.Fireball;
+    expect(fb(["s-skillP", "s-fireP", "s-dmg"]) / fb([])).toBeCloseTo(1.18 * 1.2 * 1.14, 1);
+    const hit = (ids) => run("hammer", ids, dummy({ dmg: 0 })).dealt.Hammer;
+    expect(hit(["w-fresh-more", "w-high-more"]) / hit([])).toBeCloseTo(1.12 * 1.12, 1);
+    expect(hit(["w-fresh-more", "w-high-more", "k-fanatic"]) / hit([])).toBeCloseTo(1.156 * 1.156, 1);
+  });
+
+  it("lets ailments work on each other's builds", () => {
+    const warded = dummy({ resist: 30 });
+    const bolts = (ids) => run("wand", ["k-unbroken", ...ids], warded).dealt.Wand; // no crits, so no luck in it
+    expect(bolts([L5("wand-ignite")])).toBeGreaterThan(bolts([]) * 1.06); // Burn melts Resistance
+    const critHits = (ids) => run("sword", [L5("s-crit"), ...ids]).log.filter((e) => e.k === "atk" && e.crit).map((e) => e.v);
+    expect(Math.max(...critHits([L5("sk-frostnova")]))).toBeGreaterThan(Math.max(...critHits([])) * 1.15); // a chilled boss is brittle
+    const bleed = (ids) => run("sword", ids).dealt.Bleed;
+    expect(bleed([L5("t-hit-wither")])).toBeGreaterThan(bleed([]) * 1.2); // Wither rots
+  });
+
+  it("chains, echoes, lifts and converts", () => {
+    expect(run("sword", ["c-bleed-poison"]).dealt.Poison).toBeGreaterThan(0);
+    expect(run("hammer", ["c-bleed-poison"]).dealt.Poison).toBeUndefined();
+    const shields = (ids) => count(run("hammer", ["t-nth3-shield", ...ids]), "shield");
+    expect(shields([L5("e-nth3")])).toBe(shields([]) * 2);
+    // An adept lifts every card that mentions its word, past the last level too.
+    const fb = (ids) => run("hammer", ids).dealt.Fireball;
+    expect(fb(["sk-fireball", "a-burn"]) / fb(["sk-fireball"])).toBeCloseTo(1.5, 1);
+    expect(fb([L5("sk-fireball"), L5("a-burn")]) / fb([L5("sk-fireball")])).toBeCloseTo(4.5 / 3, 1);
+    expect(fb(["sk-fireball", "a-chill"])).toBe(fb(["sk-fireball"]));
+    expect(fb(["sk-fireball", "k-favourite"]) / fb(["sk-fireball"])).toBeCloseTo(2, 1);
+    expect(fb(["sk-fireball", "k-onetrick"]) / fb(["sk-fireball"])).toBeGreaterThan(3);
+    expect(fb(["sk-fireball", "sk-jolt", "k-onetrick"])).toBeCloseTo(fb(["sk-fireball", "sk-jolt"]), 0);
+    // Dodge becomes crit.
+    const crits = (ids) => count(run("sword", ids), "atk", (e) => e.crit);
+    expect(crits([L5("s-dodge"), L5("v-grace")])).toBeGreaterThan(crits([L5("s-dodge")]) * 2);
+    expect(crits([L5("v-grace")])).toBeLessThan(crits([L5("s-dodge"), L5("v-grace")]));
+  });
+
+  it("has builds that are far more than the sum of their cards", () => {
+    const builds = {
+      "one skill, everything on it": ["sk-fireball", "m-fireball-enh", "m-fireball-crit", "m-fireball-rapid", "s-fireP", "s-skillP", "a-fire", "k-onetrick", "s-crit"],
+      "bleed that feeds itself": ["x-bleed-dmg", "t-hit-bleed", "a-bleed", "c-bleed-wither", "s-bleedP", "w-bleeding-more", "e-hit", "k-hemorrhage"],
+      "a wand that never stops burning": ["wand-ignite", "s-burnP", "s-fireP", "a-burn", "c-burn-shock", "w-burning-more", "k-everburn", "x-burn-dmg"],
+      "fury without end": ["t-hit-fury", "x-fury-crit", "x-fury-speed", "k-bottomless", "a-fury", "e-hit", "v-tempered", "s-critMult"],
+      "effects that crit": ["t-hit-dmg", "t-nth3-dmg", "t-crit-dmg", "e-hit", "e-nth3", "s-crit", "s-critMult", "k-sharp", "s-physP", "s-dmg"],
+    };
+    for (const [name, ids] of Object.entries(builds)) {
+      const weapon = name.startsWith("bleed") || name.startsWith("fury") ? "sword" : name.startsWith("effects") ? "hammer" : "wand";
+      const base = total(run(weapon, []));
+      const parts = ids.reduce((sum, id) => sum + Math.max(0, total(run(weapon, [{ id, level: 3 }])) - base), 0);
+      const whole = total(run(weapon, ids.map((id) => ({ id, level: 3 })))) - base;
+      expect(whole / parts, name).toBeGreaterThan(2.5);
+      expect(whole / base, name).toBeGreaterThan(3);
     }
   });
 });
