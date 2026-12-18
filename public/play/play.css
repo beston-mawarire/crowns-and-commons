@@ -157,6 +157,9 @@ button.chip:hover { box-shadow: inset 0 0 0 1px var(--rl), 0 2px 4px rgba(0, 0, 
 .log { list-style: none; margin: 12px 0 0; padding: 0; font-size: 16px; color: var(--ash); min-height: 10em; }
 .log li { padding: 2px 0; } .log li:first-child { color: var(--bone); } .log .good { color: var(--rl2); } .log .bad { color: #ff9f93; } .log .cast { font: inherit; color: var(--rl1); opacity: 1; text-align: left; min-height: 0; margin: 0; }
 
+/* a note pinned to the top while the page fetches a new version */
+.update { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; margin: 0; padding: 8px 16px; color: var(--ink); border-radius: 4px; background: linear-gradient(180deg, var(--vellum), var(--vellum2)); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5); white-space: nowrap; }
+
 /* afterwards */
 .after { text-align: center; padding-top: 3vh; }
 .after h2 { font-size: clamp(40px, 9vw, 70px); line-height: 1; }

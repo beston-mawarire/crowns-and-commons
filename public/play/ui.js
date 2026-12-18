@@ -325,6 +325,7 @@ function endFight() {
   if (S.screen !== "fight") return;
   cancelAnimationFrame(F.raf);
   S.screen = "after";
+  setTimeout(refreshWhenQuiet, 0);
   render();
 }
 
@@ -396,5 +397,60 @@ document.addEventListener("keydown", (e) => {
     render();
   }
 });
+
+// ---------------------------------------------------------------- staying up to date
+
+// A run saved by an older version may hold cards that no longer exist. Drop those cards; if a
+// choice on the table is one of them, the run cannot go on as it was, so it is put away.
+(function mend() {
+  const run = S.run;
+  if (!run) return;
+  try {
+    run.deck = (run.deck ?? []).filter((c) => cardById(c.id));
+    const broken = (run.offer ?? []).some((o) => (o.card && !cardById(o.card)) || (o.weapon && !weaponOf(o.weapon)));
+    if (broken || (run.weapon && !weaponOf(run.weapon))) S.run = null;
+    store.set("pa:run", S.run);
+  } catch {
+    S.run = null;
+  }
+})();
+
+// Notice a new version of the game and reload to get it, without anyone pressing reload. A run
+// is saved after every choice, so nothing is lost; a fight being watched is left to finish first.
+const UP = { version: null, waiting: false };
+async function checkVersion() {
+  try {
+    const res = await fetch("/api/version", { cache: "no-store" });
+    if (!res.ok) return;
+    const { version } = await res.json();
+    if (!version) return;
+    if (!UP.version) UP.version = version;
+    else if (version !== UP.version) {
+      // Never reload twice for the same update: right after a deployment the answer can flicker.
+      let already = null;
+      try { already = sessionStorage.getItem("pa:reloaded"); } catch { /* private mode */ }
+      if (already === version) return void (UP.version = version);
+      UP.waiting = version;
+      refreshWhenQuiet();
+    }
+  } catch {
+    // Offline or mid-deploy: the next check will catch it.
+  }
+}
+function refreshWhenQuiet() {
+  if (!UP.waiting) return;
+  if (S.screen === "fight" && !F.done) return; // asked again when the fight ends
+  try { sessionStorage.setItem("pa:reloaded", UP.waiting); } catch { return void (UP.version = UP.waiting, (UP.waiting = false)); }
+  UP.waiting = false;
+  const note = document.createElement("p");
+  note.className = "update";
+  note.textContent = "The game has been updated. Reloading…";
+  document.body.append(note);
+  setTimeout(() => location.reload(), 1200);
+}
+checkVersion();
+setInterval(checkVersion, 120000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkVersion());
+window.addEventListener("pageshow", (e) => e.persisted && checkVersion());
 
 render();
