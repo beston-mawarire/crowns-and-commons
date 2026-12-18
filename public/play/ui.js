@@ -33,6 +33,26 @@ const PATHS = {
   skull: "M12 3a8 8 0 0 0-5 14v3h10v-3a8 8 0 0 0-5-14zM9 12a1.5 1.5 0 1 0 0 .1M15 12a1.5 1.5 0 1 0 0 .1M11 20v-2M13 20v-2",
   book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h8M8 11h6",
 };
+// Every kind of card has a suit, drawn in the corner and in the middle of the card.
+Object.assign(PATHS, {
+  plain: "M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2M12 8a4 4 0 100 8 4 4 0 000-8z",
+  trigger: "M6 17h12l-2-3v-4a4 4 0 00-8 0v4zM10 20a2 2 0 004 0M12 3v3",
+  scaling: "M12 21V10M12 14c-4 0-6-2-6-6 4 0 6 2 6 6zM12 10c0-4 2-6 6-6 0 4-2 6-6 6z",
+  stance: "M7 21V9H5V4h3v2h2V4h4v2h2V4h3v5h-2v12zM10 21v-5a2 2 0 014 0v5",
+  skill: "M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14",
+  mod: "M20 4c-7 1-11 5-13 12l-3 4M7 16c4 0 8-2 10-6M9 12c3 0 6-1 8-3",
+  path: "M12 3a9 9 0 100 18 9 9 0 000-18zM15 9l-2 4-4 2 2-4z",
+  pathcard: "M6 3v18M6 4h12l-3 4 3 4H6",
+  chain: "M9 8H7a4 4 0 000 8h2M15 8h2a4 4 0 010 8h-2M9 12h6",
+  echo: "M12 10a2 2 0 100 4 2 2 0 000-4zM12 6a6 6 0 100 12 6 6 0 000-12zM12 2a10 10 0 100 20 10 10 0 000-20z",
+  adept: "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM12 9a3 3 0 100 6 3 3 0 000-6z",
+  convert: "M12 4v16M8 20h8M5 7h14M5 7l-3 6a3 3 0 006 0zM19 7l-3 6a3 3 0 006 0z",
+  keystone: "M4 19h16M4 16L3 7l5 4 4-7 4 7 5-4-1 9z",
+  skull: "M12 3a8 8 0 00-5 14v3h10v-3a8 8 0 00-5-14zM9 11a1 1 0 100 2 1 1 0 000-2zM15 11a1 1 0 100 2 1 1 0 000-2zM10 20v-2M14 20v-2M12 14v2",
+});
+const SUIT_NAME = { plain: "Boon", trigger: "Trigger", scaling: "Growth", stance: "Stance", skill: "Skill", mod: "Skill card", path: "Path", pathcard: "Path card", chain: "Chain", echo: "Resonance", adept: "Adept", convert: "Conversion", keystone: "Keystone", weapon: "Weapon card" };
+const suitOf = (card) => (card.family === "weapon" ? card.weapon : card.family);
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const icon = (id, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`;
 const STATUS = { bleed: "Bleed", burn: "Burn", poison: "Poison", shock: "Shock", chill: "Chill", wither: "Wither", sunder: "Sunder", fury: "Fury", haste: "Haste", focus: "Focus" };
 
@@ -60,21 +80,22 @@ const weaponOf = (id) => WEAPONS.find((w) => w.id === id);
 function cardFace(card, level, opts = {}) {
   const owned = opts.owned ?? 0;
   const shown = owned ? owned + 1 : level;
-  return `<button class="card r${card.rarity} ${opts.cls ?? ""}" data-do="${opts.act ?? "look"}" data-i="${opts.i ?? ""}" data-id="${card.id}" data-level="${shown}">
-    <span class="card-top"><span class="card-rarity">${RARITY[card.rarity]}</span>${owned ? `<span class="card-up">Level ${owned} to ${owned + 1}</span>` : level > 1 ? `<span class="card-up">Level ${level}</span>` : ""}</span>
+  return `<button class="card r${card.rarity} ${opts.cls ?? ""}" style="--i:${opts.i ?? 0}" data-do="${opts.act ?? "look"}" data-i="${opts.i ?? ""}" data-id="${card.id}" data-level="${shown}">
+    <span class="card-top"><span class="card-suit">${icon(suitOf(card))}</span><span class="card-kind">${SUIT_NAME[card.family]}</span><span class="card-lv">${ROMAN[shown] ?? shown}</span></span>
+    <span class="card-art">${icon(suitOf(card), "big")}</span>
     <span class="card-name">${esc(card.name)}</span>
     <span class="card-text">${esc(describe(card, shown))}</span>
+    <span class="card-foot">${RARITY[card.rarity]}${owned ? ` · level ${owned} to ${owned + 1}` : ""}</span>
     </button>`;
 }
 
 function weaponFace(w, i) {
-  return `<button class="card weapon" data-do="pick" data-i="${i}">
-    <span class="card-top"><span class="card-rarity">Weapon</span></span>
-    ${icon(w.id, "big")}
+  return `<button class="card weapon r2" style="--i:${i}" data-do="pick" data-i="${i}">
+    <span class="card-top"><span class="card-suit">${icon(w.id)}</span><span class="card-kind">Weapon</span><span class="card-lv"></span></span>
+    <span class="card-art">${icon(w.id, "big")}</span>
     <span class="card-name">${w.name}</span>
-    <span class="card-text">${w.text}</span>
-    <span class="card-text perk">${w.perk}</span>
-    <span class="card-tags"><i>${w.dmg} damage</i><i>every ${w.interval}s</i><i>${w.crit}% crit</i></span></button>`;
+    <span class="card-text">${w.text} <b>${w.perk}</b></span>
+    <span class="card-foot">${w.dmg} damage · every ${w.interval}s · ${w.crit}% crit</span></button>`;
 }
 
 function deckStrip(run, opts = {}) {
@@ -83,7 +104,7 @@ function deckStrip(run, opts = {}) {
   return `<div class="deck"><span class="chip weapon" title="${esc(w.perk)}">${icon(w.id)}${w.name}</span>${run.deck
     .map((c) => {
       const card = cardById(c.id);
-      return `<button class="chip r${card.rarity}" data-do="look" data-id="${c.id}" data-level="${c.level}" data-owned="1" data-name="${esc(card.name)}">${esc(card.name)}${c.level > 1 ? `<b>${c.level}</b>` : ""}</button>`;
+      return `<button class="chip r${card.rarity}" data-do="look" data-id="${c.id}" data-level="${c.level}" data-owned="1" data-name="${esc(card.name)}">${icon(suitOf(card))}${esc(card.name)}${c.level > 1 ? `<b>${ROMAN[c.level] ?? c.level}</b>` : ""}</button>`;
     })
     .join("")}${opts.empty && !run.deck.length ? `<span class="quiet">Your cards will gather here.</span>` : ""}</div>`;
 }
@@ -97,7 +118,7 @@ function bossLine(run) {
 
 function title() {
   const run = S.run && S.run.phase !== "dead" ? S.run : null;
-  return `<main class="title">
+  return `<main class="title"><div class="fan" aria-hidden="true"><i>${icon("skill")}</i><i>${icon("keystone")}</i><i>${icon("sword")}</i></div>
     <h1>Passive Aggressive</h1>
     <p class="lede">Build a deck of passive abilities. Then stand back and watch it fight.</p>
     <div class="menu">
@@ -149,7 +170,7 @@ function codex() {
   return `<main class="codex"><header class="bar"><button class="link" data-do="title">Menu</button><span>${seen} of ${list.length} seen</span></header>
     <h2>Codex</h2>
     <div class="tabs">${families.map(([id, name]) => `<button data-do="family" data-id="${id}" aria-pressed="${S.codex === id}">${name}</button>`).join("")}</div>
-    <div class="grid">${list.map((c) => (S.seen.has(c.id) ? `<button class="chip r${c.rarity}" data-do="look" data-id="${c.id}" data-level="1">${esc(c.name)}</button>` : `<span class="chip unseen">?</span>`)).join("")}</div></main>`;
+    <div class="grid">${list.map((c) => (S.seen.has(c.id) ? `<button class="chip r${c.rarity}" data-do="look" data-id="${c.id}" data-level="1">${icon(suitOf(c))}${esc(c.name)}</button>` : `<span class="chip unseen"></span>`)).join("")}</div></main>`;
 }
 
 function sheet() {
@@ -165,7 +186,7 @@ function sheet() {
     buy = mine.level >= MAX_LEVEL ? `<p class="quiet">This card is at its highest level.</p>` : `<p class="next">Level ${mine.level + 1}: ${esc(describe(card, mine.level + 1))}</p><button class="btn" data-do="level" data-id="${card.id}" ${run.gold >= levelCost(mine.level) ? "" : "disabled"}>Level up<small>${levelCost(mine.level)} gold (you have ${run.gold})</small></button>`;
   }
   return `<div class="veil" data-do="close"><aside class="sheet r${card.rarity}" role="dialog" aria-label="${esc(card.name)}">
-    <span class="card-rarity">${RARITY[card.rarity]}${level > 1 ? `, level ${level}` : ""}</span><h3>${esc(card.name)}</h3><p class="card-text">${esc(text)}</p>
+    <span class="card-top"><span class="card-suit">${icon(suitOf(card))}</span><span class="card-kind">${SUIT_NAME[card.family]} · ${RARITY[card.rarity]}</span><span class="card-lv">${ROMAN[level] ?? level}</span></span><h3>${esc(card.name)}</h3><p class="card-text">${esc(text)}</p>
     ${words.map((w) => `<p class="word"><b>${w}.</b> ${WORDS[w]}</p>`).join("")}${buy}
     <button class="link" data-do="close">Close</button></aside></div>`;
 }
@@ -182,7 +203,7 @@ function fightScreen() {
     <section class="arena">
       <div class="side hero" id="hero"><div class="face">${icon(w.id, "big")}</div><b>You</b>
         <div class="hp"><u id="h-hp"></u><s id="h-sh"></s><span id="h-n"></span></div><div class="marks" id="h-st"></div><div class="floats"></div></div>
-      <div class="side boss" id="boss"><div class="face letter">${esc(r.boss.name.replace(/^The /, "")[0])}</div><b>${esc(r.boss.name)}</b>
+      <div class="side boss" id="boss"><div class="face">${icon("skull", "big")}</div><b>${esc(r.boss.name)}</b>
         <div class="hp"><u id="b-hp"></u><s id="b-sh"></s><span id="b-n"></span></div><div class="marks" id="b-st"></div><div class="floats"></div></div>
     </section>
     <p class="cast" id="cast">&nbsp;</p>
