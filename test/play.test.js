@@ -204,7 +204,7 @@ describe("a run", () => {
     r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-hp", level: 5 }, { id: "s-armor", level: 5 }]; // strong enough for the first boss
     const won = fight(r);
     expect(won.win).toBe(true);
-    expect(won.reward).toBe(RUN.winGold.base + RUN.winGold.stage);
+    expect(won.reward).toBeGreaterThanOrEqual(RUN.winGold.base + RUN.winGold.stage);
     expect(r).toMatchObject({ stage: 2, round: 1, phase: "draft", gold: won.reward, kills: 1 });
     expect(r.offer.every((o) => o.card)).toBe(true); // the weapon is only ever chosen once
     for (let i = 0; i < 6; i++) expect(pick(r, 1)).toBeNull();
@@ -745,5 +745,44 @@ describe("cards that tie builds together", () => {
     expect(procs(["k-spellstrike"])).toBeGreaterThan(procs([]) * 1.3);
     const casts = (ids) => count(run("sword", ["sk-meteor", ...ids], dummy({ dmg: 0 })), "skill");
     expect(casts(["k-arcblade"])).toBeGreaterThan(casts([]) * 2);
+  });
+});
+
+describe("the purse and the taunt", () => {
+  it("pays line by line: bounty, interest, quick and clean kills, and double for a taunted boss", async () => {
+    const { RUN, taunt, bossFor: at } = await import("../public/play/run.js");
+    const ready = (seed, gold) => {
+      const r = newRun(seed);
+      pick(r, 0);
+      while (r.phase === "draft") skip(r);
+      r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-speed", level: 5 }, { id: "s-crit", level: 5 }, { id: "s-hp", level: 5 }, { id: "s-armor", level: 5 }];
+      r.gold = gold;
+      return r;
+    };
+    const plain = ready(21, 0);
+    const calm = at(plain);
+    fight(plain);
+    expect(plain.last.win).toBe(true);
+    const lines = Object.fromEntries(plain.last.items);
+    expect(lines.Bounty).toBe(RUN.winGold.base + RUN.winGold.stage);
+    expect(lines["Interest on your gold"]).toBeUndefined();
+    expect(plain.last.reward).toBe(plain.last.items.reduce((n, [, v]) => n + v, 0));
+    expect(plain.gold).toBe(plain.last.reward);
+    // Gold kept earns interest, up to a limit.
+    const rich = ready(21, 100);
+    fight(rich);
+    expect(Object.fromEntries(rich.last.items)["Interest on your gold"]).toBe(RUN.interest.max);
+    // A taunted boss is tougher and pays its bounty twice; the taunt is spent by the fight.
+    const bold = ready(21, 0);
+    expect(taunt(bold)).toBeNull();
+    expect(at(bold).hp).toBe(Math.round(calm.hp * RUN.taunt.hp));
+    expect(at(bold, 2).taunted).toBeUndefined(); // only the boss in front of you
+    fight(bold);
+    expect(bold.last).toMatchObject({ win: true, taunted: true });
+    expect(Object.fromEntries(bold.last.items).Taunted).toBe(lines.Bounty);
+    expect(bold.taunt).toBe(false);
+    taunt(bold);
+    taunt(bold);
+    expect(bold.taunt).toBe(false); // it can be taken back
   });
 });

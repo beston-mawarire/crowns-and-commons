@@ -32,9 +32,15 @@ export const RUN = {
   /** From this boss on, the first choice after every win has a keystone in it. */
   keystoneFrom: 3,
   /** Stage-1 health and damage, how fast both grow with each boss, and how much harder each lap of endless play is. */
-  boss: { hp: 175, dmg: 0.64, hpGrow: 1.42, dmgGrow: 1.17, lapHp: 2.5, lapDmg: 1.5 },
+  boss: { hp: 192, dmg: 0.68, hpGrow: 1.42, dmgGrow: 1.17, lapHp: 2.5, lapDmg: 1.5 },
   /** Beat this many bosses and the run is won. After that it can go on, endlessly. */
   crown: 12,
+  /** Taunt a boss before the fight: it is this much tougher, and pays its gold twice. */
+  taunt: { hp: 1.3, dmg: 1.2 },
+  /** The purse after a win. Gold you kept earns interest; quick and clean kills pay a little more. */
+  interest: { per: 5, max: 5 },
+  swift: { under: 15, gold: 3 },
+  clean: { above: 0.7, gold: 2 },
   /** Hearts. A lost fight costs one; with any left you regroup (a few more choices) and fight that boss again. */
   lives: 3,
   regroup: 3,
@@ -97,6 +103,13 @@ export function bossFor(run, stage = run.stage) {
   const tier = run.tier ?? 0;
   const scale = RUN.boss.dmg * RUN.boss.dmgGrow ** (stage - 1) * RUN.boss.lapDmg ** lap * (1 + RUN.tier.dmg * tier);
   const boss = { ...def, spells: [...def.spells], stage, scale, hp: Math.round(RUN.boss.hp * def.hp * RUN.boss.hpGrow ** (stage - 1) * RUN.boss.lapHp ** lap * (1 + RUN.tier.hp * tier)), dmg: def.dmg * scale, affixes: [] };
+  // A taunted boss is tougher. Only the boss in front of you can be taunted.
+  if (run.taunt && stage === run.stage) {
+    boss.hp = Math.round(boss.hp * RUN.taunt.hp);
+    boss.dmg *= RUN.taunt.dmg;
+    boss.scale *= RUN.taunt.dmg;
+    boss.taunted = true;
+  }
   // Twists are the same every time you look at this boss: they depend on the run and the stage, not on dice already thrown.
   if (run.seed !== undefined) {
     const from = RUN.affixFrom - (tier >= 3 ? 1 : 0);
@@ -205,6 +218,13 @@ export function buy(run, index) {
   return null;
 }
 
+/** Dare the boss in front of you, or take it back. Decided before the fight. */
+export function taunt(run) {
+  if (run.phase !== "draft" && run.phase !== "ready") return "Too late for that.";
+  run.taunt = !run.taunt;
+  return null;
+}
+
 /** Buy back a lost heart. */
 export function mend(run) {
   if (run.phase !== "draft" && run.phase !== "ready") return "The pedlar only trades between fights.";
@@ -284,8 +304,21 @@ export function fight(run) {
   // For the records: the hardest single blow of the run.
   for (const e of result.log) if ((e.k === "atk" || e.k === "proc" || e.k === "skillhit") && e.v > (run.best?.hit ?? 0)) run.best = { hit: e.v, by: e.from ?? WEAPONS.find((w) => w.id === run.weapon).name };
   const goldPct = run.deck.reduce((sum, c) => sum + (cardById(c.id).s?.gold ?? 0) * (1 + 0.5 * (c.level - 1)), 0);
-  const reward = result.win ? Math.round((RUN.winGold.base + RUN.winGold.stage * run.stage) * (1 + goldPct / 100)) + result.found : 0;
-  run.last = { stage: run.stage, boss: boss.id, win: result.win, time: result.time, reward, dealt: result.dealt, lostHeart: !result.win };
+  // The purse, line by line: each line is shown and counted up after the fight.
+  const items = [];
+  if (result.win) {
+    const bounty = Math.round((RUN.winGold.base + RUN.winGold.stage * run.stage) * (1 + goldPct / 100));
+    items.push(["Bounty", bounty]);
+    if (boss.taunted) items.push(["Taunted", bounty]);
+    if (result.found) items.push(["Found in the fight", result.found]);
+    if (result.time < RUN.swift.under) items.push(["Swift kill", RUN.swift.gold]);
+    if (result.heroHp >= result.heroMax * RUN.clean.above) items.push(["Barely scratched", RUN.clean.gold]);
+    const interest = Math.min(RUN.interest.max, Math.floor(run.gold / RUN.interest.per));
+    if (interest) items.push(["Interest on your gold", interest]);
+  }
+  const reward = items.reduce((sum, [, v]) => sum + v, 0);
+  run.last = { stage: run.stage, boss: boss.id, win: result.win, time: result.time, reward, items, dealt: result.dealt, lostHeart: !result.win, taunted: !!boss.taunted };
+  run.taunt = false;
   if (result.win) {
     run.kills++;
     run.gold += reward;
