@@ -119,6 +119,24 @@ function routeFace(id, i) {
     <span class="card-foot">${id === "kings" ? "The safe way" : "A bargain"}</span></button>`;
 }
 
+/** Tempt fate, or go on as usual. */
+function fateFace(o, i) {
+  const pct = Math.round(RUN.gamble.keystone * 100);
+  return o.gamble
+    ? `<button class="card fate r3" style="--i:${i}" data-do="pick" data-i="${i}">
+    <span class="card-top"><span class="card-suit">${icon("keystone")}</span><span class="card-kind">Fate</span><span class="card-lv"></span></span>
+    <span class="card-art">${icon("keystone", "big")}</span>
+    <span class="card-name">Tempt fate</span>
+    <span class="card-text">Take one card you do not choose. ${pct} in 100 it is a keystone.<b>Otherwise it is a common. Either way it may not suit your deck, and it takes the place of your next choice.</b></span>
+    <span class="card-foot">A gamble</span></button>`
+    : `<button class="card fate r0" style="--i:${i}" data-do="pick" data-i="${i}">
+    <span class="card-top"><span class="card-suit">${icon("path")}</span><span class="card-kind">Fate</span><span class="card-lv"></span></span>
+    <span class="card-art">${icon("path", "big")}</span>
+    <span class="card-name">Decline</span>
+    <span class="card-text">Go on as usual: every choice of this stage is yours to make.</span>
+    <span class="card-foot">The sure way</span></button>`;
+}
+
 function weaponFace(w, i) {
   return `<button class="card weapon r2" style="--i:${i}" data-do="pick" data-i="${i}">
     <span class="card-top"><span class="card-suit">${icon(w.id)}</span><span class="card-kind">Weapon</span><span class="card-lv"></span></span>
@@ -227,7 +245,9 @@ function draft() {
   const run = S.run;
   const picking = run.phase === "draft";
   const first = run.offer[0]?.weapon;
-  const fork = run.offer[0]?.path || run.offer[0]?.route;
+  const fate = !!run.offer[0]?.gamble;
+  const fork = run.offer[0]?.path || run.offer[0]?.route || fate;
+  const dealt = run.fate && run.fate.stage === run.stage && run.round === 2 + (run.stage === 2 ? 1 : 0) ? cardById(run.fate.card) : null;
   const roads = !!run.offer[0]?.route;
   const taken = ROUTES.find((x) => x.id === run.route && x.id !== "kings");
   const cost = rerollCost(run);
@@ -236,22 +256,23 @@ function draft() {
     <span class="purse">${run.tier ? `<span class="crownmark" title="Crown ${run.tier}">${icon("keystone")}${run.tier}</span>` : ""}${hearts(run)}<span class="gold">${icon("gold")}<b>${run.gold}</b></span></span></header>`;
   let body;
   if (picking) {
-    body = `<h2>${first ? "Choose your weapon" : roads ? "Choose your road" : fork ? "Choose your path" : `Choose a card`}</h2>
+    body = `<h2>${first ? "Choose your weapon" : roads ? "Choose your road" : fate ? "Tempt fate?" : fork ? "Choose your path" : `Choose a card`}</h2>
       <div class="offer">${run.offer
         .map((o, i) => {
           if (o.weapon) return weaponFace(weaponOf(o.weapon), i);
           if (o.route) return routeFace(o.route, i);
+          if (o.gamble || o.decline) return fateFace(o, i);
           const mine = run.deck.find((c) => c.id === o.card);
           return cardFace(cardById(o.card), 1, { act: "pick", i, owned: mine?.level ?? 0, cls: S.seen.has(o.card) ? "" : "" });
         })
         .join("")}</div>
-      ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : roads ? `<p class="quiet centre">How you reach the next boss. It lasts until that boss falls.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
+      ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : fate ? `<p class="quiet centre">Once for every boss you beat.</p>` : roads ? `<p class="quiet centre">How you reach the next boss. It lasts until that boss falls.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
   } else {
     body = `<h2>Your deck is ready</h2>${bossLine(run)}${buildSheet(run)}
       <div class="row"><button class="btn big" data-do="fight">Fight</button></div>
       <button class="dare ${run.taunt ? "on" : ""}" data-do="taunt" aria-pressed="${!!run.taunt}">${icon("skull")}<span><b>${run.taunt ? "Taunted" : "Taunt the boss"}</b><small>It has ${Math.round((RUN.taunt.hp - 1) * 100)}% more health and hits ${Math.round((RUN.taunt.dmg - 1) * 100)}% harder. Its bounty is paid twice.</small></span></button>`;
   }
-  return `<main class="draft">${head}${road(run)}${picking && !first ? bossLine(run) : ""}${taken && !roads ? `<p class="taken"><b>${taken.name}.</b> ${taken.boon} ${taken.cost}</p>` : ""}${body}${first ? "" : pedlar(run)}${deckDrawer(run, !picking)}</main>`;
+  return `<main class="draft">${head}${road(run)}${picking && !first ? bossLine(run) : ""}${dealt && picking ? `<p class="taken fated ${run.fate.lucky ? "lucky" : ""}"><b>${run.fate.lucky ? "Fate smiled." : "Fate shrugged."}</b> You were dealt <button class="chip r${dealt.rarity}" data-do="look" data-id="${dealt.id}" data-level="${run.deck.find((c) => c.id === dealt.id)?.level ?? 1}" data-owned="1">${icon(suitOf(dealt))}${esc(dealt.name)}</button></p>` : ""}${taken && !roads ? `<p class="taken"><b>${taken.name}.</b> ${taken.boon} ${taken.cost}</p>` : ""}${body}${first ? "" : pedlar(run)}${deckDrawer(run, !picking)}</main>`;
 }
 
 function codex() {
@@ -684,12 +705,14 @@ document.addEventListener("click", (e) => {
       // The chosen card steps forward and the others fall away, before the next three are dealt.
       const chosen = b.closest(".card");
       if (S.picking) return;
+      const tempting = !!run.offer[Number(d.i)]?.gamble;
       S.picking = true;
       play("card");
       document.querySelectorAll(".offer .card").forEach((c) => c.classList.add(c === chosen ? "chosen" : "passed"));
       setTimeout(() => {
         S.picking = false;
         pick(run, Number(d.i));
+        if (tempting) play(run.fate?.lucky ? "feat" : "lose", 0);
         notice();
         save();
         render();

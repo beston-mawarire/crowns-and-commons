@@ -41,6 +41,8 @@ export const RUN = {
   interest: { per: 5, max: 5 },
   swift: { under: 15, gold: 3 },
   clean: { above: 0.7, gold: 2 },
+  /** Tempting fate after a boss: one card you do not choose, in place of a choice. This often it is a keystone; otherwise a common. */
+  gamble: { keystone: 0.5 },
   /** Hearts. A lost fight costs one; with any left you regroup (a few more choices) and fight that boss again. */
   lives: 3,
   regroup: 3,
@@ -196,6 +198,8 @@ function deal(run) {
   if (run.stage === 2 && run.round === 1 && !run.deck.some((c) => cardById(c.id)?.family === "path")) {
     return void (run.offer = CARDS.filter((c) => c.family === "path" && c.weapon === run.weapon).map((c) => ({ card: c.id, path: true })));
   }
+  // Then, once for each boss beaten: tempt fate, or go on as usual.
+  if (run.stage >= 2 && !run.gambled) return void (run.offer = [{ gamble: true }, { decline: true }]);
   const shrine = run.route === "shrine" && run.round === 1;
   run.offer = draw(run, routeOf(run).offer ?? RUN.offer, shrine ? "all" : run.round === 1 && run.stage >= RUN.keystoneFrom).map((card) => ({ card }));
 }
@@ -304,6 +308,26 @@ export function pick(run, index) {
     if (run.round > roundsOf(run)) (run.phase = "ready"), (run.offer = []);
     return null;
   }
+  if (o.decline) {
+    run.gambled = true;
+    deal(run);
+    return null;
+  }
+  if (o.gamble) {
+    // Fate does not look at your deck: any keystone, or any common, that could be offered to you at all.
+    run.gambled = true;
+    const lucky = roll(run) < RUN.gamble.keystone;
+    const owned = new Map(run.deck.map((c) => [c.id, c.level]));
+    const pool = CARDS.filter((c) => c.rarity === (lucky ? 3 : 0) && c.family !== "path" && (!c.weapon || c.weapon === run.weapon) && (!c.needs || owned.has(c.needs)) && (owned.get(c.id) ?? 0) < MAX_LEVEL);
+    const card = pool[Math.floor(roll(run) * pool.length)];
+    const mine = run.deck.find((c) => c.id === card.id);
+    if (mine) mine.level++;
+    else run.deck.push({ id: card.id, level: 1 });
+    run.fate = { card: card.id, lucky, stage: run.stage };
+    run.picked++;
+    advance(run);
+    return null;
+  }
   if (o.weapon) run.weapon = o.weapon;
   else {
     const mine = run.deck.find((c) => c.id === o.card);
@@ -321,6 +345,7 @@ export function skip(run) {
   if (run.offer[0]?.weapon) return "You need a weapon.";
   if (run.offer[0]?.path) return "You need a path.";
   if (run.offer[0]?.route) return "Choose a road first.";
+  if (run.offer[0]?.gamble) return "Tempt fate, or decline.";
   run.gold += RUN.skipGold;
   advance(run);
   return null;
@@ -331,7 +356,7 @@ export const levelCost = (level) => RUN.level * level;
 
 /** Pay for three different choices. */
 export function reroll(run) {
-  if (run.phase !== "draft" || run.offer[0]?.weapon || run.offer[0]?.path || run.offer[0]?.route) return "There is nothing to reroll.";
+  if (run.phase !== "draft" || run.offer[0]?.weapon || run.offer[0]?.path || run.offer[0]?.route || run.offer[0]?.gamble) return "There is nothing to reroll.";
   const cost = rerollCost(run);
   if (run.gold < cost) return `A reroll costs ${cost} gold.`;
   run.gold -= cost;
@@ -386,6 +411,7 @@ export function fight(run) {
     run.stage++;
     run.route = null;
     run.routed = false;
+    run.gambled = false;
     run.round = 1;
     run.rerolls = 0;
     run.phase = "draft";

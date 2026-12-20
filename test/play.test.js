@@ -8,6 +8,8 @@ const boss = (id, stage = 1, more = {}) => ({ ...bossFor({ bosses: [id] }, 1), .
 const dummy = (more = {}) => ({ ...boss("mordrake"), hp: 1e9, dmg: 1, spells: [], armor: 0, resist: 0, ...more });
 const run = (weapon, ids, b = dummy(), more = {}) => simulate({ weapon, deck: ids.map((id) => (typeof id === "string" ? { id, level: 1 } : id)), boss: b, seed: 7, ...more });
 const done = (r) => 1e9 - r.log.at(-1).b;
+/** Skip every choice of a stage. A road, a path and fate cannot be skipped: take the plain road, the last path, and decline. */
+const clear = (r) => { for (let g = 0; g < 60 && r.phase === "draft"; g++) if (skip(r)) pick(r, r.offer[0].route ? 0 : r.offer.length - 1); };
 const count = (r, k, test = () => true) => r.log.filter((e) => e.k === k && test(e)).length;
 
 describe("the cards", () => {
@@ -210,7 +212,10 @@ describe("a run", () => {
     expect(r.offer[0].route).toBe("kings");
     pick(r, 0);
     expect(r.offer.every((o) => o.card)).toBe(true); // the weapon is only ever chosen once
-    for (let i = 0; i < 6; i++) expect(pick(r, 1)).toBeNull();
+    expect(pick(r, 1)).toBeNull(); // a path
+    expect(r.offer).toEqual([{ gamble: true }, { decline: true }]); // then: tempt fate, or not
+    expect(pick(r, 1)).toBeNull();
+    for (let i = 0; i < 5; i++) expect(pick(r, 1)).toBeNull();
     expect(r.phase).toBe("ready");
     expect(bossFor(r).hp).toBeGreaterThan(bossFor(r, 1).hp);
     r.deck = [];
@@ -293,7 +298,7 @@ describe("a run", () => {
     const rarity = (stage) => {
       let rare = 0;
       for (let seed = 1; seed <= 150; seed++) {
-        const r = Object.assign(newRun(seed), { weapon: "sword", stage, round: 2, gold: 99, offer: [{ card: "s-dmg" }] });
+        const r = Object.assign(newRun(seed), { weapon: "sword", stage, round: 2, gold: 99, gambled: true, offer: [{ card: "s-dmg" }] });
         reroll(r);
         rare += r.offer.filter((o) => cardById(o.card).rarity >= 2).length;
       }
@@ -303,7 +308,7 @@ describe("a run", () => {
     const bleeders = (deck) => {
       let n = 0;
       for (let seed = 1; seed <= 200; seed++) {
-        const r = Object.assign(newRun(seed), { weapon: "hammer", stage: 2, round: 2, gold: 99, deck, offer: [{ card: "s-dmg" }] });
+        const r = Object.assign(newRun(seed), { weapon: "hammer", stage: 2, round: 2, gold: 99, gambled: true, deck, offer: [{ card: "s-dmg" }] });
         reroll(r);
         n += r.offer.filter((o) => cardById(o.card).tags.includes("bleed")).length;
       }
@@ -611,7 +616,7 @@ describe("hearts, the pedlar, twists and crowns", () => {
     r.bosses = r.bosses.map(() => "titan");
     let fights = 0;
     while (r.phase !== "dead" && fights < 20) {
-      while (r.phase === "draft") skip(r);
+      clear(r);
       r.deck = []; // nothing to fight with: every fight is lost
       r.stage = 9;
       fight(r);
@@ -758,7 +763,7 @@ describe("the purse and the taunt", () => {
     const ready = (seed, gold) => {
       const r = newRun(seed);
       pick(r, 0);
-      while (r.phase === "draft") skip(r);
+      clear(r);
       r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-speed", level: 5 }, { id: "s-crit", level: 5 }, { id: "s-hp", level: 5 }, { id: "s-armor", level: 5 }];
       r.gold = gold;
       return r;
@@ -795,14 +800,15 @@ describe("roads, and selling", () => {
   const toStage2 = (seed) => {
     const r = newRun(seed);
     pick(r, 0);
-    while (r.phase === "draft") skip(r);
+    clear(r);
     r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-speed", level: 5 }, { id: "s-crit", level: 4 }, { id: "s-hp", level: 2 }, { id: "s-armor", level: 1 }];
     fight(r);
     return r;
   };
   const take = (r, id) => {
     r.offer = [{ route: "kings" }, { route: id }];
-    return pick(r, 1);
+    pick(r, 1);
+    if (r.offer[0]?.gamble) pick(r, 1); // decline fate: these tests are about the road
   };
 
   it("offers the plain road and two others after every boss, and each gives and takes what it says", async () => {
@@ -830,6 +836,7 @@ describe("roads, and selling", () => {
     expect(roundsOf(shrine)).toBe(RUN.rounds - 2);
     expect(shrine.offer.every((o) => o.path)).toBe(true); // the path still comes first, after the first boss
     shrine.stage = 5; shrine.round = 1; shrine.offer = [{ route: "kings" }, { route: "shrine" }]; shrine.routed = false;
+    shrine.gambled = true;
     pick(shrine, 1);
     expect(shrine.offer.map((o) => cardById(o.card).rarity)).toEqual([3, 3, 3]);
 
@@ -911,5 +918,40 @@ describe("devotions", () => {
     // A level lifts what it gives, never what it takes.
     expect(d("wand", [{ id: "d-fire-2", level: 5 }]).Wand / d("wand", []).Wand).toBeCloseTo(3.1, 1);
     expect(d("sword", [{ id: "d-fire-2", level: 5 }]).Sword / d("sword", []).Sword).toBeCloseTo(0.6, 1);
+  });
+});
+
+describe("tempting fate", () => {
+  it("offers one card you do not choose after each boss: a keystone about half the time, a common otherwise", async () => {
+    const { RUN, roundsOf } = await import("../public/play/run.js");
+    let keystones = 0;
+    let commons = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = Object.assign(newRun(seed), { weapon: "sword", stage: 4, round: 1, routed: true, route: "kings", deck: [{ id: "s-dmg", level: 1 }] });
+      r.offer = [{ gamble: true }, { decline: true }];
+      expect(reroll(r)).toBeTruthy();
+      expect(skip(r)).toBeTruthy();
+      expect(pick(r, 0)).toBeNull();
+      const got = cardById(r.fate.card);
+      expect([0, 3]).toContain(got.rarity);
+      expect(r.fate.lucky).toBe(got.rarity === 3);
+      expect(got.family).not.toBe("path");
+      expect(got.needs).toBeUndefined(); // nothing that needs a card you do not hold
+      expect(r.deck.some((c) => c.id === got.id)).toBe(true);
+      expect(r).toMatchObject({ round: 2, gambled: true }); // it took the place of a choice
+      expect(r.offer.every((o) => o.card)).toBe(true);
+      got.rarity === 3 ? keystones++ : commons++;
+    }
+    expect(keystones / 200).toBeGreaterThan(RUN.gamble.keystone - 0.12);
+    expect(commons / 200).toBeGreaterThan(1 - RUN.gamble.keystone - 0.12);
+    // Declining costs nothing: the usual choices follow, all of them.
+    const d = Object.assign(newRun(3), { weapon: "sword", stage: 4, round: 1, routed: true, route: "kings", deck: [] });
+    d.offer = [{ gamble: true }, { decline: true }];
+    pick(d, 1);
+    expect(d).toMatchObject({ round: 1, gambled: true });
+    expect(d.fate).toBeUndefined();
+    expect(d.offer).toHaveLength(3);
+    for (let i = 0; i < roundsOf(d); i++) pick(d, 0);
+    expect(d.phase).toBe("ready");
   });
 });

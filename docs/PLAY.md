@@ -45,6 +45,11 @@ time, and each gives something and takes something:
 | The Library | eight choices instead of six | each is between two cards, not three |
 | The Blood Gate | your three highest cards go up a level | you lose a heart |
 
+Then, once for every boss you beat, you may **tempt fate**: take one card you do not
+choose, in place of your next choice. Half the time it is a keystone. The other half it is
+a common. Fate does not look at your deck, so either may not suit it. Or decline, and
+every choice of the stage is yours as usual.
+
 A card can also be **sold** back for half its worth (tap it in your deck), to raise gold or
 to keep a deck small. A path cannot be sold.
 

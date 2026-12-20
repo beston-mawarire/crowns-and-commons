@@ -302,3 +302,8 @@ button.chip:hover { box-shadow: inset 0 0 0 1px var(--rl), 0 2px 4px rgba(0, 0, 
 .road-card .card-art { color: var(--vellum); } .road-card .boon { display: block; }
 .taken { max-width: 620px; margin: 8px auto 0; padding: 6px 14px; text-align: center; font-size: 15.5px; color: var(--ash); border-radius: 8px; background: rgba(6, 9, 16, 0.5); } .taken b { font: 400 17px var(--sc); color: var(--gold); }
 .sheet .sell { display: block; margin: 4px 0 8px; color: var(--r3); }
+
+/* fate */
+.offer:has(.fate) { grid-template-columns: repeat(2, 1fr); max-width: 620px; margin: 0 auto; }
+.taken.fated { color: var(--bone); } .taken.fated.lucky { box-shadow: inset 0 0 0 1px var(--leaf), 0 0 22px rgba(255, 143, 85, 0.5); } .taken .chip { margin-left: 4px; vertical-align: middle; }
+@media (max-width: 720px) { .offer:has(.fate) { grid-template-columns: 1fr; } }
