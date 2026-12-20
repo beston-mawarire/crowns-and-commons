@@ -51,7 +51,7 @@ function mulberry(seed) {
 
 /** Read a deck once, before the fight: what is always on, and what waits for something to happen. */
 export function compile(deck) {
-  const out = { s: {}, more: [], sc: [], cd: [], on: {}, fl: {}, levels: 0, size: deck.length, skills: [], chain: {}, echo: {}, cv: [] };
+  const out = { s: {}, more: [], sc: [], cd: [], on: {}, fl: {}, levels: 0, size: deck.length, skills: [], chain: {}, echo: {}, cv: [], focus: [] };
   const skills = new Map();
   const mods = [];
   // Some cards lift others: work out the level every card really plays at before reading any of them.
@@ -67,6 +67,7 @@ export function compile(deck) {
   }
   for (const { c, level, real } of held) {
     if (c.chain) (out.chain[c.chain.from] ??= []).push({ to: c.chain.to, chance: scale(c.chain.chance, level), name: c.name });
+    if (c.focus) out.focus.push({ el: c.focus.el, src: c.focus.src, up: scale(c.focus.up, level), down: c.focus.down });
     if (c.echo) out.echo[c.echo.on] = Math.min(100, scale(c.echo.chance, level));
     for (const x of c.cv ?? []) out.cv.push({ from: x.from, to: x.to, pct: scale(x.pct, level) });
     out.levels -= level - real; // only levels you paid for count as levels
@@ -227,6 +228,8 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   function hurtBoss(amount, kind, from, extra = {}) {
     if (over || amount <= 0) return 0;
     let d = amount * (1 + (boss.shock * R.shock.amp) / 100);
+    // Devotions: much more of what they name (a kind of damage, where it comes from, or both), less of all else.
+    for (const f of D.focus) d *= (!f.el || f.el.includes(kind)) && (!f.src || f.src === (extra.k ?? "proc")) ? 1 + f.up / 100 : 1 - f.down / 100;
     if (F.brittle) d *= 1 + (boss.chill * F.brittle) / 100;
     if (F.doom) d *= 1 + (boss.wither * F.doom) / 100;
     if (F.stunVuln && boss.stun > 0 && t < boss.stun + 2) d *= 1 + F.stunVuln / 100;

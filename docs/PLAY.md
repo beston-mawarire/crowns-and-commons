@@ -77,7 +77,7 @@ rule of its own, and opens eight cards that nobody else is offered.
 
 ## Cards
 
-There are 2,596 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
+There are 2,664 cards in four rarities: common (white), uncommon (blue), rare (yellow) and
 keystone (orange). Rarer cards turn up more often the further you get, and **new cards
 open up after every boss**. From the third boss on, the first choice after every win
 always has a keystone in it. The codex on the title screen lists every card you have been
@@ -117,6 +117,11 @@ Nothing on a card tells you what it goes well with. That is yours to find.
   Haste or Focus; **pacts** that give "more damage" while two things are true at once (the
   boss has both Bleed and Burn; you hold both Fury and Haste); and cards that grow with the
   hearts you have lost or the twists the boss has.
+- **Devotions**: far more of one kind of damage and much less of every other. They come
+  for each kind (physical, fire, cold, lightning, poison, shadow, magic), for pairs of
+  kinds, for where the damage comes from (your weapon, your skills, your ailments, your
+  cards' effects), and for one kind from one source. They multiply each other: two for
+  fire stack, one for fire and one for cold fight.
 - **Time**: "faster timed effects" makes every card that counts seconds count faster
   ("Every 5 seconds", "25 seconds into the fight", "After 15 seconds"); other cards wind
   those clocks forward, fire when a timed card fires, speed up skill cooldowns, or make

@@ -652,6 +652,26 @@ for (const from of Object.keys(AIL)) {
   }
 }
 
+// Devotions: far more of one kind of damage, and much less of every other. A deck built on
+// one thing gets everything; a deck that dabbles is punished for it.
+{
+  const KINDS = [["phys", "Steel", "physical", "phys"], ["fire", "Flame", "fire", "fire"], ["cold", "Frost", "cold", "cold"], ["light", "Storm", "lightning", "lightning"], ["poison", "Venom", "poison", "poison"], ["shadow", "Shadow", "shadow", "shadow"], ["magic", "Arcane", "magic", "magic"]];
+  const SOURCES = [["atk", "Blade", "from your weapon's attacks", "phys"], ["skillhit", "Spell", "from your skills", "skill"], ["dot", "Plague", "from Bleed, Burn and Poison", "bleed"], ["proc", "Relic", "from your cards' effects", "crit"]];
+  const TIERS = [[1, 35, 20, (n) => `${n} Devotion`], [2, 70, 40, (n) => `Oath of ${n}`], [3, 120, 70, (n) => `${n} Incarnate`]];
+  const devote = (id, name, rarity, tags, focus, what) => add({ id: "d-" + id, name, family: "focus", rarity, tags, focus, text: (l) => `${fmt(scale(focus.up, l))}% more ${what}. ${focus.down}% less ${focus.src && !focus.el ? "from everything else" : focus.src ? "from everything else" : "damage of every other kind"}.` });
+  for (const [rarity, up, down, title] of TIERS) {
+    for (const [el, word, text, tag] of KINDS) devote(`${el}-${rarity}`, title(word), rarity, [tag], { el: [el], up, down }, `${text} damage`);
+    for (const [src, word, text, tag] of SOURCES) devote(`${src}-${rarity}`, title(src === "atk" ? "the Blade" : src === "skillhit" ? "the Spell" : src === "dot" ? "the Plague" : "the Relic").replace(/^Oath of the the /, "Oath of the ").replace(/^the (\w+) (Devotion|Incarnate)$/, "$1 $2"), rarity, [tag], { src, up, down }, `damage ${text}`);
+  }
+  // Two kinds at once: less of a lift, and the rest is cut harder.
+  for (let i = 0; i < KINDS.length; i++) for (let j = i + 1; j < KINDS.length; j++) devote(`${KINDS[i][0]}-${KINDS[j][0]}`, `Covenant of ${KINDS[i][1]} and ${KINDS[j][1]}`, 2, [KINDS[i][3], KINDS[j][3]], { el: [KINDS[i][0], KINDS[j][0]], up: 55, down: 45 }, `${KINDS[i][2]} and ${KINDS[j][2]} damage`);
+  // One kind from one source: the narrowest, and the strongest for its rarity.
+  for (const [el, word, text, tag] of KINDS) {
+    devote(`${el}-atk`, `${word} Bladecraft`, 2, [tag], { el: [el], src: "atk", up: 100, down: 40 }, `${text} damage from your weapon's attacks`);
+    devote(`${el}-skill`, `${word} Spellcraft`, 2, [tag, "skill"], { el: [el], src: "skillhit", up: 100, down: 40 }, `${text} damage from your skills`);
+  }
+}
+
 // Resonances: every card that waits for the same moment may do its thing twice.
 for (const w of WHEN) {
   add({ id: "e-" + w.id, name: `${w.adj} Resonance`, family: "echo", rarity: 2, tags: w.tags, echo: { on: w.id, chance: 35 }, text: (l) => `Everything of yours that says "${w.text}" has a ${Math.min(100, Math.round(scale(35, l)))}% chance to happen twice.` });

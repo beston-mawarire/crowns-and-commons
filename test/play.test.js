@@ -15,7 +15,7 @@ describe("the cards", () => {
     expect(CARDS.length).toBeGreaterThanOrEqual(2500);
     expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
     expect(new Set(CARDS.map((c) => c.name)).size).toBe(CARDS.length);
-    for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone", "skill", "mod", "path", "pathcard"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
+    for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone", "skill", "mod", "path", "pathcard", "focus"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
     for (const w of WEAPONS) expect(CARDS.filter((c) => c.weapon === w.id).length).toBeGreaterThanOrEqual(6);
     expect(CARDS.filter((c) => c.rarity === 3).length).toBeGreaterThanOrEqual(60);
   });
@@ -879,5 +879,37 @@ describe("roads, and selling", () => {
     expect(r.deck.some((c) => c.id === "s-dmg")).toBe(false);
     expect(sell(r, "s-dmg")).toBeTruthy();
     expect(sell(r, "p-fencer")).toBeTruthy();
+  });
+});
+
+describe("devotions", () => {
+  it("gives far more of one kind of damage and much less of every other", () => {
+    const d = (weapon, ids, b = dummy({ dmg: 0 })) => run(weapon, ["k-unbroken", ...ids], b).dealt;
+    // A wand's bolts are fire and its Burn is fire; a sword is physical, and so is its Bleed.
+    expect(d("wand", ["d-fire-2"]).Wand / d("wand", []).Wand).toBeCloseTo(1.7, 1);
+    expect(d("wand", ["d-fire-2"]).Burn / d("wand", []).Burn).toBeCloseTo(1.7, 1);
+    expect(d("sword", ["d-fire-2"]).Sword / d("sword", []).Sword).toBeCloseTo(0.6, 1);
+    expect(d("sword", ["d-phys-3"]).Sword / d("sword", []).Sword).toBeCloseTo(2.2, 1);
+    expect(d("wand", ["d-phys-3"]).Wand / d("wand", []).Wand).toBeCloseTo(0.3, 1);
+    // They multiply: two of the same stack, two different fight each other.
+    expect(d("wand", ["d-fire-1", "d-fire-2"]).Wand / d("wand", []).Wand).toBeCloseTo(1.35 * 1.7, 1);
+    expect(d("wand", ["d-fire-2", "d-cold-2"]).Wand / d("wand", []).Wand).toBeCloseTo(1.7 * 0.6, 1);
+    expect(d("wand", ["d-fire-cold"]).Wand / d("wand", []).Wand).toBeCloseTo(1.55, 1);
+    // By where the damage comes from: the weapon, skills, ailments.
+    const blade = d("sword", ["d-atk-2", "sk-fireball"]);
+    const plain = d("sword", ["sk-fireball"]);
+    expect(blade.Sword / plain.Sword).toBeCloseTo(1.7, 1);
+    expect(blade.Fireball / plain.Fireball).toBeCloseTo(0.6, 1);
+    expect(blade.Bleed / plain.Bleed).toBeCloseTo(0.6, 1);
+    expect(d("sword", ["d-dot-2"]).Bleed / d("sword", []).Bleed).toBeCloseTo(1.7, 1);
+    // One kind from one source: fire from skills, and nothing else.
+    const craft = d("wand", ["d-fire-skill", "sk-fireball", "sk-iceshard"]);
+    const base = d("wand", ["sk-fireball", "sk-iceshard"]);
+    expect(craft.Fireball / base.Fireball).toBeCloseTo(2, 1);
+    expect(craft["Ice Shard"] / base["Ice Shard"]).toBeCloseTo(0.6, 1);
+    expect(craft.Wand / base.Wand).toBeCloseTo(0.6, 1);
+    // A level lifts what it gives, never what it takes.
+    expect(d("wand", [{ id: "d-fire-2", level: 5 }]).Wand / d("wand", []).Wand).toBeCloseTo(3.1, 1);
+    expect(d("sword", [{ id: "d-fire-2", level: 5 }]).Sword / d("sword", []).Sword).toBeCloseTo(0.6, 1);
   });
 });

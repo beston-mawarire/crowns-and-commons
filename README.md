@@ -5,7 +5,7 @@ Two small games for the browser. No accounts, no game engine.
 - **Boss Rush**: for one player. Pick a weapon (sword, wand or hammer), then build
   a deck of passive abilities, one card out of three at a time. After six choices the deck
   fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
-  up a card before the next six choices and the next boss. There are 2,596 cards: plain
+  up a card before the next six choices and the next boss. There are 2,664 cards: plain
   stats, triggers, skills that cast themselves, cards that change one skill, nine paths
   (three for each weapon), cards that lift other cards, and 83 keystones that bend the rules. It runs entirely in the
   browser, at `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).

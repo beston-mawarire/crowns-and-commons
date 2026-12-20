@@ -51,6 +51,7 @@ const PATHS = {
 };
 // Every kind of card has a suit, drawn in the corner and in the middle of the card.
 Object.assign(PATHS, {
+  focus: "M12 3l9 9-9 9-9-9zM12 8l4 4-4 4-4-4z",
   heart: "M12 20s-7-5-7-10a4 4 0 017-3 4 4 0 017 3c0 5-7 10-7 10z",
   plain: "M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2M12 8a4 4 0 100 8 4 4 0 000-8z",
   trigger: "M6 17h12l-2-3v-4a4 4 0 00-8 0v4zM10 20a2 2 0 004 0M12 3v3",
@@ -67,7 +68,7 @@ Object.assign(PATHS, {
   keystone: "M4 19h16M4 16L3 7l5 4 4-7 4 7 5-4-1 9z",
   skull: "M12 3a8 8 0 00-5 14v3h10v-3a8 8 0 00-5-14zM9 11a1 1 0 100 2 1 1 0 000-2zM15 11a1 1 0 100 2 1 1 0 000-2zM10 20v-2M14 20v-2M12 14v2",
 });
-const SUIT_NAME = { plain: "Boon", trigger: "Trigger", scaling: "Growth", stance: "Stance", skill: "Skill", mod: "Skill card", path: "Path", pathcard: "Path card", chain: "Chain", echo: "Resonance", adept: "Adept", convert: "Conversion", keystone: "Keystone", weapon: "Weapon card" };
+const SUIT_NAME = { plain: "Boon", trigger: "Trigger", scaling: "Growth", stance: "Stance", skill: "Skill", mod: "Skill card", path: "Path", pathcard: "Path card", chain: "Chain", echo: "Resonance", adept: "Adept", convert: "Conversion", focus: "Devotion", keystone: "Keystone", weapon: "Weapon card" };
 const suitOf = (card) => (card.family === "weapon" ? card.weapon : card.family);
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 const icon = (id, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`;
@@ -254,7 +255,7 @@ function draft() {
 }
 
 function codex() {
-  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["skill", "Skills"], ["mod", "Skill cards"], ["path", "Paths"], ["pathcard", "Path cards"], ["chain", "Chains"], ["echo", "Resonances"], ["adept", "Adepts"], ["convert", "Conversions"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
+  const families = [["all", "All"], ["plain", "Plain"], ["trigger", "Triggers"], ["scaling", "Scaling"], ["stance", "Stances"], ["skill", "Skills"], ["mod", "Skill cards"], ["path", "Paths"], ["pathcard", "Path cards"], ["chain", "Chains"], ["echo", "Resonances"], ["adept", "Adepts"], ["convert", "Conversions"], ["focus", "Devotions"], ["weapon", "Weapon"], ["keystone", "Keystones"]];
   const list = CARDS.filter((c) => S.codex === "all" || c.family === S.codex);
   const seen = list.filter((c) => S.seen.has(c.id)).length;
   return `<main class="codex"><header class="bar"><button class="link" data-do="title">Menu</button><span>${seen} of ${list.length} seen</span></header>
