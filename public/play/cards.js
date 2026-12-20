@@ -143,6 +143,17 @@ const WHEN = [
   { id: "at10", adj: "Delayed", text: "10 seconds into the fight", every: 15, tags: ["time"] },
   { id: "at25", adj: "Fated", text: "25 seconds into the fight", every: 26, tags: ["time"], rarity: 1 },
   { id: "tick", adj: "Ticking", text: "When one of your timed cards fires", every: 4, tags: ["time"], rarity: 1 },
+  // Moments that tie one kind of build to another: applying an ailment, gaining a stack.
+  { id: "apbleed", adj: "Carving", text: "When you apply Bleed", every: 2.5, tags: ["bleed"], rarity: 1 },
+  { id: "apburn", adj: "Kindling", text: "When you apply Burn", every: 2.5, tags: ["burn"], rarity: 1 },
+  { id: "appoison", adj: "Envenoming", text: "When you apply Poison", every: 2.5, tags: ["poison"], rarity: 1 },
+  { id: "apshock", adj: "Galvanic", text: "When you apply Shock", every: 2.5, tags: ["shock"], rarity: 1 },
+  { id: "apchill", adj: "Rimebound", text: "When you apply Chill", every: 2.5, tags: ["chill"], rarity: 1 },
+  { id: "apwither", adj: "Sapping", text: "When you apply Wither", every: 2.5, tags: ["wither"], rarity: 1 },
+  { id: "apsunder", adj: "Splintering", text: "When you apply Sunder", every: 2.5, tags: ["sunder"], rarity: 1 },
+  { id: "gotfury", adj: "Wrathful", text: "When you gain Fury", every: 3, tags: ["fury"], rarity: 1 },
+  { id: "gothaste", adj: "Hurried", text: "When you gain Haste", every: 3, tags: ["haste"], rarity: 1 },
+  { id: "gotfocus", adj: "Mindful", text: "When you gain Focus", every: 3, tags: ["focus"], rarity: 1 },
   { id: "start", adj: "Opening", text: "When the fight starts", every: 14, tags: [] },
   { id: "low", adj: "Desperate", text: "The first time you fall below half health", every: 16, tags: ["lowhp"], rarity: 1 },
   { id: "healed", adj: "Grateful", text: "When you are healed (once a second)", every: 2.5, tags: ["heal"], rarity: 1 },
@@ -188,7 +199,8 @@ const DO = [
   { id: "cool", noun: "Quickening", per: 0.11, fine: true, tags: ["skill"], rarity: 1, text: (v) => `your skills are ready ${fmt(v)}s sooner` },
 ];
 
-const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra", "bossHalf:extra", "bossHalf:gold", "start:cool", "start:wind", "sec3:wind", "sec5:wind", "sec7:wind", "sec12:wind", "tick:wind", "tick:extra", "at10:extra", "at25:extra"]);
+const SKIP = new Set(["healed:heal", "stun:stun", "selfHurt:blood", "shieldBreak:shield", "start:extra", "low:extra", "start:gold", "low:gold", "hit:extra", "bossHalf:extra", "bossHalf:gold", "start:cool", "start:wind", "sec3:wind", "sec5:wind", "sec7:wind", "sec12:wind", "tick:wind", "tick:extra", "at10:extra", "at25:extra",
+  "apbleed:bleed", "apburn:burn", "appoison:poison", "apshock:shock", "apchill:chill", "apwither:wither", "apsunder:sunder", "gotfury:fury", "gothaste:haste", "gotfocus:focus"]);
 
 for (const w of WHEN) {
   for (const d of DO) {
@@ -227,6 +239,8 @@ const WITH = [
   { id: "levels", adj: "Scholar's", text: "level on your cards above the first", typical: 5, tags: [] },
   { id: "wither", adj: "Blighted", text: "Wither on the boss", typical: 8, tags: ["wither"] },
   { id: "sunder", adj: "Sundering", text: "Sunder on the boss", typical: 10, tags: ["sunder"] },
+  { id: "lost", adj: "Scarred", text: "heart you have lost", typical: 1.2, tags: [] },
+  { id: "twists", adj: "Giant-killer's", text: "twist the boss has", typical: 1.2, tags: [] },
   { id: "skills", adj: "Arcanist's", text: "skill in your deck", typical: 3, tags: ["skill"] },
   { id: "casts", adj: "Channeller's", text: "skill you have cast this fight", typical: 9, tags: ["skill"] },
   { id: "hp", adj: "Giant's", text: "10 max health you have", typical: 18, tags: ["health"] },
@@ -239,7 +253,7 @@ for (const src of WITH) {
   for (const stat of GROWS) {
     if (NOT.has(`${src.id}:${stat}`)) continue;
     const per = Math.round(((STATS[stat].worth * 1.25) / src.typical) * 100) / 100;
-    add({ id: `x-${src.id}-${stat}`, name: `${src.adj} ${STATS[stat].noun}`, family: "scaling", rarity: ["cards", "gold", "stage", "levels", "time", "casts", "ailments"].includes(src.id) ? 2 : 1, tags: [...new Set([...src.tags, ...(TAGS_OF_STAT[stat] ?? [])])], sc: [{ stat, per, src: src.id }] });
+    add({ id: `x-${src.id}-${stat}`, name: `${src.adj} ${STATS[stat].noun}`, family: "scaling", rarity: ["cards", "gold", "stage", "levels", "time", "casts", "ailments", "lost", "twists"].includes(src.id) ? 2 : 1, tags: [...new Set([...src.tags, ...(TAGS_OF_STAT[stat] ?? [])])], sc: [{ stat, per, src: src.id }] });
   }
 }
 
@@ -623,6 +637,21 @@ for (const from of Object.keys(AIL)) {
   }
 }
 
+// Pacts: "more damage" while two things are true at once. They reward a deck that does both.
+{
+  const kinds = Object.keys(AIL);
+  for (let i = 0; i < kinds.length; i++) {
+    for (let j = i + 1; j < kinds.length; j++) {
+      const [a, b] = [kinds[i], kinds[j]];
+      add({ id: `pact-${a}-${b}`, name: `Pact of ${AIL[a]} and ${AIL[b]}`, family: "stance", rarity: 2, tags: [a, b], cd: [{ cond: `both:${a}:${b}`, stat: "more", v: 22 }], text: (l) => `While the boss has both ${AIL[a]} and ${AIL[b]}: ${up(22, l)}% more damage.` });
+    }
+  }
+  for (const [a, b] of [["fury", "haste"], ["fury", "focus"], ["haste", "focus"]]) {
+    const cap = (k) => k[0].toUpperCase() + k.slice(1);
+    add({ id: `pact-${a}-${b}`, name: `Pact of ${cap(a)} and ${cap(b)}`, family: "stance", rarity: 2, tags: [a, b], cd: [{ cond: `stacks:${a}:${b}`, stat: "more", v: 25 }], text: (l) => `While you hold 5 or more of both ${cap(a)} and ${cap(b)}: ${up(25, l)}% more damage.` });
+  }
+}
+
 // Resonances: every card that waits for the same moment may do its thing twice.
 for (const w of WHEN) {
   add({ id: "e-" + w.id, name: `${w.adj} Resonance`, family: "echo", rarity: 2, tags: w.tags, echo: { on: w.id, chance: 35 }, text: (l) => `Everything of yours that says "${w.text}" has a ${Math.min(100, Math.round(scale(35, l)))}% chance to happen twice.` });
@@ -675,6 +704,10 @@ key("clockmaker", "Clockmaker", ["time", "skill"], { s: { timerP: 40, cdr: 25 } 
 key("hourglass", "Hourglass", ["time"], { fl: { enrageLate: 15 } }, (l) => `The boss grows enraged ${up(15, l)} seconds later.`);
 key("headstart", "Head Start", ["time"], { fl: { headStart: 1 }, s: { timerP: 8 } }, (l) => `As the fight starts, every "Every … seconds" card of yours fires once. +${up(8, l)}% faster timed effects.`);
 key("slowburn", "Slow Burn", ["time", "skill"], { fl: { timeSlow: 30 }, more: 40 }, (l) => `Deal ${up(40, l)}% more damage. Your timed cards and skills are 30% slower.`);
+key("spellstrike", "Spellstrike", ["skill"], { fl: { spellstrike: 1 }, s: { skillP: 8 } }, (l) => `Every hit of your skills counts as an attack. +${up(8, l)}% skill damage.`);
+key("arcblade", "Arcane Blade", ["skill", "speed"], { fl: { bladeCast: 1 }, s: { speed: 5 } }, (l) => `Every 5th attack casts one of your skills at random. +${up(5, l)}% attack speed.`);
+key("scars", "Scar Tissue", [], { fl: { heartMore: 25 } }, (l) => `${up(25, l)}% more damage for each heart you have lost.`);
+key("giantslayer", "Giantslayer", [], { fl: { twistMore: 20 } }, (l) => `${up(20, l)}% more damage for each twist the boss has.`);
 key("bottomless", "Bottomless", ["fury", "haste", "focus"], { fl: { stackCap: 15 } }, (l) => `You can hold ${up(15, l)} more Fury, Haste and Focus.`);
 
 // ---------------------------------------------------------------- reading a card

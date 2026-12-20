@@ -12,7 +12,7 @@ const count = (r, k, test = () => true) => r.log.filter((e) => e.k === k && test
 
 describe("the cards", () => {
   it("are many, and no two share a name", () => {
-    expect(CARDS.length).toBeGreaterThanOrEqual(2200);
+    expect(CARDS.length).toBeGreaterThanOrEqual(2500);
     expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
     expect(new Set(CARDS.map((c) => c.name)).size).toBe(CARDS.length);
     for (const family of ["plain", "trigger", "scaling", "stance", "weapon", "keystone", "skill", "mod", "path", "pathcard"]) expect(CARDS.some((c) => c.family === family)).toBe(true);
@@ -39,7 +39,7 @@ describe("the cards", () => {
         expect(DO.some((d) => d.id === t.act) || ["self", "buff", "wild"].includes(t.act), c.id).toBe(true);
       }
       for (const x of c.sc ?? []) expect(WITH.some((w) => w.id === x.src) && STATS[x.stat], c.id).toBeTruthy();
-      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full", "after20", "exposed"].includes(x.cond), c.id).toBe(true);
+      for (const x of c.cd ?? []) expect(WHILE.some((w) => w.id === x.cond) || ["dying", "full", "after20", "exposed"].includes(x.cond) || /^(both|stacks):/.test(x.cond), c.id).toBe(true);
       for (const c2 of [c]) if (c2.needs) expect(CARDS.some((o) => o.id === c2.needs), c.id).toBe(true);
       for (const k of Object.keys(c.s ?? {})) expect(STATS[k], c.id + " " + k).toBeTruthy();
     }
@@ -713,5 +713,37 @@ describe("what outlasts a run", () => {
     expect(meta.runs).toBe(1);
     expect(brag(d)).toMatch(/daily 2026-12-20: beat 2 bosses/);
     expect(JSON.parse(JSON.stringify(meta))).toEqual(meta); // it can be saved
+  });
+});
+
+describe("cards that tie builds together", () => {
+  const L5 = (id) => ({ id, level: 5 });
+  it("fires when an ailment is applied or a stack is gained, without running away", () => {
+    // A sword bleeds on every hit, so a card that waits for Bleed has plenty to do.
+    expect(count(run("sword", [L5("t-apbleed-shield")]), "shield")).toBeGreaterThan(10);
+    expect(count(run("hammer", [L5("t-apbleed-shield")]), "shield")).toBe(0);
+    expect(count(run("hammer", [L5("t-apbleed-shield"), L5("t-hit-bleed")]), "shield")).toBeGreaterThan(3);
+    const haste = (ids) => Math.max(...run("sword", ids).log.filter((e) => e.k === "snap").map((e) => e.st.haste ?? 0));
+    expect(haste([L5("t-hit-fury"), L5("t-gotfury-haste")])).toBeGreaterThan(haste([L5("t-hit-fury")]));
+    // Every ailment feeding every other, and every stack feeding every other: the fight still ends.
+    const loop = ["t-apbleed-burn", "t-apburn-poison", "t-appoison-shock", "t-apshock-chill", "t-apchill-wither", "t-apwither-sunder", "t-apsunder-bleed", "t-gotfury-haste", "t-gothaste-focus", "t-gotfocus-fury", "t-hit-fury", "k-catalyst"].map(L5);
+    const r = run("sword", loop);
+    expect(r.log.at(-1).k).toBe("end");
+    expect(r.log.length).toBeLessThan(60000);
+  });
+
+  it("pays for two things at once, for scars, and for twists", () => {
+    const hit = (ids, b = dummy({ dmg: 0 }), more = {}) => run("hammer", ["k-unbroken", ...ids], b, more).dealt.Hammer;
+    expect(hit(["pact-bleed-burn", L5("t-hit-bleed")]) / hit([L5("t-hit-bleed")])).toBeCloseTo(1, 1); // only one of the two
+    expect(hit(["pact-bleed-burn", L5("t-hit-bleed"), L5("t-hit-burn")]) / hit([L5("t-hit-bleed"), L5("t-hit-burn")])).toBeGreaterThan(1.12);
+    expect(hit(["k-scars"], dummy({ dmg: 0 }), { lost: 2 }) / hit([], dummy({ dmg: 0 }), { lost: 2 })).toBeCloseTo(1.5, 1);
+    expect(hit(["k-scars"]) / hit([])).toBeCloseTo(1, 2);
+    const twisted = dummy({ dmg: 0, affixes: [{ id: "a" }, { id: "b" }] });
+    expect(hit(["k-giantslayer"], twisted) / hit([], twisted)).toBeCloseTo(1.4, 1);
+    // Skills that count as attacks set off cards that wait for a hit; attacks that cast skills cast more of them.
+    const procs = (ids) => count(run("hammer", ["t-hit-shield", "sk-jolt", ...ids], dummy({ dmg: 0 })), "shield");
+    expect(procs(["k-spellstrike"])).toBeGreaterThan(procs([]) * 1.3);
+    const casts = (ids) => count(run("sword", ["sk-meteor", ...ids], dummy({ dmg: 0 })), "skill");
+    expect(casts(["k-arcblade"])).toBeGreaterThan(casts([]) * 2);
   });
 });

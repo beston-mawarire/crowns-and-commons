@@ -280,7 +280,7 @@ export function levelUp(run, id) {
 export function fight(run) {
   if (run.phase !== "ready") return null;
   const boss = bossFor(run);
-  const result = simulate({ weapon: run.weapon, deck: run.deck, boss, seed: (run.seed ^ (run.stage * 7919) ^ Math.imul(run.losses ?? 0, 104729)) >>> 0, gold: run.gold, stage: run.stage });
+  const result = simulate({ weapon: run.weapon, deck: run.deck, boss, seed: (run.seed ^ (run.stage * 7919) ^ Math.imul(run.losses ?? 0, 104729)) >>> 0, gold: run.gold, stage: run.stage, lost: Math.max(0, maxLives(run) - (run.lives ?? maxLives(run))) });
   // For the records: the hardest single blow of the run.
   for (const e of result.log) if ((e.k === "atk" || e.k === "proc" || e.k === "skillhit") && e.v > (run.best?.hit ?? 0)) run.best = { hit: e.v, by: e.from ?? WEAPONS.find((w) => w.id === run.weapon).name };
   const goldPct = run.deck.reduce((sum, c) => sum + (cardById(c.id).s?.gold ?? 0) * (1 + 0.5 * (c.level - 1)), 0);

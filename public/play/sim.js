@@ -36,7 +36,7 @@ export const RULES = {
 };
 
 /** These flags are a fact about the card, not a number that grows with its level. */
-const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro", "ailPlus", "barrage", "headStart", "timeSlow"]);
+const FIXED = new Set(["hpMul", "noCrit", "slow", "hasteCap", "lessDmg", "bleedFast", "burnStays", "selfBurn", "gamble", "dotCrit", "convert", "weaponLess", "noSkills", "allEl", "poisonFast", "skillCost", "echoAll", "cdSlow", "skillLess", "lucky", "takeMore", "bleedHold", "dodgeCrit", "wandEl", "pyro", "ailPlus", "barrage", "headStart", "timeSlow", "spellstrike", "bladeCast"]);
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -96,7 +96,8 @@ export function compile(deck) {
   return out;
 }
 
-export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold = 0, stage = 1 }) {
+export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold = 0, stage = 1, lost = 0 }) {
+  const twists = bossDef.affixes?.length ?? 0;
   const R = RULES;
   const rnd = mulberry(seed);
   const weapon = WEAPONS.find((w) => w.id === weaponId);
@@ -110,7 +111,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   let over = null;
 
   const maxHp = Math.max(10, Math.round((R.hp + (D.s.hp ?? 0)) * (F.hpMul ?? 1)));
-  const hero = { hp: maxHp, max: maxHp, shield: Math.min(maxHp, D.s.shield0 ?? 0), fury: 0, haste: 0, focus: 0, buffs: [], next: 0, swings: 0, hits: 0, first: true, cheated: false, lowFired: false, healedAt: -9, lost: 0, dots: [], casts: 0, mains: 0, clock: 0, ticks: 0, lastCast: -9, lastHurt: -9, combo: 0, nextCrit: false, evade: 0, empower: 0, lastEl: {} };
+  const hero = { hp: maxHp, max: maxHp, shield: Math.min(maxHp, D.s.shield0 ?? 0), fury: 0, haste: 0, focus: 0, buffs: [], next: 0, swings: 0, hits: 0, first: true, cheated: false, lowFired: false, healedAt: -9, lost: 0, dots: [], casts: 0, mains: 0, blade: 0, clock: 0, ticks: 0, lastCast: -9, lastHurt: -9, combo: 0, nextCrit: false, evade: 0, empower: 0, lastEl: {} };
   const boss = { hp: bossDef.hp, max: bossDef.hp, shield: 0, next: bossDef.interval, spells: bossDef.spells.map((s) => ({ ...s, next: s.every * 0.6 })), stun: 0, bleed: 0, burn: 0, poison: 0, shock: 0, chill: 0, wither: 0, sunder: 0, rage: 0, halved: false, stunFree: 0 };
   const skills = F.noSkills ? [] : D.skills.map((sk) => ({ ...sk, next: 0, last: -9, trigAt: -9, reset: false }));
   const AILMENTS = ["bleed", "burn", "poison", "shock", "chill", "wither", "sunder"];
@@ -134,6 +135,8 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       case "fury": case "haste": case "focus": return hero[id];
       case "cards": return D.size;
       case "gold": return gold;
+      case "lost": return lost;
+      case "twists": return twists;
       case "stage": return stage - 1;
       case "armor": return D.s.armor ?? 0;
       case "time": return t;
@@ -160,13 +163,19 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       case "chilled": return boss.chill >= 6;
       case "withered": return boss.wither >= 6;
       case "sundered": return boss.sunder >= 8;
+      default: {
+        // Pacts: two things at once.
+        const [kind, a, b] = cond.split(":");
+        if (kind === "both") return boss[a] >= 1 && boss[b] >= 1;
+        if (kind === "stacks") return hero[a] >= 5 && hero[b] >= 5;
+        return false;
+      }
       case "exposed": return armourNow() < 0;
       case "casting": return t - hero.lastCast <= 2 * lasting();
       case "enraged": return t > enrageAt() || boss.rage > 0;
       case "ailing3": return ailing() >= 3;
       case "unhurt": return t - hero.lastHurt >= 3;
       case "after20": return hero.clock >= 20;
-      default: return false;
     }
   };
   // Timed cards count on a clock of their own, which "faster timed effects" speeds up.
@@ -199,6 +208,8 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     if (F.alch) by(F.alch * ailing());
     if (F.combo) by(F.combo * Math.min(15, hero.combo));
     if (F.minimal) by(F.minimal * Math.max(0, 20 - D.size));
+    if (F.heartMore) by(F.heartMore * lost);
+    if (F.twistMore) by(F.twistMore * twists);
     return m;
   };
   /** What the weapon hits with. A wand can be taught another element; some keystones change everything. */
@@ -272,6 +283,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
         if (extra) inflict(ch.to, extra, ch.name, true);
       }
     }
+    const applied = !chained;
     const cap = R.cap[kind] ? R.cap[kind] + (kind === "shock" ? (F.shockCap ?? 0) : 0) : 0;
     boss[kind] = cap ? Math.min(cap, boss[kind] + n) : boss[kind] + n;
     // Some keystones go off when enough has built up.
@@ -288,6 +300,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
       boss.chill = 0;
       stun(F.freeze, "Frozen Solid");
     }
+    if (applied && !over) fire("ap" + kind);
   }
 
   function stun(secs, from) {
@@ -364,6 +377,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
 
   function gain(kind, n) {
     hero[kind] = Math.min(R.cap.stack + (F.stackCap ?? 0) + (kind === "haste" ? (F.hasteCap ?? 0) : 0), hero[kind] + n);
+    if (n > 0) fire("got" + kind);
   }
 
   // ---- cards that wait for something to happen
@@ -472,7 +486,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
         if (def.leech) heal((did * def.leech) / 100, def.name);
         if (F.skillLeech) heal((did * F.skillLeech) / 100, "Soul Siphon");
         if (F.skillShield) addShield((did * F.skillShield) / 100, "Spellshield", true);
-        if (def.asHit && !over) fire("hit");
+        if ((def.asHit || F.spellstrike) && !over) fire("hit");
       }
       for (const [k, n] of Object.entries(def.ail ?? {})) {
         // A skill taught another element leaves that element's mark instead of its own.
@@ -548,6 +562,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     // Striking more than once: by chance, or every 4th attack for those who hold Barrage.
     if (!isExtra && rnd() * 100 < stat("double")) extras++;
     if (!isExtra && F.barrage && ++hero.mains % 4 === 0) extras += 2;
+    if (!isExtra && F.bladeCast && skills.length && ++hero.blade % 5 === 0) castSkill(skills[Math.floor(rnd() * skills.length)]);
     fire("nth3", hero.swings);
     fire("nth5", hero.swings);
     if (isExtra) extras = before; // an extra attack never earns another
