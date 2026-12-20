@@ -3,7 +3,7 @@
 // kept in this browser; there is no server in this game.
 
 import { CARDS, WEAPONS, RARITY, WORDS, MAX_LEVEL, cardById, describe } from "./cards.js";
-import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight, buy, mend, priceOf, heartCost, taunt } from "./run.js";
+import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight, buy, mend, priceOf, heartCost, taunt, sell, sellValue, ROUTES, roundsOf } from "./run.js";
 import { compile, RULES } from "./sim.js";
 import { FEATS, newMeta, afterFight, afterRun, brag } from "./meta.js";
 import { play, isMuted, setMuted } from "./sound.js";
@@ -105,6 +105,17 @@ function cardFace(card, level, opts = {}) {
     <span class="card-text">${esc(describe(card, shown))}</span>
     <span class="card-foot">${RARITY[card.rarity]}${owned ? ` · level ${owned} to ${owned + 1}` : ""}</span>
     </button>`;
+}
+
+/** A road to the next boss: what it gives, and what it takes. */
+function routeFace(id, i) {
+  const r = ROUTES.find((x) => x.id === id);
+  return `<button class="card road-card ${id === "kings" ? "r0" : "r1"}" style="--i:${i}" data-do="pick" data-i="${i}">
+    <span class="card-top"><span class="card-suit">${icon("path")}</span><span class="card-kind">Road</span><span class="card-lv"></span></span>
+    <span class="card-art">${icon("path", "big")}</span>
+    <span class="card-name">${r.name}</span>
+    <span class="card-text"><span class="boon">${r.boon}</span><b>${r.cost}</b></span>
+    <span class="card-foot">${id === "kings" ? "The safe way" : "A bargain"}</span></button>`;
 }
 
 function weaponFace(w, i) {
@@ -215,28 +226,31 @@ function draft() {
   const run = S.run;
   const picking = run.phase === "draft";
   const first = run.offer[0]?.weapon;
-  const fork = run.offer[0]?.path;
+  const fork = run.offer[0]?.path || run.offer[0]?.route;
+  const roads = !!run.offer[0]?.route;
+  const taken = ROUTES.find((x) => x.id === run.route && x.id !== "kings");
   const cost = rerollCost(run);
   const head = `<header class="bar"><button class="link" data-do="title">Menu</button>
-    <span class="steps" aria-label="Choice ${Math.min(run.round, RUN.rounds)} of ${RUN.rounds}">${Array.from({ length: RUN.rounds }, (_, i) => `<i class="${i + 1 < run.round ? "done" : i + 1 === run.round && picking ? "now" : ""}"></i>`).join("")}</span>
+    <span class="steps" aria-label="Choice ${Math.min(run.round, roundsOf(run))} of ${roundsOf(run)}">${Array.from({ length: roundsOf(run) }, (_, i) => `<i class="${i + 1 < run.round ? "done" : i + 1 === run.round && picking ? "now" : ""}"></i>`).join("")}</span>
     <span class="purse">${run.tier ? `<span class="crownmark" title="Crown ${run.tier}">${icon("keystone")}${run.tier}</span>` : ""}${hearts(run)}<span class="gold">${icon("gold")}<b>${run.gold}</b></span></span></header>`;
   let body;
   if (picking) {
-    body = `<h2>${first ? "Choose your weapon" : fork ? "Choose your path" : `Choose a card`}</h2>
+    body = `<h2>${first ? "Choose your weapon" : roads ? "Choose your road" : fork ? "Choose your path" : `Choose a card`}</h2>
       <div class="offer">${run.offer
         .map((o, i) => {
           if (o.weapon) return weaponFace(weaponOf(o.weapon), i);
+          if (o.route) return routeFace(o.route, i);
           const mine = run.deck.find((c) => c.id === o.card);
           return cardFace(cardById(o.card), 1, { act: "pick", i, owned: mine?.level ?? 0, cls: S.seen.has(o.card) ? "" : "" });
         })
         .join("")}</div>
-      ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
+      ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : roads ? `<p class="quiet centre">How you reach the next boss. It lasts until that boss falls.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
   } else {
     body = `<h2>Your deck is ready</h2>${bossLine(run)}${buildSheet(run)}
       <div class="row"><button class="btn big" data-do="fight">Fight</button></div>
       <button class="dare ${run.taunt ? "on" : ""}" data-do="taunt" aria-pressed="${!!run.taunt}">${icon("skull")}<span><b>${run.taunt ? "Taunted" : "Taunt the boss"}</b><small>It has ${Math.round((RUN.taunt.hp - 1) * 100)}% more health and hits ${Math.round((RUN.taunt.dmg - 1) * 100)}% harder. Its bounty is paid twice.</small></span></button>`;
   }
-  return `<main class="draft">${head}${road(run)}${picking && !first ? bossLine(run) : ""}${body}${first ? "" : pedlar(run)}${deckDrawer(run, !picking)}</main>`;
+  return `<main class="draft">${head}${road(run)}${picking && !first ? bossLine(run) : ""}${taken && !roads ? `<p class="taken"><b>${taken.name}.</b> ${taken.boon} ${taken.cost}</p>` : ""}${body}${first ? "" : pedlar(run)}${deckDrawer(run, !picking)}</main>`;
 }
 
 function codex() {
@@ -259,7 +273,8 @@ function sheet() {
   const words = Object.keys(WORDS).filter((w) => text.includes(w));
   let buy = "";
   if (mine && (run.phase === "draft" || run.phase === "ready") && S.screen === "draft") {
-    buy = mine.level >= MAX_LEVEL ? `<p class="quiet">This card is at its highest level.</p>` : `<p class="next">Level ${mine.level + 1}: ${esc(describe(card, mine.level + 1))}</p><button class="btn" data-do="level" data-id="${card.id}" ${run.gold >= levelCost(mine.level) ? "" : "disabled"}>Level up<small>${levelCost(mine.level)} gold (you have ${run.gold})</small></button>`;
+    const sale = card.family === "path" ? "" : `<button class="link sell" data-do="sell" data-id="${card.id}">Sell it for ${sellValue(run, card.id)} gold</button>`;
+    buy = sale + (mine.level >= MAX_LEVEL ? `<p class="quiet">This card is at its highest level.</p>` : `<p class="next">Level ${mine.level + 1}: ${esc(describe(card, mine.level + 1))}</p><button class="btn" data-do="level" data-id="${card.id}" ${run.gold >= levelCost(mine.level) ? "" : "disabled"}>Level up<small>${levelCost(mine.level)} gold (you have ${run.gold})</small></button>`);
   }
   return `<div class="veil" data-do="close"><aside class="sheet r${card.rarity}" role="dialog" aria-label="${esc(card.name)}">
     <span class="card-top"><span class="card-suit">${icon(suitOf(card))}</span><span class="card-kind">${SUIT_NAME[card.family]} · ${RARITY[card.rarity]}</span><span class="card-lv">${ROMAN[level] ?? level}</span></span><h3>${esc(card.name)}</h3><p class="card-text">${esc(text)}</p>
@@ -681,6 +696,7 @@ document.addEventListener("click", (e) => {
       return;
     }
     case "taunt": taunt(run); play("stun"); save(); break;
+    case "sell": if (!confirm("Sell this card? It leaves your deck.")) return; if (!sell(run, d.id)) play("coin"); S.sheet = null; save(); break;
     case "shoptoggle": S.shopOpen = !b.closest("details").open; return;
     case "skip": skip(run); notice(); save(); break;
     case "reroll": reroll(run); notice(); save(); break;

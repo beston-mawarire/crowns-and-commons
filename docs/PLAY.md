@@ -29,6 +29,25 @@ and they do the fighting.
    more choices, and fight the same boss again. With none left the run is over.
 6. Beat **twelve bosses** to win; after that you may carry on for as long as you last.
 
+## Roads
+
+After every boss, before anything else, you choose your **road** to the next one. The
+King's Road gives nothing and takes nothing. Beside it are two others, different each
+time, and each gives something and takes something:
+
+| Road | Gives | Takes |
+| --- | --- | --- |
+| The Black Market | 3 more cards at the pedlar, everything a quarter cheaper | the boss has 20% more health |
+| The Shrine | your first choice is between three keystones | four choices instead of six |
+| The Forge | your two lowest cards go up a level | four choices instead of six |
+| The Gauntlet | win, and a lost heart returns (or 10 gold) | the boss has one more twist |
+| The Hoard | gold at once: 10, and 2 more for every boss beaten | the boss hits 20% harder |
+| The Library | eight choices instead of six | each is between two cards, not three |
+| The Blood Gate | your three highest cards go up a level | you lose a heart |
+
+A card can also be **sold** back for half its worth (tap it in your deck), to raise gold or
+to keep a deck small. A path cannot be sold.
+
 ## Twists, crowns and the daily run
 
 - From the third boss on, every boss has a **twist**: Armoured, Warded, Colossal, Frenzied,

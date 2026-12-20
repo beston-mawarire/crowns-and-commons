@@ -53,6 +53,28 @@ export const RUN = {
   tier: { hp: 0.1, dmg: 0.06, max: 10 },
 };
 
+/**
+ * Roads. After every boss you choose how to reach the next one: the plain road, or one of two
+ * others that each give something and take something. `now` happens as you set out; the rest
+ * is read wherever it matters (choices, wares, the boss, the purse).
+ */
+export const ROUTES = [
+  { id: "kings", name: "The King's Road", boon: "Nothing to gain.", cost: "Nothing to lose." },
+  { id: "market", name: "The Black Market", boon: "The pedlar lays out 3 more cards, and everything is a quarter cheaper.", cost: "The boss has 20% more health.", hp: 1.2,
+    now: (run) => run.shop.push(...draw(run, 3).map((card) => ({ card, sold: false }))) },
+  { id: "shrine", name: "The Shrine", boon: "Your first choice is between three keystones.", cost: "Four choices instead of six.", rounds: -2 },
+  { id: "forge", name: "The Forge", boon: "Your two lowest cards go up a level at once.", cost: "Four choices instead of six.", rounds: -2,
+    now: (run) => run.deck.filter((c) => c.level < MAX_LEVEL).sort((a, b) => a.level - b.level).slice(0, 2).forEach((c) => c.level++) },
+  { id: "gauntlet", name: "The Gauntlet", boon: "Win, and a lost heart returns (or 10 gold, if you have them all).", cost: "The boss has one more twist.", twists: 1 },
+  { id: "hoard", name: "The Hoard", boon: "Gold, now: 10, and 2 more for every boss beaten.", cost: "The boss hits 20% harder.", dmg: 1.2, now: (run) => (run.gold += 10 + 2 * (run.stage - 1)) },
+  { id: "library", name: "The Library", boon: "Eight choices instead of six.", cost: "Each is between two cards, not three.", rounds: 2, offer: 2 },
+  { id: "bloodgate", name: "The Blood Gate", boon: "Your three highest cards go up a level at once.", cost: "You lose a heart.", needs: (run) => run.lives > 1,
+    now: (run) => { run.lives--; run.deck.filter((c) => c.level < MAX_LEVEL).sort((a, b) => b.level - a.level).slice(0, 3).forEach((c) => c.level++); } },
+];
+const routeOf = (run) => ROUTES.find((r) => r.id === run.route) ?? ROUTES[0];
+/** How many choices this stage has, by the road taken. */
+export const roundsOf = (run) => RUN.rounds + (routeOf(run).rounds ?? 0);
+
 /** Twists a boss can have. Each changes the boss it lands on; `text` is what the player is told. */
 export const AFFIXES = [
   { id: "armoured", name: "Armoured", text: "+40 Armour.", apply: (b) => (b.armor += 40) },
@@ -103,6 +125,10 @@ export function bossFor(run, stage = run.stage) {
   const tier = run.tier ?? 0;
   const scale = RUN.boss.dmg * RUN.boss.dmgGrow ** (stage - 1) * RUN.boss.lapDmg ** lap * (1 + RUN.tier.dmg * tier);
   const boss = { ...def, spells: [...def.spells], stage, scale, hp: Math.round(RUN.boss.hp * def.hp * RUN.boss.hpGrow ** (stage - 1) * RUN.boss.lapHp ** lap * (1 + RUN.tier.hp * tier)), dmg: def.dmg * scale, affixes: [] };
+  // The road taken to this boss may have made it worse.
+  const route = stage === run.stage ? routeOf(run) : ROUTES[0];
+  if (route.hp) boss.hp = Math.round(boss.hp * route.hp);
+  if (route.dmg) (boss.dmg *= route.dmg), (boss.scale *= route.dmg);
   // A taunted boss is tougher. Only the boss in front of you can be taunted.
   if (run.taunt && stage === run.stage) {
     boss.hp = Math.round(boss.hp * RUN.taunt.hp);
@@ -116,7 +142,7 @@ export function bossFor(run, stage = run.stage) {
     const two = RUN.affixTwo - (tier >= 6 ? 3 : 0);
     const dice = mulberry((run.seed ^ Math.imul(stage, 0x85ebca6b)) >>> 0);
     const pool = [...AFFIXES];
-    for (let n = stage >= two ? 2 : stage >= from ? 1 : 0; n > 0; n--) {
+    for (let n = (stage >= two ? 2 : stage >= from ? 1 : 0) + (route.twists ?? 0); n > 0; n--) {
       const affix = pool.splice(Math.floor(dice() * pool.length), 1)[0];
       affix.apply(boss);
       boss.affixes.push({ id: affix.id, name: affix.name, text: affix.text });
@@ -159,11 +185,19 @@ export function opensAt(card) {
 function deal(run) {
   if (run.stage === 1 && run.round === 1) return void (run.offer = WEAPONS.map((w) => ({ weapon: w.id })));
   const owned = new Map(run.deck.map((c) => [c.id, c.level]));
+  // After every boss, before anything else: which road to the next one. The plain road is always there.
+  if (run.stage >= 2 && run.round === 1 && !run.routed) {
+    const others = ROUTES.slice(1).filter((r) => !r.needs || r.needs(run));
+    const two = [];
+    while (two.length < 2 && others.length) two.push(others.splice(Math.floor(roll(run) * others.length), 1)[0]);
+    return void (run.offer = [ROUTES[0], ...two].map((r) => ({ route: r.id })));
+  }
   // After the first boss comes one choice that is not a card like the others: a path.
   if (run.stage === 2 && run.round === 1 && !run.deck.some((c) => cardById(c.id)?.family === "path")) {
     return void (run.offer = CARDS.filter((c) => c.family === "path" && c.weapon === run.weapon).map((c) => ({ card: c.id, path: true })));
   }
-  run.offer = draw(run, RUN.offer, run.round === 1 && run.stage >= RUN.keystoneFrom).map((card) => ({ card }));
+  const shrine = run.route === "shrine" && run.round === 1;
+  run.offer = draw(run, routeOf(run).offer ?? RUN.offer, shrine ? "all" : run.round === 1 && run.stage >= RUN.keystoneFrom).map((card) => ({ card }));
 }
 
 /** Draw cards the way the run offers them: weighted by rarity, by what the deck is about, and by what it already holds. */
@@ -180,7 +214,7 @@ function draw(run, count, keystoneFirst = false) {
   const out = [];
   for (let i = 0; i < count && pool.length; i++) {
     // The spoils of a boss: one of the first three is always a keystone.
-    const from = i === 0 && keystoneFirst && pool.some((x) => x.c.rarity === 3) ? pool.filter((x) => x.c.rarity === 3) : pool;
+    const from = (i === 0 || keystoneFirst === "all") && keystoneFirst && pool.some((x) => x.c.rarity === 3) ? pool.filter((x) => x.c.rarity === 3) : pool;
     let at = roll(run) * from.reduce((sum, x) => sum + x.weight, 0);
     let index = pool.indexOf(from.find((x) => (at -= x.weight) < 0) ?? from.at(-1));
     if (index < 0) index = pool.length - 1;
@@ -192,7 +226,20 @@ function draw(run, count, keystoneFirst = false) {
 
 // ---------------------------------------------------------------- the pedlar
 
-export const priceOf = (run, id) => Math.round(RUN.shop.price[cardById(id).rarity] + RUN.shop.perStage * (run.stage - 1));
+export const priceOf = (run, id) => Math.max(1, Math.round((RUN.shop.price[cardById(id).rarity] + RUN.shop.perStage * (run.stage - 1)) * (run.route === "market" ? 0.75 : 1)));
+
+/** Sell a card back for half its price. A path, once chosen, is yours for good. */
+export const sellValue = (run, id) => Math.max(1, Math.floor((RUN.shop.price[cardById(id).rarity] * (1 + 0.5 * ((run.deck.find((c) => c.id === id)?.level ?? 1) - 1))) / 2));
+export function sell(run, id) {
+  if (run.phase !== "draft" && run.phase !== "ready") return "The pedlar only trades between fights.";
+  const at = run.deck.findIndex((c) => c.id === id);
+  if (at < 0) return "You do not hold that card.";
+  if (cardById(id).family === "path") return "Your path cannot be sold.";
+  // Cards that need this one would be dead weight, but they stay: that is the seller's lookout.
+  run.gold += sellValue(run, id);
+  run.deck.splice(at, 1);
+  return null;
+}
 export const heartCost = (run) => RUN.shop.heart.base + RUN.shop.heart.stage * (run.stage - 1);
 const maxLives = (run) => RUN.lives - ((run.tier ?? 0) >= 8 ? 1 : 0);
 
@@ -239,7 +286,7 @@ export function mend(run) {
 
 const advance = (run) => {
   run.round++;
-  if (run.round > RUN.rounds) (run.phase = "ready"), (run.offer = []);
+  if (run.round > roundsOf(run)) (run.phase = "ready"), (run.offer = []);
   else deal(run);
 };
 
@@ -248,6 +295,15 @@ export function pick(run, index) {
   if (run.phase !== "draft") return "There is nothing to choose right now.";
   const o = run.offer[index];
   if (!o) return "That is not one of the choices.";
+  if (o.route) {
+    // Setting out: the road is chosen, what it gives is given, and the first cards are dealt.
+    run.route = o.route;
+    run.routed = true;
+    routeOf(run).now?.(run);
+    deal(run);
+    if (run.round > roundsOf(run)) (run.phase = "ready"), (run.offer = []);
+    return null;
+  }
   if (o.weapon) run.weapon = o.weapon;
   else {
     const mine = run.deck.find((c) => c.id === o.card);
@@ -264,6 +320,7 @@ export function skip(run) {
   if (run.phase !== "draft") return "There is nothing to choose right now.";
   if (run.offer[0]?.weapon) return "You need a weapon.";
   if (run.offer[0]?.path) return "You need a path.";
+  if (run.offer[0]?.route) return "Choose a road first.";
   run.gold += RUN.skipGold;
   advance(run);
   return null;
@@ -274,7 +331,7 @@ export const levelCost = (level) => RUN.level * level;
 
 /** Pay for three different choices. */
 export function reroll(run) {
-  if (run.phase !== "draft" || run.offer[0]?.weapon || run.offer[0]?.path) return "There is nothing to reroll.";
+  if (run.phase !== "draft" || run.offer[0]?.weapon || run.offer[0]?.path || run.offer[0]?.route) return "There is nothing to reroll.";
   const cost = rerollCost(run);
   if (run.gold < cost) return `A reroll costs ${cost} gold.`;
   run.gold -= cost;
@@ -313,6 +370,10 @@ export function fight(run) {
     if (result.found) items.push(["Found in the fight", result.found]);
     if (result.time < RUN.swift.under) items.push(["Swift kill", RUN.swift.gold]);
     if (result.heroHp >= result.heroMax * RUN.clean.above) items.push(["Barely scratched", RUN.clean.gold]);
+    if (run.route === "gauntlet") {
+      if (run.lives < maxLives(run)) run.lives++;
+      else items.push(["The Gauntlet", 10]);
+    }
     const interest = Math.min(RUN.interest.max, Math.floor(run.gold / RUN.interest.per));
     if (interest) items.push(["Interest on your gold", interest]);
   }
@@ -323,6 +384,8 @@ export function fight(run) {
     run.kills++;
     run.gold += reward;
     run.stage++;
+    run.route = null;
+    run.routed = false;
     run.round = 1;
     run.rerolls = 0;
     run.phase = "draft";
@@ -333,7 +396,7 @@ export function fight(run) {
     run.lives = (run.lives ?? 1) - 1;
     if (run.lives > 0) {
       // Regroup: a few more choices, then the same boss again.
-      run.round = RUN.rounds - RUN.regroup + 1;
+      run.round = roundsOf(run) - RUN.regroup + 1;
       run.rerolls = 0;
       run.phase = "draft";
       deal(run);

@@ -19,6 +19,7 @@ for (let i = 0; i < runs; i++) {
       if (r.log.at(-1).timeout) timeouts++;
       continue;
     }
+    if (run.offer[0].route) { pick(run, policy === "random" ? 0 : Math.floor(Math.random() * run.offer.length)); continue; }
     if (run.offer[0].weapon) { pick(run, forced ? run.offer.findIndex((o) => o.weapon === forced) : i % 3); continue; }
     if (policy !== "random") for (const c of [...run.deck].sort((a, b) => b.level - a.level)) while (c.level < 5 && run.gold >= levelCost(c.level) && policy === "upgrade") levelUp(run, c.id);
     let choice = Math.floor((run.rolls * 2654435761 % 1000) / 1000 * run.offer.length);

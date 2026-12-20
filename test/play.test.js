@@ -206,6 +206,9 @@ describe("a run", () => {
     expect(won.win).toBe(true);
     expect(won.reward).toBeGreaterThanOrEqual(RUN.winGold.base + RUN.winGold.stage);
     expect(r).toMatchObject({ stage: 2, round: 1, phase: "draft", gold: won.reward, kills: 1 });
+    expect(r.offer.every((o) => o.route)).toBe(true); // first, which road to the next boss
+    expect(r.offer[0].route).toBe("kings");
+    pick(r, 0);
     expect(r.offer.every((o) => o.card)).toBe(true); // the weapon is only ever chosen once
     for (let i = 0; i < 6; i++) expect(pick(r, 1)).toBeNull();
     expect(r.phase).toBe("ready");
@@ -429,6 +432,7 @@ describe("skills, elements and paths", () => {
           expect(skip(r)).toBeTruthy();
         } else {
           for (const o of r.offer) {
+            if (!o.card) continue; // a choice of road
             const c = cardById(o.card);
             expect(c.family, c.id).not.toBe("path");
             if (c.needs) expect(held.has(c.needs), c.id).toBe(true);
@@ -784,5 +788,96 @@ describe("the purse and the taunt", () => {
     taunt(bold);
     taunt(bold);
     expect(bold.taunt).toBe(false); // it can be taken back
+  });
+});
+
+describe("roads, and selling", () => {
+  const toStage2 = (seed) => {
+    const r = newRun(seed);
+    pick(r, 0);
+    while (r.phase === "draft") skip(r);
+    r.deck = [{ id: "s-dmg", level: 5 }, { id: "s-speed", level: 5 }, { id: "s-crit", level: 4 }, { id: "s-hp", level: 2 }, { id: "s-armor", level: 1 }];
+    fight(r);
+    return r;
+  };
+  const take = (r, id) => {
+    r.offer = [{ route: "kings" }, { route: id }];
+    return pick(r, 1);
+  };
+
+  it("offers the plain road and two others after every boss, and each gives and takes what it says", async () => {
+    const { RUN, ROUTES, roundsOf, bossFor: at, priceOf } = await import("../public/play/run.js");
+    const r = toStage2(31);
+    expect(r).toMatchObject({ stage: 2, round: 1, phase: "draft" });
+    expect(r.offer).toHaveLength(3);
+    expect(r.offer[0]).toEqual({ route: "kings" });
+    expect(new Set(r.offer.map((o) => o.route)).size).toBe(3);
+    expect(reroll(r)).toBeTruthy();
+    expect(skip(r)).toBeTruthy();
+    for (const road of ROUTES) expect(road.boon && road.cost, road.id).toBeTruthy();
+    const plain = at(toStage2(31));
+
+    const market = toStage2(31);
+    const wares = market.shop.length;
+    const before = priceOf(market, market.shop[0].card);
+    take(market, "market");
+    expect(market.shop).toHaveLength(wares + 3);
+    expect(priceOf(market, market.shop[0].card)).toBeLessThan(before);
+    expect(at(market).hp).toBe(Math.round(plain.hp * 1.2));
+
+    const shrine = toStage2(31);
+    take(shrine, "shrine");
+    expect(roundsOf(shrine)).toBe(RUN.rounds - 2);
+    expect(shrine.offer.every((o) => o.path)).toBe(true); // the path still comes first, after the first boss
+    shrine.stage = 5; shrine.round = 1; shrine.offer = [{ route: "kings" }, { route: "shrine" }]; shrine.routed = false;
+    pick(shrine, 1);
+    expect(shrine.offer.map((o) => cardById(o.card).rarity)).toEqual([3, 3, 3]);
+
+    const forge = toStage2(31);
+    take(forge, "forge");
+    expect(forge.deck.map((c) => c.level)).toEqual([5, 5, 4, 3, 2]);
+
+    const hoard = toStage2(31);
+    const gold = hoard.gold;
+    take(hoard, "hoard");
+    expect(hoard.gold).toBe(gold + 12);
+    expect(at(hoard).dmg).toBeCloseTo(plain.dmg * 1.2, 5);
+
+    const library = toStage2(31);
+    take(library, "library");
+    expect(roundsOf(library)).toBe(RUN.rounds + 2);
+    pick(library, 0); // the path
+    expect(library.offer).toHaveLength(2);
+
+    const gate = toStage2(31);
+    take(gate, "bloodgate");
+    expect(gate.lives).toBe(RUN.lives - 1);
+    expect(gate.deck.map((c) => c.level)).toEqual([5, 5, 5, 3, 2]);
+
+    const gauntlet = toStage2(31);
+    gauntlet.lives = 2;
+    take(gauntlet, "gauntlet");
+    expect(at(gauntlet).affixes).toHaveLength(plain.affixes.length + 1);
+    for (let guard = 0; guard < 20 && gauntlet.phase === "draft"; guard++) if (skip(gauntlet)) pick(gauntlet, 0);
+    gauntlet.deck.forEach((c) => (c.level = 5));
+    if (fight(gauntlet).win) {
+      expect(gauntlet.lives).toBe(3);
+      expect(gauntlet).toMatchObject({ route: null, routed: false }); // and the next road is yet to be chosen
+      expect(gauntlet.offer[0]).toEqual({ route: "kings" });
+    }
+  });
+
+  it("buys a card back for half its worth, but never a path", async () => {
+    const { sell, sellValue } = await import("../public/play/run.js");
+    const r = toStage2(31);
+    r.deck.push({ id: "p-fencer", level: 1 });
+    const gold = r.gold;
+    const worth = sellValue(r, "s-dmg");
+    expect(worth).toBeGreaterThan(sellValue(r, "s-armor")); // levels are worth something
+    expect(sell(r, "s-dmg")).toBeNull();
+    expect(r.gold).toBe(gold + worth);
+    expect(r.deck.some((c) => c.id === "s-dmg")).toBe(false);
+    expect(sell(r, "s-dmg")).toBeTruthy();
+    expect(sell(r, "p-fencer")).toBeTruthy();
   });
 });
