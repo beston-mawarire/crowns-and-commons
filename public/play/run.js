@@ -35,7 +35,30 @@ export const RUN = {
   boss: { hp: 175, dmg: 0.64, hpGrow: 1.42, dmgGrow: 1.17, lapHp: 2.5, lapDmg: 1.5 },
   /** Beat this many bosses and the run is won. After that it can go on, endlessly. */
   crown: 12,
+  /** Hearts. A lost fight costs one; with any left you regroup (a few more choices) and fight that boss again. */
+  lives: 3,
+  regroup: 3,
+  /** The pedlar: this many cards for sale after every boss, priced by rarity plus a little for each boss beaten. */
+  shop: { size: 4, price: [5, 8, 13, 21], perStage: 0.5, heart: { base: 14, stage: 2 } },
+  /** Bosses gain a twist from this boss on, and a second from the later one. */
+  affixFrom: 3,
+  affixTwo: 8,
+  /** Each crown of difficulty: this much more boss health and damage. The highest crown is the last. */
+  tier: { hp: 0.1, dmg: 0.06, max: 10 },
 };
+
+/** Twists a boss can have. Each changes the boss it lands on; `text` is what the player is told. */
+export const AFFIXES = [
+  { id: "armoured", name: "Armoured", text: "+40 Armour.", apply: (b) => (b.armor += 40) },
+  { id: "warded", name: "Warded", text: "+40 Resistance.", apply: (b) => (b.resist += 40) },
+  { id: "colossal", name: "Colossal", text: "30% more health.", apply: (b) => (b.hp = Math.round(b.hp * 1.3)) },
+  { id: "frenzied", name: "Frenzied", text: "Attacks 25% faster.", apply: (b) => (b.interval *= 0.8) },
+  { id: "brutal", name: "Brutal", text: "Its blows hit 25% harder.", apply: (b) => (b.dmg *= 1.25) },
+  { id: "regenerating", name: "Regenerating", text: "Heals a little every 5 seconds.", apply: (b) => (b.spells = [...b.spells, { name: "Regrowth", every: 5, heal: 3 }]) },
+  { id: "steadfast", name: "Steadfast", text: "Stuns on it last half as long.", apply: (b) => (b.stunResist = 0.5) },
+  { id: "purging", name: "Purging", text: "Every 8 seconds it shakes off half of every ailment.", apply: (b) => (b.spells = [...b.spells, { name: "Purge", every: 8, purge: 0.5 }]) },
+  { id: "impatient", name: "Impatient", text: "Grows enraged 20 seconds sooner.", apply: (b) => (b.enrageEarly = 20) },
+];
 
 /** Every boss, before it is scaled to the stage. `dmg` and spell damage are for stage 1. */
 export const BOSSES = [
@@ -66,17 +89,33 @@ function mulberry(seed) {
 /** The run's own dice: the same seed and the same choices always give the same run. */
 const roll = (run) => mulberry((run.seed ^ Math.imul(++run.rolls, 0x9e3779b1)) >>> 0)();
 
-/** The boss waiting at the end of a stage, scaled to it. */
+/** The boss waiting at the end of a stage, scaled to it, with its twists. */
 export function bossFor(run, stage = run.stage) {
   const order = run.bosses;
   const def = BOSSES.find((b) => b.id === order[(stage - 1) % order.length]);
   const lap = Math.floor((stage - 1) / order.length); // after every boss has been met once, they come round again, harder
-  const scale = RUN.boss.dmg * RUN.boss.dmgGrow ** (stage - 1) * RUN.boss.lapDmg ** lap;
-  return { ...def, stage, scale, hp: Math.round(RUN.boss.hp * def.hp * RUN.boss.hpGrow ** (stage - 1) * RUN.boss.lapHp ** lap), dmg: def.dmg * scale };
+  const tier = run.tier ?? 0;
+  const scale = RUN.boss.dmg * RUN.boss.dmgGrow ** (stage - 1) * RUN.boss.lapDmg ** lap * (1 + RUN.tier.dmg * tier);
+  const boss = { ...def, spells: [...def.spells], stage, scale, hp: Math.round(RUN.boss.hp * def.hp * RUN.boss.hpGrow ** (stage - 1) * RUN.boss.lapHp ** lap * (1 + RUN.tier.hp * tier)), dmg: def.dmg * scale, affixes: [] };
+  // Twists are the same every time you look at this boss: they depend on the run and the stage, not on dice already thrown.
+  if (run.seed !== undefined) {
+    const from = RUN.affixFrom - (tier >= 3 ? 1 : 0);
+    const two = RUN.affixTwo - (tier >= 6 ? 3 : 0);
+    const dice = mulberry((run.seed ^ Math.imul(stage, 0x85ebca6b)) >>> 0);
+    const pool = [...AFFIXES];
+    for (let n = stage >= two ? 2 : stage >= from ? 1 : 0; n > 0; n--) {
+      const affix = pool.splice(Math.floor(dice() * pool.length), 1)[0];
+      affix.apply(boss);
+      boss.affixes.push({ id: affix.id, name: affix.name, text: affix.text });
+    }
+  }
+  return boss;
 }
 
-export function newRun(seed = (Math.random() * 2 ** 31) >>> 0) {
-  const run = { v: 1, seed, rolls: 0, stage: 1, round: 1, weapon: null, deck: [], gold: RUN.startGold, rerolls: 0, offer: [], bosses: [], phase: "draft", last: null, kills: 0, picked: 0 };
+export function newRun(seed = (Math.random() * 2 ** 31) >>> 0, opts = {}) {
+  const tier = Math.max(0, Math.min(RUN.tier.max, opts.tier ?? 0));
+  const run = { v: 1, seed, rolls: 0, stage: 1, round: 1, weapon: null, deck: [], gold: RUN.startGold, rerolls: 0, offer: [], bosses: [], phase: "draft", last: null, kills: 0, picked: 0,
+    tier, daily: opts.daily ?? null, lives: RUN.lives - (tier >= 8 ? 1 : 0), losses: 0, shop: [], best: { hit: 0, by: "" }, spent: 0 };
   // The bosses come in a different order every run.
   const pool = BOSSES.map((b) => b.id);
   while (pool.length) run.bosses.push(pool.splice(Math.floor(roll(run) * pool.length), 1)[0]);
@@ -106,12 +145,18 @@ export function opensAt(card) {
 /** Put three choices on the table. */
 function deal(run) {
   if (run.stage === 1 && run.round === 1) return void (run.offer = WEAPONS.map((w) => ({ weapon: w.id })));
-  const mine = tagsOf(run);
   const owned = new Map(run.deck.map((c) => [c.id, c.level]));
   // After the first boss comes one choice that is not a card like the others: a path.
   if (run.stage === 2 && run.round === 1 && !run.deck.some((c) => cardById(c.id)?.family === "path")) {
     return void (run.offer = CARDS.filter((c) => c.family === "path" && c.weapon === run.weapon).map((c) => ({ card: c.id, path: true })));
   }
+  run.offer = draw(run, RUN.offer, run.round === 1 && run.stage >= RUN.keystoneFrom).map((card) => ({ card }));
+}
+
+/** Draw cards the way the run offers them: weighted by rarity, by what the deck is about, and by what it already holds. */
+function draw(run, count, keystoneFirst = false) {
+  const mine = tagsOf(run);
+  const owned = new Map(run.deck.map((c) => [c.id, c.level]));
   // Skill cards wait for their skill, and path cards for their path.
   const open = (c) => c.family !== "path" && (!c.weapon || c.weapon === run.weapon) && (!c.needs || owned.has(c.needs));
   const pool = CARDS.filter((c) => open(c) && (owned.has(c.id) || opensAt(c) <= run.stage) && (owned.get(c.id) ?? 0) < MAX_LEVEL).map((c) => {
@@ -119,16 +164,57 @@ function deal(run) {
     const shared = Math.min(3, c.tags.filter((x) => mine.has(x)).length);
     return { c, weight: (w.base + w.stage * (run.stage - 1)) * (1 + RUN.kinship * shared) * (c.needs ? RUN.own : c.weapon ? 3 : 1) * (owned.has(c.id) ? 2.5 : 1) };
   });
-  run.offer = [];
-  for (let i = 0; i < RUN.offer && pool.length; i++) {
+  const out = [];
+  for (let i = 0; i < count && pool.length; i++) {
     // The spoils of a boss: one of the first three is always a keystone.
-    const from = i === 0 && run.round === 1 && run.stage >= RUN.keystoneFrom && pool.some((x) => x.c.rarity === 3) ? pool.filter((x) => x.c.rarity === 3) : pool;
+    const from = i === 0 && keystoneFirst && pool.some((x) => x.c.rarity === 3) ? pool.filter((x) => x.c.rarity === 3) : pool;
     let at = roll(run) * from.reduce((sum, x) => sum + x.weight, 0);
     let index = pool.indexOf(from.find((x) => (at -= x.weight) < 0) ?? from.at(-1));
     if (index < 0) index = pool.length - 1;
-    run.offer.push({ card: pool[index].c.id });
+    out.push(pool[index].c.id);
     pool.splice(index, 1);
   }
+  return out;
+}
+
+// ---------------------------------------------------------------- the pedlar
+
+export const priceOf = (run, id) => Math.round(RUN.shop.price[cardById(id).rarity] + RUN.shop.perStage * (run.stage - 1));
+export const heartCost = (run) => RUN.shop.heart.base + RUN.shop.heart.stage * (run.stage - 1);
+const maxLives = (run) => RUN.lives - ((run.tier ?? 0) >= 8 ? 1 : 0);
+
+/** New wares after every boss. They stay until the next boss falls. */
+function stock(run) {
+  run.shop = draw(run, RUN.shop.size).map((card) => ({ card, sold: false }));
+}
+
+/** Buy one of the pedlar's cards. One you already hold goes up a level. */
+export function buy(run, index) {
+  if (run.phase !== "draft" && run.phase !== "ready") return "The pedlar only trades between fights.";
+  const item = run.shop?.[index];
+  if (!item || item.sold) return "That is not for sale.";
+  const cost = priceOf(run, item.card);
+  if (run.gold < cost) return `That costs ${cost} gold.`;
+  const mine = run.deck.find((c) => c.id === item.card);
+  if (mine && mine.level >= MAX_LEVEL) return "That card is already at its highest level.";
+  run.gold -= cost;
+  run.spent += cost;
+  if (mine) mine.level++;
+  else run.deck.push({ id: item.card, level: 1 });
+  item.sold = true;
+  return null;
+}
+
+/** Buy back a lost heart. */
+export function mend(run) {
+  if (run.phase !== "draft" && run.phase !== "ready") return "The pedlar only trades between fights.";
+  if (run.lives >= maxLives(run)) return "You have every heart you can hold.";
+  const cost = heartCost(run);
+  if (run.gold < cost) return `A heart costs ${cost} gold.`;
+  run.gold -= cost;
+  run.spent += cost;
+  run.lives++;
+  return null;
 }
 
 const advance = (run) => {
@@ -194,10 +280,12 @@ export function levelUp(run, id) {
 export function fight(run) {
   if (run.phase !== "ready") return null;
   const boss = bossFor(run);
-  const result = simulate({ weapon: run.weapon, deck: run.deck, boss, seed: (run.seed ^ (run.stage * 7919)) >>> 0, gold: run.gold, stage: run.stage });
+  const result = simulate({ weapon: run.weapon, deck: run.deck, boss, seed: (run.seed ^ (run.stage * 7919) ^ Math.imul(run.losses ?? 0, 104729)) >>> 0, gold: run.gold, stage: run.stage });
+  // For the records: the hardest single blow of the run.
+  for (const e of result.log) if ((e.k === "atk" || e.k === "proc" || e.k === "skillhit") && e.v > (run.best?.hit ?? 0)) run.best = { hit: e.v, by: e.from ?? WEAPONS.find((w) => w.id === run.weapon).name };
   const goldPct = run.deck.reduce((sum, c) => sum + (cardById(c.id).s?.gold ?? 0) * (1 + 0.5 * (c.level - 1)), 0);
   const reward = result.win ? Math.round((RUN.winGold.base + RUN.winGold.stage * run.stage) * (1 + goldPct / 100)) + result.found : 0;
-  run.last = { stage: run.stage, boss: boss.id, win: result.win, time: result.time, reward, dealt: result.dealt };
+  run.last = { stage: run.stage, boss: boss.id, win: result.win, time: result.time, reward, dealt: result.dealt, lostHeart: !result.win };
   if (result.win) {
     run.kills++;
     run.gold += reward;
@@ -205,7 +293,18 @@ export function fight(run) {
     run.round = 1;
     run.rerolls = 0;
     run.phase = "draft";
+    stock(run);
     deal(run);
-  } else run.phase = "dead";
+  } else {
+    run.losses = (run.losses ?? 0) + 1;
+    run.lives = (run.lives ?? 1) - 1;
+    if (run.lives > 0) {
+      // Regroup: a few more choices, then the same boss again.
+      run.round = RUN.rounds - RUN.regroup + 1;
+      run.rerolls = 0;
+      run.phase = "draft";
+      deal(run);
+    } else run.phase = "dead";
+  }
   return { ...result, boss, reward };
 }

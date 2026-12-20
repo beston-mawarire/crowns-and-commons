@@ -172,7 +172,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   // Timed cards count on a clock of their own, which "faster timed effects" speeds up.
   const timerRate = () => Math.max(0.2, (1 + stat("timerP") / 100) * (1 - (F.timeSlow ?? 0) / 100));
   const lasting = () => 1 + stat("durP") / 100;
-  const enrageAt = () => R.enrageAt + (F.enrageLate ?? 0);
+  const enrageAt = () => Math.max(10, R.enrageAt + (F.enrageLate ?? 0) - (bossDef.enrageEarly ?? 0));
   const stat = (k, converted = true) => {
     let v = D.s[k] ?? 0;
     // One stat added as another. What is added is never converted again, so there are no loops.
@@ -293,7 +293,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
   function stun(secs, from) {
     if (over || secs <= 0) return;
     if (boss.stun > t || t < boss.stunFree) return;
-    secs *= 1 + stat("stunP") / 100;
+    secs *= (1 + stat("stunP") / 100) * (bossDef.stunResist ?? 1);
     boss.stun = t + secs;
     boss.stunFree = boss.stun + R.stunRest;
     ev("stun", { from, v: secs });
@@ -606,6 +606,7 @@ export function simulate({ weapon: weaponId, deck, boss: bossDef, seed = 1, gold
     if (sp.heal) boss.hp = Math.min(boss.max, boss.hp + (boss.max * sp.heal) / 100);
     if (sp.shield) boss.shield += (boss.max * sp.shield) / 100;
     if (sp.rage) boss.rage += sp.rage;
+    if (sp.purge) for (const k of AILMENTS) boss[k] *= 1 - sp.purge;
     if (sp.slow) hero.buffs.push({ stat: "speed", v: -sp.slow.pct, until: t + sp.slow.dur });
   }
 

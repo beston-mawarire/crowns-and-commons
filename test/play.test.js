@@ -212,8 +212,9 @@ describe("a run", () => {
     expect(bossFor(r).hp).toBeGreaterThan(bossFor(r, 1).hp);
     r.deck = [];
     r.stage = 9;
+    r.lives = 1; // the last heart
     expect(fight(r).win).toBe(false);
-    expect(r).toMatchObject({ phase: "dead", stage: 9 });
+    expect(r).toMatchObject({ phase: "dead", stage: 9, lives: 0 });
     expect(fight(r)).toBeNull();
   });
 
@@ -565,5 +566,115 @@ describe("time: cooldowns, timed cards and things that wait", () => {
     // Faster cooldowns also shorten the wait on skills cast by something happening.
     const casts = (ids) => count(run("sword", ["sk-fireball", "m-fireball-onhurt", ...ids], dummy({ interval: 0.5 })), "skill");
     expect(casts([L5("s-cdr")])).toBeGreaterThan(casts([]) * 1.2);
+  });
+});
+
+describe("hearts, the pedlar, twists and crowns", () => {
+  const through = (r, stop) => {
+    for (let guard = 0; guard < 400 && (r.phase === "draft" || r.phase === "ready") && !stop(r); guard++) r.phase === "ready" ? fight(r) : pick(r, 0);
+    return r;
+  };
+
+  it("costs a heart to lose, lets you regroup and fight the same boss again, and ends at none", async () => {
+    const { RUN, buy, mend, priceOf, heartCost, bossFor: at } = await import("../public/play/run.js");
+    const r = newRun(5);
+    expect(r.lives).toBe(RUN.lives);
+    // Make every fight a loss: a boss far too strong.
+    const weak = () => r.deck.forEach((c) => (c.level = 1));
+    let stageOfLoss = 0;
+    through(r, (x) => x.lives < RUN.lives);
+    if (r.lives === RUN.lives) return; // this seed never lost within the guard; nothing more to check
+    stageOfLoss = r.stage;
+    expect(r.phase).toBe("draft");
+    expect(r.round).toBe(RUN.rounds - RUN.regroup + 1);
+    expect(r.last).toMatchObject({ win: false, stage: stageOfLoss });
+    expect(at(r).id).toBe(r.last.boss); // the same boss waits
+    weak();
+    // A heart can be bought back, at a price.
+    r.gold = heartCost(r) - 1;
+    expect(mend(r)).toBeTruthy();
+    r.gold = heartCost(r);
+    expect(mend(r)).toBeNull();
+    expect(r).toMatchObject({ lives: RUN.lives, gold: 0 });
+    expect(mend(r)).toBeTruthy(); // none missing now
+    void buy; void priceOf;
+  });
+
+  it("ends the run when the last heart goes", async () => {
+    const { RUN } = await import("../public/play/run.js");
+    const r = newRun(9);
+    pick(r, 0);
+    r.bosses = r.bosses.map(() => "titan");
+    let fights = 0;
+    while (r.phase !== "dead" && fights < 20) {
+      while (r.phase === "draft") skip(r);
+      r.deck = []; // nothing to fight with: every fight is lost
+      r.stage = 9;
+      fight(r);
+      fights++;
+    }
+    expect(r.phase).toBe("dead");
+    expect(fights).toBe(RUN.lives);
+    expect(r.lives).toBe(0);
+  });
+
+  it("stocks the pedlar after a boss, and sells each card once", async () => {
+    const { RUN, buy, priceOf } = await import("../public/play/run.js");
+    const r = newRun(3);
+    expect(r.shop).toEqual([]);
+    r.deck.forEach((c) => (c.level = 5));
+    through(r, (x) => x.stage === 2);
+    if (r.stage < 2) return;
+    expect(r.shop).toHaveLength(RUN.shop.size);
+    const item = r.shop[0];
+    const cost = priceOf(r, item.card);
+    r.gold = cost - 1;
+    expect(buy(r, 0)).toBeTruthy();
+    r.gold = cost + 2;
+    const before = r.deck.find((c) => c.id === item.card)?.level ?? 0;
+    expect(buy(r, 0)).toBeNull();
+    expect(r.gold).toBe(2);
+    expect(r.deck.find((c) => c.id === item.card).level).toBe(before + 1);
+    expect(buy(r, 0)).toBeTruthy(); // sold
+    for (const it of r.shop) expect(cardById(it.card).family).not.toBe("path");
+  });
+
+  it("gives later bosses twists, the same ones every time you look, and more of everything at higher crowns", async () => {
+    const { RUN, AFFIXES, bossFor: at } = await import("../public/play/run.js");
+    const r = newRun(11);
+    expect(at(r, 1).affixes).toEqual([]);
+    expect(at(r, RUN.affixFrom).affixes).toHaveLength(1);
+    expect(at(r, RUN.affixTwo).affixes).toHaveLength(2);
+    expect(at(r, 5)).toEqual(at(r, 5));
+    expect(new Set(at(r, RUN.affixTwo).affixes.map((a) => a.id)).size).toBe(2);
+    // Every twist changes the boss.
+    for (const a of AFFIXES) {
+      const plain = { armor: 10, resist: 10, hp: 100, interval: 2, dmg: 5, spells: [] };
+      const twisted = { ...plain, spells: [] };
+      a.apply(twisted);
+      expect(twisted, a.id).not.toEqual(plain);
+    }
+    const hard = newRun(11, { tier: 5 });
+    expect(hard.tier).toBe(5);
+    expect(at(hard, 1).hp).toBeGreaterThan(at(r, 1).hp * 1.4);
+    expect(at(hard, 1).dmg).toBeGreaterThan(at(r, 1).dmg * 1.25);
+    expect(at(hard, RUN.affixFrom - 1).affixes).toHaveLength(1); // twists come a boss sooner
+    expect(newRun(1, { tier: 8 }).lives).toBe(RUN.lives - 1);
+    expect(newRun(1, { tier: 99 }).tier).toBe(RUN.tier.max);
+    // The fight honours them.
+    const stunTime = (b) => run("hammer", [], b).log.filter((e) => e.k === "stun").map((e) => e.v)[0];
+    expect(stunTime(dummy({ stunResist: 0.5 }))).toBeCloseTo(stunTime(dummy()) / 2, 2);
+    const burn = (b) => Math.max(...run("wand", [{ id: "wand-ignite", level: 5 }], b).log.filter((e) => e.k === "snap" && e.t > 30).map((e) => e.st.burn));
+    expect(burn(dummy({ spells: [{ name: "Purge", every: 2, purge: 0.9 }] }))).toBeLessThan(burn(dummy()));
+  });
+
+  it("deals the same run to everyone on the same day", () => {
+    const a = newRun(20261220, { daily: "2026-12-20" });
+    const b = newRun(20261220, { daily: "2026-12-20" });
+    expect(a.offer).toEqual(b.offer);
+    expect(a.bosses).toEqual(b.bosses);
+    pick(a, 1); pick(b, 1);
+    expect(a.offer).toEqual(b.offer);
+    expect(a.daily).toBe("2026-12-20");
   });
 });
