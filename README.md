@@ -62,7 +62,9 @@ public/            the pages: plain HTML, CSS and JavaScript modules, no build s
   play/            Boss Rush, a page of its own with no server behind it
     cards.js       every card, built from a few tables, plus the hand-written ones
     sim.js         the fight: a seeded, step-by-step simulation that returns a log
-    run.js         a run: the choices, gold, levelling up, the bosses
+    run.js         a run: the choices, gold, hearts, the pedlar, the bosses and their twists
+    meta.js        what outlasts a run: feats, records, crowns of difficulty, the chronicle
+    sound.js       sound effects, made by the browser's synthesiser (no files)
     ui.js          the screens; plays the fight log back
   fonts/           the typefaces Boss Rush uses, served from here
 src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file

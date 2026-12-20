@@ -678,3 +678,40 @@ describe("hearts, the pedlar, twists and crowns", () => {
     expect(a.daily).toBe("2026-12-20");
   });
 });
+
+describe("what outlasts a run", () => {
+  it("earns feats once, keeps records, opens the next crown and writes the chronicle", async () => {
+    const { FEATS, newMeta, afterFight, afterRun, brag } = await import("../public/play/meta.js");
+    const { RUN } = await import("../public/play/run.js");
+    expect(new Set(FEATS.map((f) => f.id)).size).toBe(FEATS.length);
+    for (const f of FEATS) expect(typeof (f.fight ?? f.end), f.id).toBe("function");
+    const meta = newMeta();
+    const r = newRun(4, { tier: 0 });
+    pick(r, 0);
+    r.deck.push({ id: "s-dmg", level: 5 }, { id: "p-fencer", level: 1 });
+    r.best = { hit: 1500, by: "Sword" };
+    const win = { win: true, time: 3.2, heroHp: 100, heroMax: 100 };
+    const got = afterFight(meta, { run: r, result: win, stage: 1, seen: 10, today: "2026-12-20" }).map((f) => f.id);
+    expect(got).toEqual(expect.arrayContaining(["first", "untouched", "blink", "heavy", "maxed"]));
+    expect(got).not.toContain("crown");
+    expect(afterFight(meta, { run: r, result: win, stage: 2, seen: 10, today: "2026-12-20" })).toEqual([]); // each only once
+    expect(meta).toMatchObject({ kills: 2, tier: 0, paths: ["p-fencer"], best: { stage: 2, hit: 1500, by: "Sword", fast: 3.2 } });
+    // Winning the run at your highest crown opens the next; winning below it does not.
+    expect(afterFight(meta, { run: r, result: { ...win, time: 20 }, stage: RUN.crown, seen: 10, today: "2026-12-20" }).map((f) => f.id)).toEqual(expect.arrayContaining(["crown", "hearts", r.weapon]));
+    expect(meta.tier).toBe(1);
+    afterFight(meta, { run: r, result: win, stage: RUN.crown, seen: 10, today: "2026-12-20" });
+    expect(meta.tier).toBe(1);
+    expect(meta.wins[r.weapon]).toBe(2);
+    // A daily run keeps the day's best, and finishing one is a feat.
+    const d = newRun(7, { daily: "2026-12-20" });
+    pick(d, 0);
+    afterFight(meta, { run: d, result: { win: false, time: 9, heroHp: 0, heroMax: 100 }, stage: 3, seen: 10, today: "2026-12-20" });
+    expect(meta.daily["2026-12-20"]).toBe(2);
+    d.kills = 2;
+    expect(afterRun(meta, { run: d, seen: 10, today: "2026-12-20" }).map((f) => f.id)).toEqual(["daily"]);
+    expect(meta.chronicle[0]).toMatchObject({ day: "2026-12-20", reached: 2, daily: true });
+    expect(meta.runs).toBe(1);
+    expect(brag(d)).toMatch(/daily 2026-12-20: beat 2 bosses/);
+    expect(JSON.parse(JSON.stringify(meta))).toEqual(meta); // it can be saved
+  });
+});

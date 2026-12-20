@@ -3,7 +3,10 @@
 // kept in this browser; there is no server in this game.
 
 import { CARDS, WEAPONS, RARITY, WORDS, MAX_LEVEL, cardById, describe } from "./cards.js";
-import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight } from "./run.js";
+import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight, buy, mend, priceOf, heartCost } from "./run.js";
+import { compile, RULES } from "./sim.js";
+import { FEATS, newMeta, afterFight, afterRun, brag } from "./meta.js";
+import { play, isMuted, setMuted } from "./sound.js";
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -24,6 +27,19 @@ const S = {
   codex: "all",
 };
 if (S.run && S.run.v !== 1) S.run = null;
+// What outlasts a run. Older saves only knew the furthest boss and the number of wins.
+S.meta = { ...newMeta(), ...store.get("pa:meta", {}) };
+S.meta.best = { ...newMeta().best, ...S.meta.best, stage: Math.max(S.meta.best?.stage ?? 0, S.best) };
+if (S.crowns && !S.meta.tier) S.meta.tier = 1;
+S.tier = Math.min(S.meta.tier, S.meta.pick ?? 0); // the crown the next run will be played at
+S.earned = []; // feats earned in the fight just fought
+// Runs saved before hearts and the pedlar existed carry on with a full set.
+if (S.run && S.run.lives === undefined) Object.assign(S.run, { lives: RUN.lives, losses: 0, shop: [], tier: 0, daily: null, best: { hit: 0, by: "" }, spent: 0 });
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const seedOf = (text) => { let h = 2166136261; for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; };
+const maxLives = (run) => RUN.lives - (run.tier >= 8 ? 1 : 0);
+const hearts = (run) => `<span class="hearts" aria-label="${run.lives} of ${maxLives(run)} hearts">${Array.from({ length: maxLives(run) }, (_, i) => icon("heart", i < run.lives ? "full" : "gone")).join("")}</span>`;
+const tierText = (t) => (t ? `Bosses have ${Math.round(RUN.tier.hp * t * 100)}% more health and hit ${Math.round(RUN.tier.dmg * t * 100)}% harder${t >= 8 ? "; one heart fewer" : ""}${t >= 3 ? "; twists come sooner" : ""}.` : "The game as it is meant to be learned.");
 
 const PATHS = {
   sword: "M5 21l4-4M7 15l4 4M9 17L20 6l1.5-3L18.5 4.5 7.5 15.5",
@@ -35,6 +51,7 @@ const PATHS = {
 };
 // Every kind of card has a suit, drawn in the corner and in the middle of the card.
 Object.assign(PATHS, {
+  heart: "M12 20s-7-5-7-10a4 4 0 017-3 4 4 0 017 3c0 5-7 10-7 10z",
   plain: "M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2M12 8a4 4 0 100 8 4 4 0 000-8z",
   trigger: "M6 17h12l-2-3v-4a4 4 0 00-8 0v4zM10 20a2 2 0 004 0M12 3v3",
   scaling: "M12 21V10M12 14c-4 0-6-2-6-6 4 0 6 2 6 6zM12 10c0-4 2-6 6-6 0 4-2 6-6 6z",
@@ -61,6 +78,7 @@ function save() {
   store.set("pa:seen", [...S.seen]);
   store.set("pa:best", S.best);
   store.set("pa:crowns", S.crowns);
+  store.set("pa:meta", { ...S.meta, pick: S.tier });
 }
 
 /** Every card put in front of the player is written into the codex. */
@@ -111,29 +129,74 @@ function deckStrip(run, opts = {}) {
 
 function bossLine(run) {
   const b = bossFor(run);
-  return `<div class="nextboss"><span class="quiet">Boss ${run.stage}${run.stage === RUN.crown ? ", the last" : ""}</span><b>${esc(b.name)}</b><span>${esc(b.hint)}</span><span class="quiet">${b.hp} health</span></div>`;
+  return `<div class="nextboss"><span class="quiet">Boss ${run.stage}${run.stage === RUN.crown ? ", the last" : ""}</span><b>${esc(b.name)}</b><span>${esc(b.hint)}</span><span class="quiet">${b.hp} health</span>${b.affixes.map((a) => `<span class="twist"><b>${a.name}.</b> ${a.text}</span>`).join("")}</div>`;
 }
 
 // ---------------------------------------------------------------- screens
 
 function title() {
   const run = S.run && S.run.phase !== "dead" ? S.run : null;
+  const m = S.meta;
+  const day = today();
+  const done = Object.keys(m.feats).length;
   return `<main class="title"><div class="fan" aria-hidden="true"><i>${icon("skill")}</i><i>${icon("keystone")}</i><i>${icon("sword")}</i></div>
     <h1>Boss Rush</h1>
     <p class="lede">Build a deck of passive abilities. Then stand back and watch it fight.</p>
     <div class="menu">
-      ${run ? `<button class="btn" data-do="continue">Continue your run<small>Boss ${run.stage}, ${run.deck.length} cards</small></button>` : ""}
-      <button class="btn ${run ? "ghost" : ""}" data-do="new">New run</button>
+      ${run ? `<button class="btn" data-do="continue">Continue your run<small>Boss ${run.stage}${run.tier ? `, crown ${run.tier}` : ""}${run.daily ? ", daily" : ""}, ${run.deck.length} cards</small></button>` : ""}
+      <button class="btn ${run ? "ghost" : ""}" data-do="new">New run${m.tier ? `<small>Crown ${S.tier}</small>` : ""}</button>
+      ${m.tier ? `<div class="tier"><button data-do="tier" data-v="-1" ${S.tier <= 0 ? "disabled" : ""} aria-label="Easier">‹</button><span><b>Crown ${S.tier}</b> of ${m.tier}<br><small>${tierText(S.tier)}</small></span><button data-do="tier" data-v="1" ${S.tier >= m.tier ? "disabled" : ""} aria-label="Harder">›</button></div>` : ""}
+      <button class="btn ghost" data-do="daily">Daily run<small>${m.daily[day] !== undefined ? `Today's best: ${m.daily[day]} ${m.daily[day] === 1 ? "boss" : "bosses"} beaten` : "The same cards and bosses for everyone today"}</small></button>
+      <button class="btn ghost" data-do="feats">Feats and records<small>${done} of ${FEATS.length} feats</small></button>
       <button class="btn ghost" data-do="codex">Codex<small>${S.seen.size} of ${CARDS.length} cards seen</small></button>
     </div>
-    <p class="quiet">${S.best ? `Furthest so far: boss ${S.best}.` : ""}${S.crowns ? ` Runs won: ${S.crowns}.` : ""}</p>
     <ol class="how">
       <li>Pick a weapon, then one card out of three, five times. After the first boss you choose a path.</li>
-      <li>Your deck fights the boss by itself. Win, and you get gold and six more choices.</li>
-      <li>Gold rerolls a choice or levels up a card. Beat ${RUN.crown} bosses to win the run.</li>
+      <li>Your deck fights the boss by itself. Win, and you get gold, a pedlar to spend it with, and six more choices.</li>
+      <li>Lose and it costs a heart: you regroup and face that boss again. Beat ${RUN.crown} bosses to win, and a harder crown opens.</li>
     </ol>
-    <p class="quiet"><a href="/">Trade and Treachery</a>, the other game on this site.</p>
+    <p class="quiet"><button class="link" data-do="mute">Sound: ${isMuted() ? "off" : "on"}</button> · <a href="/">Trade and Treachery</a>, the other game on this site.</p>
   </main>`;
+}
+
+function feats() {
+  const m = S.meta;
+  const best = m.best;
+  return `<main class="codex"><header class="bar"><button class="link" data-do="title">Menu</button><span>${Object.keys(m.feats).length} of ${FEATS.length}</span></header>
+    <h2>Feats and records</h2>
+    <section class="meter records"><h3>Records</h3>
+      <div class="rec"><span>Furthest</span><b>${best.stage ? `boss ${best.stage}` : "—"}</b></div>
+      <div class="rec"><span>Hardest blow</span><b>${best.hit ? `${best.hit.toLocaleString("en")} (${esc(best.by)})` : "—"}</b></div>
+      <div class="rec"><span>Fastest kill</span><b>${best.fast ? `${best.fast}s` : "—"}</b></div>
+      <div class="rec"><span>Bosses beaten</span><b>${m.kills}</b></div>
+      <div class="rec"><span>Runs won</span><b>${["sword", "wand", "hammer"].map((w) => `${w} ${m.wins[w] ?? 0}`).join(", ")}</b></div>
+      <div class="rec"><span>Highest crown open</span><b>${m.tier}</b></div>
+    </section>
+    <div class="featlist">${FEATS.map((f) => `<div class="feat ${m.feats[f.id] ? "done" : ""}">${icon(m.feats[f.id] ? "keystone" : "path")}<span><b>${f.name}</b><br>${f.text}</span></div>`).join("")}</div>
+    ${m.chronicle.length ? `<section class="meter records"><h3>Chronicle</h3>${m.chronicle.map((c) => `<div class="rec"><span>${c.day}${c.daily ? " · daily" : ""}</span><b>${c.reached} beaten · ${c.weapon ?? ""}${c.path ? `, ${esc(c.path)}` : ""}${c.tier ? ` · crown ${c.tier}` : ""}</b></div>`).join("")}</section>` : ""}
+  </main>`;
+}
+
+/** The numbers your deck starts a fight with, before anything in the fight changes them. */
+function buildSheet(run) {
+  const D = compile(run.deck);
+  const w = weaponOf(run.weapon);
+  const v = (k) => Math.round(D.s[k] ?? 0);
+  const rows = [["Damage", `+${v("dmg")}%`], ["Attack speed", `+${v("speed")}%`], ["Crit chance", `${w.crit + v("crit")}%`], ["Crit damage", `${RULES.critMult + v("critMult")}%`], ["Health", RULES.hp + v("hp")], ["Armour", v("armor")], ["Dodge", `${RULES.dodge + v("dodge")}%`], ["Skills", D.skills.length]];
+  return `<section class="build">${rows.map(([k, x]) => `<div><span>${k}</span><b>${x}</b></div>`).join("")}</section>`;
+}
+
+/** Cards for sale until the next boss falls, and a heart if one is missing. */
+function pedlar(run) {
+  if (!run.shop?.length) return "";
+  const wares = run.shop.map((it, i) => {
+    const c = cardById(it.card);
+    const mine = run.deck.find((x) => x.id === it.card);
+    const cost = priceOf(run, it.card);
+    return `<div class="ware r${c.rarity} ${it.sold ? "sold" : ""}"><button class="chip r${c.rarity}" data-do="look" data-id="${c.id}" data-level="${mine ? Math.min(MAX_LEVEL, mine.level + 1) : 1}">${icon(suitOf(c))}${esc(c.name)}${mine ? `<b>${ROMAN[mine.level]}→${ROMAN[Math.min(MAX_LEVEL, mine.level + 1)]}</b>` : ""}</button><button class="buy" data-do="buy" data-i="${i}" ${it.sold || run.gold < cost || (mine && mine.level >= MAX_LEVEL) ? "disabled" : ""}>${it.sold ? "Sold" : `${icon("gold")}${cost}`}</button></div>`;
+  });
+  if (run.lives < maxLives(run)) wares.push(`<div class="ware"><span class="chip">${icon("heart", "full")}A heart</span><button class="buy" data-do="mend" ${run.gold < heartCost(run) ? "disabled" : ""}>${icon("gold")}${heartCost(run)}</button></div>`);
+  return `<section class="pedlar"><h3>The pedlar</h3><div class="wares">${wares.join("")}</div></section>`;
 }
 
 function draft() {
@@ -144,7 +207,7 @@ function draft() {
   const cost = rerollCost(run);
   const head = `<header class="bar"><button class="link" data-do="title">Menu</button>
     <span class="steps" aria-label="Choice ${Math.min(run.round, RUN.rounds)} of ${RUN.rounds}">${Array.from({ length: RUN.rounds }, (_, i) => `<i class="${i + 1 < run.round ? "done" : i + 1 === run.round && picking ? "now" : ""}"></i>`).join("")}</span>
-    <span class="gold">${icon("gold")}<b>${run.gold}</b></span></header>`;
+    <span class="purse">${run.tier ? `<span class="crownmark" title="Crown ${run.tier}">${icon("keystone")}${run.tier}</span>` : ""}${hearts(run)}<span class="gold">${icon("gold")}<b>${run.gold}</b></span></span></header>`;
   let body;
   if (picking) {
     body = `<h2>${first ? "Choose your weapon" : fork ? "Choose your path" : `Choose a card`}</h2>
@@ -157,10 +220,10 @@ function draft() {
         .join("")}</div>
       ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
   } else {
-    body = `<h2>Your deck is ready</h2>${bossLine(run)}<div class="row"><button class="btn big" data-do="fight">Fight</button></div>
+    body = `<h2>Your deck is ready</h2>${bossLine(run)}${buildSheet(run)}<div class="row"><button class="btn big" data-do="fight">Fight</button></div>
       <p class="quiet centre">Tap a card below to read it, or to spend gold on levelling it up.</p>`;
   }
-  return `<main class="draft">${head}${picking && !first ? bossLine(run) : ""}${body}${deckStrip(run, { empty: true })}</main>`;
+  return `<main class="draft">${head}${picking && !first ? bossLine(run) : ""}${body}${first ? "" : pedlar(run)}${deckStrip(run, { empty: true })}</main>`;
 }
 
 function codex() {
@@ -199,13 +262,14 @@ function fightScreen() {
   const run = S.run;
   const r = S.result;
   const w = weaponOf(run.weapon);
-  return `<main class="fight"><header class="bar"><span>Boss ${r.boss.stage}</span><span class="speeds">${[1, 2, 4].map((x) => `<button data-do="speed" data-v="${x}" aria-pressed="${F.speed === x}">${x}×</button>`).join("")}<button data-do="skipfight">Skip</button></span></header>
+  return `<main class="fight"><header class="bar"><span>Boss ${r.boss.stage} · <span id="clock">0.0s</span></span><span class="speeds"><button data-do="pause" id="pause">Pause</button>${[1, 2, 4].map((x) => `<button data-do="speed" data-v="${x}" aria-pressed="${F.speed === x}">${x}×</button>`).join("")}<button data-do="skipfight">Skip</button></span></header>
     <section class="arena">
       <div class="side hero" id="hero"><div class="face">${icon(w.id, "big")}</div><b>You</b>
         <div class="hp"><u id="h-hp"></u><s id="h-sh"></s><span id="h-n"></span></div><div class="marks" id="h-st"></div><div class="floats"></div></div>
-      <div class="side boss" id="boss"><div class="face">${icon("skull", "big")}</div><b>${esc(r.boss.name)}</b>
+      <div class="side boss" id="boss"><div class="face">${icon("skull", "big")}</div><b>${esc(r.boss.name)}</b>${r.boss.affixes.length ? `<p class="twists">${r.boss.affixes.map((a) => a.name).join(" · ")}</p>` : ""}
         <div class="hp"><u id="b-hp"></u><s id="b-sh"></s><span id="b-n"></span></div><div class="marks" id="b-st"></div><div class="floats"></div></div>
     </section>
+    <p class="tele" id="tele">&nbsp;</p>
     <p class="cast" id="cast">&nbsp;</p>
     ${F.started ? "" : `<p class="centre" id="startrow"><button class="btn big" data-do="go">Start the fight</button></p>`}
     ${deckStrip(run)}
@@ -220,9 +284,11 @@ function startFight() {
   S.result.stage = before.stage;
   S.best = Math.max(S.best, S.result.win ? before.stage : before.stage - 1);
   if (S.result.win && before.stage === RUN.crown) S.crowns++;
+  S.earned = afterFight(S.meta, { run, result: S.result, stage: before.stage, seen: S.seen.size, today: today() });
+  if (run.phase === "dead") S.earned.push(...afterRun(S.meta, { run, seen: S.seen.size, today: today() }));
   notice();
   save();
-  Object.assign(F, { events: S.result.log, at: 0, clock: 0, last: 0, done: false, started: false });
+  Object.assign(F, { events: S.result.log, at: 0, clock: 0, last: 0, done: false, started: false, paused: false, casts: S.result.log.filter((e) => e.k === "cast"), enrage: Math.max(10, RULES.enrageAt - (S.result.boss.enrageEarly ?? 0)) });
   S.screen = "fight";
   render();
   cancelAnimationFrame(F.raf);
@@ -268,8 +334,25 @@ function flash(name) {
   chip.classList.add("lit");
 }
 
+/** Restart a short animation on one of the two sides: a lunge, a shake. */
+function bump(side, cls) {
+  const el = $("#" + side);
+  if (!el || F.speed > 2) return;
+  el.classList.remove("lunge", "shake", "reel");
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
 function show(e) {
   const r = S.result;
+  if (F.started && F.speed <= 2) {
+    const snd = { atk: e.crit ? "crit" : "hit", skillhit: e.crit ? "crit" : "hit", skill: "cast", boss: e.dodge ? "" : "hurt", spell: "spell", stun: "stun", heal: "heal" }[e.k];
+    if (snd) play(snd, e.k === "heal" ? 400 : 70);
+  }
+  if (e.k === "atk") (bump("hero", "lunge"), e.crit && bump("boss", "reel"));
+  else if (e.k === "skillhit" && e.crit) bump("boss", "reel");
+  else if (e.k === "boss" && !e.dodge) (bump("boss", "lunge"), bump("hero", "shake"));
+  else if (e.k === "spell") bump("hero", "shake");
   const pct = (v, max) => Math.max(0, Math.min(100, (v / max) * 100)) + "%";
   $("#h-hp").style.width = pct(e.h, r.heroMax);
   $("#h-sh").style.width = pct(e.sh, r.heroMax);
@@ -309,7 +392,17 @@ function frame(now) {
   if (S.screen !== "fight") return;
   const dt = F.last ? Math.min(0.1, (now - F.last) / 1000) : 0;
   F.last = now;
+  if (F.paused) return void (F.raf = requestAnimationFrame(frame));
   F.clock += dt * F.speed;
+  // The fight's clock, and what the boss is about to do.
+  const clock = $("#clock");
+  if (clock) {
+    clock.textContent = F.clock >= F.enrage ? `${F.clock.toFixed(1)}s, enraged` : `${F.clock.toFixed(1)}s`;
+    clock.classList.toggle("rage", F.clock >= F.enrage);
+    const next = F.casts.find((c) => c.t > F.clock);
+    const rage = F.clock < F.enrage ? `rage in ${Math.ceil(F.enrage - F.clock)}s` : "";
+    $("#tele").textContent = [next ? `${next.name} in ${(next.t - F.clock).toFixed(1)}s` : "", rage].filter(Boolean).join(" · ") || "\u00a0";
+  }
   let shown = 0;
   while (F.at < F.events.length && F.events[F.at].t <= F.clock) {
     // At speed, there is no time to draw every number: the bars are what matter.
@@ -324,6 +417,7 @@ function frame(now) {
 function endFight() {
   if (S.screen !== "fight") return;
   cancelAnimationFrame(F.raf);
+  play(S.earned.length ? "feat" : S.result.win ? "win" : "lose", 0);
   S.screen = "after";
   setTimeout(refreshWhenQuiet, 0);
   render();
@@ -337,26 +431,34 @@ function after() {
   const total = Object.values(r.dealt).reduce((a, b) => a + b, 0) || 1;
   const won = r.win;
   const crowned = won && r.stage === RUN.crown;
+  const dead = run.phase === "dead";
   const last = r.log.at(-1);
+  const opened = crowned && run.tier + 1 === S.meta.tier && run.tier < RUN.tier.max;
   return `<main class="after ${won ? "won" : "lost"}">
-    <h2>${crowned ? "The run is won" : won ? "Victory" : "You fell"}</h2>
+    <h2>${crowned ? "The run is won" : won ? "Victory" : dead ? "The run is over" : "A heart lost"}</h2>
     <p class="lede">${won ? `${esc(r.boss.name)} is dead after ${r.time} seconds.` : last.timeout ? `${esc(r.boss.name)} outlasted you. It had ${last.b} health left.` : `${esc(r.boss.name)} killed you in ${r.time} seconds, with ${last.b} of ${r.bossMax} health left.`}</p>
-    ${won ? `<p class="gold big">${icon("gold")}<b>+${r.reward}</b></p>` : `<p class="quiet">You reached boss ${r.stage} with ${run.deck.length} cards.${S.fresh ? ` ${S.fresh} new ${S.fresh === 1 ? "card" : "cards"} in your codex.` : ""}</p>`}
+    ${won ? `<p class="gold big">${icon("gold")}<b>+${r.reward}</b></p>${opened ? `<p class="lede">Crown ${S.meta.tier} is open: a harder run, when you want one.</p>` : ""}`
+      : dead ? `<section class="meter records"><h3>How it went</h3>
+          <div class="rec"><span>Bosses beaten</span><b>${run.kills}${run.tier ? ` at crown ${run.tier}` : ""}</b></div>
+          <div class="rec"><span>Hardest blow</span><b>${run.best.hit ? `${run.best.hit.toLocaleString("en")} (${esc(run.best.by)})` : "—"}</b></div>
+          <div class="rec"><span>Deck</span><b>${run.deck.length} cards${S.fresh ? `, ${S.fresh} new to your codex` : ""}</b></div></section>`
+      : `<p class="lede">${hearts(run)}<br>Regroup: ${RUN.regroup} more choices, then the same boss again.</p>`}
+    ${S.earned.length ? `<section class="earned"><h3>${S.earned.length === 1 ? "Feat earned" : "Feats earned"}</h3>${S.earned.map((f) => `<div class="feat done">${icon("keystone")}<span><b>${f.name}</b><br>${f.text}</span></div>`).join("")}</section>` : ""}
     <section class="meter"><h3>What did the damage</h3>${rows.map(([name, v]) => `<div class="mrow"><span>${esc(name)}</span><div><u style="width:${(v / top) * 100}%"></u></div><b>${Math.round((v / total) * 100)}%</b></div>`).join("")}</section>
-    <div class="row">${won ? `<button class="btn big" data-do="onward">${crowned ? "Keep going, endlessly" : "Onward"}</button>` : `<button class="btn big" data-do="new">New run</button>`}<button class="btn ghost" data-do="title">Menu</button></div>
+    <div class="row">${!dead ? `<button class="btn big" data-do="onward">${crowned ? "Keep going, endlessly" : won ? "Onward" : "Regroup"}</button>` : `<button class="btn big" data-do="new">New run</button><button class="btn ghost" data-do="brag">Copy result</button>`}<button class="btn ghost" data-do="title">Menu</button></div>
     ${deckStrip(run)}</main>`;
 }
 
 // ---------------------------------------------------------------- drawing and doing
 
 function render() {
-  const screens = { title, draft, fight: fightScreen, after, codex };
+  const screens = { title, draft, fight: fightScreen, after, codex, feats };
   $("#app").innerHTML = screens[S.screen]() + sheet();
   document.body.dataset.screen = S.screen;
 }
 
-function begin() {
-  S.run = newRun();
+function begin(daily = null) {
+  S.run = daily ? newRun(seedOf("boss-rush " + daily), { daily, tier: 0 }) : newRun(undefined, { tier: S.tier });
   S.fresh = 0;
   notice();
   save();
@@ -372,15 +474,28 @@ document.addEventListener("click", (e) => {
     case "new":
       if (run && run.phase !== "dead" && S.screen === "title" && !confirm("Start a new run? The one you have will be lost.")) return;
       begin();
+      play("card");
       break;
+    case "daily":
+      if (run && run.phase !== "dead" && !confirm("Start today's daily run? The run you have will be lost.")) return;
+      begin(today());
+      play("card");
+      break;
+    case "tier": S.tier = Math.max(0, Math.min(S.meta.tier, S.tier + Number(d.v))); save(); break;
+    case "feats": S.screen = "feats"; break;
+    case "mute": setMuted(!isMuted()); play("click"); break;
+    case "buy": if (!buy(run, Number(d.i))) play("coin"); save(); break;
+    case "mend": if (!mend(run)) play("coin"); save(); break;
+    case "brag": navigator.clipboard?.writeText(brag(run)).then(() => (b.textContent = "Copied"), () => (b.textContent = "Could not copy")); return;
+    case "pause": F.paused = !F.paused; b.textContent = F.paused ? "Resume" : "Pause"; return;
     case "continue": S.screen = run.phase === "dead" ? "title" : "draft"; break;
     case "title": S.screen = "title"; S.sheet = null; break;
     case "codex": S.screen = "codex"; break;
     case "family": S.codex = d.id; break;
-    case "pick": pick(run, Number(d.i)); notice(); save(); break;
+    case "pick": pick(run, Number(d.i)); play("card"); notice(); save(); break;
     case "skip": skip(run); notice(); save(); break;
     case "reroll": reroll(run); notice(); save(); break;
-    case "level": levelUp(run, d.id); save(); break;
+    case "level": if (!levelUp(run, d.id)) play("coin"); save(); break;
     case "look": S.sheet = { id: d.id, level: Number(d.level) || 1, owned: !!d.owned }; break;
     case "close": if (e.target.closest(".sheet") && !e.target.closest("[data-do=close].link")) return; S.sheet = null; break;
     case "fight": return startFight();

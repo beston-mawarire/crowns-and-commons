@@ -195,3 +195,46 @@ button.chip:hover { box-shadow: inset 0 0 0 1px var(--rl), 0 2px 4px rgba(0, 0, 
 @media (prefers-reduced-motion: reduce) {
   .card, .hp u, .hp s { transition: none; } .offer .card, .chip.lit, .cast.on { animation: none; } .float { animation-duration: 0.01s; }
 }
+
+/* hearts, crowns and the purse */
+.purse { display: inline-flex; align-items: center; gap: 12px; }
+.hearts { display: inline-flex; gap: 2px; } .hearts .ico { width: 22px; height: 22px; } .hearts .full { fill: #d8463d; stroke: #5a0f0a; } .hearts .gone { stroke: rgba(255, 255, 255, 0.35); }
+.crownmark { display: inline-flex; align-items: center; gap: 3px; color: var(--gold); font-size: 17px; }
+.tier { display: grid; grid-template-columns: 44px 1fr 44px; gap: 8px; align-items: center; text-align: center; padding: 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.22); }
+.tier button { height: 44px; font-size: 26px; border-radius: 6px; border: 1px solid var(--edge); background: linear-gradient(180deg, #3a2819, #24170d); } .tier button:disabled { opacity: 0.35; }
+.tier small { font-size: 14px; color: var(--ash); } .tier b { font: 400 20px var(--serif); color: var(--gold); }
+.nextboss .twist { flex-basis: 100%; font-size: 16px; } .nextboss .twist b { font: 400 17px var(--sc); color: var(--r3); }
+.twists { font: 400 14px var(--sc); color: #ffb7a6; margin: -6px 0 8px; }
+/* the pedlar's table */
+.pedlar { max-width: 620px; margin: 22px auto 0; padding: 10px 14px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.2); border: 1px dashed var(--edge); }
+.pedlar h3, .earned h3 { font: 400 17px var(--sc); color: var(--gold); text-align: center; margin-bottom: 8px; }
+.wares { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ware { display: flex; gap: 6px; align-items: stretch; min-width: 0; } .ware .chip { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ware.sold { opacity: 0.45; }
+.buy { display: inline-flex; align-items: center; gap: 3px; padding: 2px 10px; border-radius: 5px; color: var(--pit); background: linear-gradient(180deg, #f6d98a, var(--leaf)); border: 1px solid #5a4010; font: 400 16px var(--num); }
+.buy:disabled { background: #4a4034; color: #a39a88; border-color: #2a241c; cursor: not-allowed; }
+/* the deck's numbers before a fight */
+.build { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 14px; max-width: 620px; margin: 14px auto 0; padding: 10px 16px; color: var(--ink); border-radius: 4px; background: linear-gradient(180deg, var(--vellum), var(--vellum2)); box-shadow: inset 0 0 0 1px rgba(90, 60, 30, 0.5), 0 6px 14px rgba(0, 0, 0, 0.4); }
+.build div { display: flex; flex-direction: column; text-align: center; } .build span { font: 400 13px var(--sc); color: var(--ink2); } .build b { font: 400 20px var(--num); }
+/* feats and records */
+.records { margin-bottom: 18px; } .rec { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dotted rgba(90, 60, 30, 0.35); font-size: 17px; } .rec b { font-weight: 400; text-align: right; }
+.featlist { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+.feat { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 15.5px; line-height: 1.25; color: var(--ash); background: rgba(0, 0, 0, 0.22); border: 1px solid var(--edge); text-align: left; }
+.feat b { font: 400 18px var(--serif); color: var(--bone); } .feat .ico { width: 26px; height: 26px; opacity: 0.5; }
+.feat.done { color: var(--ink); background: linear-gradient(180deg, var(--vellum), var(--vellum2)); border-color: var(--leaf); } .feat.done b { color: var(--r3); } .feat.done .ico { color: var(--r2); opacity: 1; }
+.earned { max-width: 520px; margin: 18px auto 0; display: grid; gap: 8px; animation: deal 0.5s ease-out; }
+/* the fight: a clock, a warning, and bodies that move */
+#clock.rage { color: #ff9f93; }
+.tele { text-align: center; font: 400 15px var(--sc); color: #ffb7a6; min-height: 1.3em; margin-top: 8px; }
+.side.lunge { animation: lunge 0.22s ease-out; } .side.shake { animation: shake 0.25s linear; } .side.reel { animation: reel 0.3s ease-out; }
+@keyframes lunge { 40% { transform: translateX(var(--toward, 14px)) scale(1.03); } }
+@keyframes shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+@keyframes reel { 30% { transform: rotate(2.5deg) scale(0.97); filter: brightness(1.7); } }
+.side.boss { --toward: -14px; }
+@media (max-width: 720px) {
+  .wares, .featlist { grid-template-columns: 1fr; } .build { grid-template-columns: repeat(4, 1fr); gap: 6px 4px; padding: 8px; } .build b { font-size: 17px; }
+  .purse { gap: 8px; } .hearts .ico { width: 19px; height: 19px; }
+}
+@media (prefers-reduced-motion: reduce) { .side.lunge, .side.shake, .side.reel, .earned { animation: none; } }
+.row { flex-wrap: wrap; } .row .btn { flex: 1 1 130px; }
+.fight .bar { flex-wrap: wrap; row-gap: 8px; } #clock { font-family: var(--num); }

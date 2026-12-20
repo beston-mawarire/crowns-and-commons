@@ -15,11 +15,29 @@ and they do the fighting.
    You may skip a choice for a little gold. Picking a card you already hold levels it up instead.
 3. **Fight**: press **Start the fight** and your deck fights the boss by itself. You can watch at 1×, 2× or 4× speed, or
    skip to the end. Afterwards you are shown which cards did the damage.
-4. **Win** and you are paid gold, more for each boss. Gold does two things: **reroll** the
-   three cards on offer (each reroll in a stage costs 1 more), or **level up** a card you
-   hold (up to level 5; each level costs more). Then come six more choices and the next boss.
-5. **Lose** and the run is over. Beat **twelve bosses** to win; after that you may carry on
-   for as long as you last.
+4. **Win** and you are paid gold, more for each boss. Gold does three things: **reroll**
+   the three cards on offer (each reroll in a stage costs 1 more), **level up** a card you
+   hold (up to level 5; each level costs more), or buy from **the pedlar**, who lays out
+   four new cards after every boss, and sells a lost heart back. Then come six more
+   choices and the next boss.
+5. **Lose** and it costs a **heart**. You have three. With any left you regroup, with three
+   more choices, and fight the same boss again. With none left the run is over.
+6. Beat **twelve bosses** to win; after that you may carry on for as long as you last.
+
+## Twists, crowns and the daily run
+
+- From the third boss on, every boss has a **twist**: Armoured, Warded, Colossal, Frenzied,
+  Brutal, Regenerating, Steadfast (stuns last half as long), Purging (it shakes off half
+  of every ailment every 8 seconds) or Impatient (enraged 20 seconds sooner). From the
+  eighth boss on it has two. They are shown before the fight, in time to plan for them.
+- Winning a run opens the next **crown**: a harder run, chosen on the title screen. Each
+  crown gives bosses 10% more health and 6% more damage; from crown 3 twists come a boss
+  sooner, from crown 6 the second twist comes three bosses sooner, and from crown 8 you
+  have one heart fewer. There are ten.
+- The **daily run** deals the same cards and the same bosses to everyone that day. Your
+  best is kept, and the result can be copied to paste to friends.
+- **Feats and records** on the title screen keep what you have done: 24 feats, your
+  furthest boss, hardest blow and fastest kill, and a chronicle of your last runs.
 
 ## Paths
 
@@ -116,5 +134,9 @@ loses in the end.
 
 Two limits keep fights honest: after a stun the boss cannot be stunned again for a second
 and a half, and you can hold no more Shield than you have max health.
+
+Before a fight you are shown your deck's numbers. During it there is a clock, a warning of
+the boss's next spell, a pause button, and sound (which can be turned off on the title
+screen).
 
 A run is saved in your browser after every choice, so you can close the page and come back.
