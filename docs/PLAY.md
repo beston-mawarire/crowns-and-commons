@@ -20,6 +20,11 @@ and they do the fighting.
    hold (up to level 5; each level costs more), or buy from **the pedlar**, who lays out
    four new cards after every boss, and sells a lost heart back. Then come six more
    choices and the next boss.
+   The purse is counted out line by line: the bounty, anything found in the fight, a
+   little more for a **swift kill** (under 15 seconds) or for coming through **barely
+   scratched** (70% health or more), and **interest**: 1 gold for every 5 you kept, up to 5.
+   Before a fight you may **taunt the boss**: it has 30% more health and hits 20% harder,
+   and its bounty is paid twice.
 5. **Lose** and it costs a **heart**. You have three. With any left you regroup, with three
    more choices, and fight the same boss again. With none left the run is over.
 6. Beat **twelve bosses** to win; after that you may carry on for as long as you last.
@@ -139,8 +144,9 @@ loses in the end.
 Two limits keep fights honest: after a stun the boss cannot be stunned again for a second
 and a half, and you can hold no more Shield than you have max health.
 
-Before a fight you are shown your deck's numbers. During it there is a clock, a warning of
-the boss's next spell, a pause button, and sound (which can be turned off on the title
-screen).
+Before a fight you are shown your deck's numbers. The fight plays at its own pace, which
+quickens as it goes on; there is a clock, a warning of the boss's next spell, a running
+count of the damage you have dealt, and a pause button. A fight that runs past 35 seconds
+can be skipped to its end. Sound can be turned off on the title screen.
 
 A run is saved in your browser after every choice, so you can close the page and come back.

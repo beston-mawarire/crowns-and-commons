@@ -3,7 +3,7 @@
 // kept in this browser; there is no server in this game.
 
 import { CARDS, WEAPONS, RARITY, WORDS, MAX_LEVEL, cardById, describe } from "./cards.js";
-import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight, buy, mend, priceOf, heartCost } from "./run.js";
+import { RUN, newRun, bossFor, pick, skip, reroll, rerollCost, levelUp, levelCost, fight, buy, mend, priceOf, heartCost, taunt } from "./run.js";
 import { compile, RULES } from "./sim.js";
 import { FEATS, newMeta, afterFight, afterRun, brag } from "./meta.js";
 import { play, isMuted, setMuted } from "./sound.js";
@@ -127,6 +127,17 @@ function deckStrip(run, opts = {}) {
     .join("")}${opts.empty && !run.deck.length ? `<span class="quiet">Your cards will gather here.</span>` : ""}</div>`;
 }
 
+/** The deck, folded away until asked for, so a screen is one thing at a time. */
+function deckDrawer(run, open = false) {
+  if (!run.weapon) return "";
+  return `<details class="drawer" ${open ? "open" : ""}><summary>Your deck <b>${run.deck.length}</b><small>tap a card to read it or level it up</small></summary>${deckStrip(run, { empty: true })}</details>`;
+}
+
+/** The road: twelve bosses, how far along you are, and what you have left to lose. */
+function road(run) {
+  return `<div class="road" aria-label="Boss ${run.stage} of ${RUN.crown}">${Array.from({ length: RUN.crown }, (_, i) => `<i class="${i + 1 < run.stage ? "done" : i + 1 === run.stage ? "now" : ""}">${i + 1 === run.stage ? icon("skull") : ""}</i>`).join("")}</div>`;
+}
+
 function bossLine(run) {
   const b = bossFor(run);
   return `<div class="nextboss"><span class="quiet">Boss ${run.stage}${run.stage === RUN.crown ? ", the last" : ""}</span><b>${esc(b.name)}</b><span>${esc(b.hint)}</span><span class="quiet">${b.hp} health</span>${b.affixes.map((a) => `<span class="twist"><b>${a.name}.</b> ${a.text}</span>`).join("")}</div>`;
@@ -196,7 +207,8 @@ function pedlar(run) {
     return `<div class="ware r${c.rarity} ${it.sold ? "sold" : ""}"><button class="chip r${c.rarity}" data-do="look" data-id="${c.id}" data-level="${mine ? Math.min(MAX_LEVEL, mine.level + 1) : 1}">${icon(suitOf(c))}${esc(c.name)}${mine ? `<b>${ROMAN[mine.level]}→${ROMAN[Math.min(MAX_LEVEL, mine.level + 1)]}</b>` : ""}</button><button class="buy" data-do="buy" data-i="${i}" ${it.sold || run.gold < cost || (mine && mine.level >= MAX_LEVEL) ? "disabled" : ""}>${it.sold ? "Sold" : `${icon("gold")}${cost}`}</button></div>`;
   });
   if (run.lives < maxLives(run)) wares.push(`<div class="ware"><span class="chip">${icon("heart", "full")}A heart</span><button class="buy" data-do="mend" ${run.gold < heartCost(run) ? "disabled" : ""}>${icon("gold")}${heartCost(run)}</button></div>`);
-  return `<section class="pedlar"><h3>The pedlar</h3><div class="wares">${wares.join("")}</div></section>`;
+  const left = run.shop.filter((it) => !it.sold).length;
+  return `<details class="pedlar" ${S.shopOpen ? "open" : ""}><summary data-do="shoptoggle">The pedlar <b>${left}</b><small>${left ? "cards for sale until the next boss falls" : "sold out"}</small></summary><div class="wares">${wares.join("")}</div></details>`;
 }
 
 function draft() {
@@ -220,10 +232,11 @@ function draft() {
         .join("")}</div>
       ${first ? `<p class="quiet centre">You keep it for the whole run.</p>` : fork ? `<p class="quiet centre">You choose a path once. It opens cards nobody else is offered.</p>` : `<div class="row"><button class="btn ghost" data-do="reroll" ${run.gold >= cost ? "" : "disabled"}>Reroll<small>${cost} gold</small></button><button class="btn ghost" data-do="skip">Skip<small>+${RUN.skipGold} gold</small></button></div>`}`;
   } else {
-    body = `<h2>Your deck is ready</h2>${bossLine(run)}${buildSheet(run)}<div class="row"><button class="btn big" data-do="fight">Fight</button></div>
-      <p class="quiet centre">Tap a card below to read it, or to spend gold on levelling it up.</p>`;
+    body = `<h2>Your deck is ready</h2>${bossLine(run)}${buildSheet(run)}
+      <div class="row"><button class="btn big" data-do="fight">Fight</button></div>
+      <button class="dare ${run.taunt ? "on" : ""}" data-do="taunt" aria-pressed="${!!run.taunt}">${icon("skull")}<span><b>${run.taunt ? "Taunted" : "Taunt the boss"}</b><small>It has ${Math.round((RUN.taunt.hp - 1) * 100)}% more health and hits ${Math.round((RUN.taunt.dmg - 1) * 100)}% harder. Its bounty is paid twice.</small></span></button>`;
   }
-  return `<main class="draft">${head}${picking && !first ? bossLine(run) : ""}${body}${first ? "" : pedlar(run)}${deckStrip(run, { empty: true })}</main>`;
+  return `<main class="draft">${head}${road(run)}${picking && !first ? bossLine(run) : ""}${body}${first ? "" : pedlar(run)}${deckDrawer(run, !picking)}</main>`;
 }
 
 function codex() {
@@ -256,63 +269,95 @@ function sheet() {
 
 // ---------------------------------------------------------------- the fight, played back
 
+// The fight is worked out in an instant; what follows is its staging. The two fighters face
+// each other across a line, every blow lands with a beat (a freeze, a flash, a number), and
+// the tempo rises by itself as the fight goes on. There is nothing to press but Pause.
 const F = { events: [], at: 0, clock: 0, speed: 1, last: 0, raf: 0, done: false };
+
+/** The deck as small cards along the bottom: each lights up, and sends a spark, when it does something. */
+function rail(run) {
+  const w = weaponOf(run.weapon);
+  return `<div class="rail"><span class="mini weapon" data-name="${esc(w.name)}" title="${esc(w.name)}">${icon(w.id)}</span>${run.deck
+    .map((c) => {
+      const card = cardById(c.id);
+      return `<button class="mini r${card.rarity}" data-do="look" data-id="${c.id}" data-level="${c.level}" data-owned="1" data-name="${esc(card.name)}" title="${esc(card.name)}">${icon(suitOf(card))}</button>`;
+    })
+    .join("")}</div>`;
+}
+
+const hpBar = (id) => `<div class="hp"><i id="${id}-gh"></i><u id="${id}-hp"></u><s id="${id}-sh"></s><span id="${id}-n"></span></div>`;
 
 function fightScreen() {
   const run = S.run;
   const r = S.result;
   const w = weaponOf(run.weapon);
-  return `<main class="fight"><header class="bar"><span>Boss ${r.boss.stage} · <span id="clock">0.0s</span></span><span class="speeds"><button data-do="pause" id="pause">Pause</button>${[1, 2, 4].map((x) => `<button data-do="speed" data-v="${x}" aria-pressed="${F.speed === x}">${x}×</button>`).join("")}<button data-do="skipfight">Skip</button></span></header>
+  return `<main class="fight"><header class="bar"><span class="where">Boss ${r.boss.stage}${r.boss.taunted ? " · taunted" : ""}</span><span id="clock">0.0s</span>
+      <span class="ctl"><button class="link" data-do="skipfight" id="skip" hidden>Skip to the end</button><button class="link" data-do="pause" id="pause">Pause</button></span></header>
     <section class="arena">
-      <div class="side hero" id="hero"><div class="face">${icon(w.id, "big")}</div><b>You</b>
-        <div class="hp"><u id="h-hp"></u><s id="h-sh"></s><span id="h-n"></span></div><div class="marks" id="h-st"></div><div class="floats"></div></div>
-      <div class="side boss" id="boss"><div class="face">${icon("skull", "big")}</div><b>${esc(r.boss.name)}</b>${r.boss.affixes.length ? `<p class="twists">${r.boss.affixes.map((a) => a.name).join(" · ")}</p>` : ""}
-        <div class="hp"><u id="b-hp"></u><s id="b-sh"></s><span id="b-n"></span></div><div class="marks" id="b-st"></div><div class="floats"></div></div>
+      <div class="fighter boss" id="boss"><p class="intent" id="tele">&nbsp;</p>
+        <div class="sigil">${icon("skull", "big")}</div><b class="fname">${esc(r.boss.name)}</b>${r.boss.affixes.length ? `<p class="twists">${r.boss.affixes.map((a) => a.name).join(" · ")}</p>` : ""}
+        ${hpBar("b")}<div class="marks" id="b-st"></div><div class="floats"></div></div>
+      <div class="clash"><span class="tally"><b id="tally">0</b> damage dealt</span><p class="cast" id="cast">&nbsp;</p></div>
+      <div class="fighter hero" id="hero"><div class="sigil">${icon(w.id, "big")}</div><b class="fname">You</b>
+        ${hpBar("h")}<div class="marks" id="h-st"></div><div class="floats"></div></div>
     </section>
-    <p class="tele" id="tele">&nbsp;</p>
-    <p class="cast" id="cast">&nbsp;</p>
     ${F.started ? "" : `<p class="centre" id="startrow"><button class="btn big" data-do="go">Start the fight</button></p>`}
-    ${deckStrip(run)}
-    <ol class="log" id="log"></ol></main>`;
+    ${rail(run)}
+    <details class="chronicle"><summary>Chronicle</summary><ol class="log" id="log"></ol></details>
+    <div class="motes" id="motes"></div></main>`;
 }
 
 function startFight() {
   const run = S.run;
   const before = { stage: run.stage };
-  S.result = fight(run);
-  if (!S.result) return;
-  S.result.stage = before.stage;
-  S.best = Math.max(S.best, S.result.win ? before.stage : before.stage - 1);
+  const boss = bossFor(run);
+  const out = fight(run);
+  if (!out) return;
+  S.result = { ...out, stage: before.stage, boss };
+  S.best = Math.max(S.best, run.kills);
   if (S.result.win && before.stage === RUN.crown) S.crowns++;
   S.earned = afterFight(S.meta, { run, result: S.result, stage: before.stage, seen: S.seen.size, today: today() });
   if (run.phase === "dead") S.earned.push(...afterRun(S.meta, { run, seen: S.seen.size, today: today() }));
   notice();
   save();
-  Object.assign(F, { events: S.result.log, at: 0, clock: 0, last: 0, done: false, started: false, paused: false, casts: S.result.log.filter((e) => e.k === "cast"), enrage: Math.max(10, RULES.enrageAt - (S.result.boss.enrageEarly ?? 0)) });
+  const log = S.result.log;
+  Object.assign(F, { events: log, at: 0, clock: 0, last: 0, done: false, started: false, paused: false, freeze: 0, tally: 0, shownTally: 0, ending: false,
+    casts: log.filter((e) => e.k === "cast"), enrage: Math.max(10, RULES.enrageAt - (boss.enrageEarly ?? 0)), endAt: log.at(-1).t, big: S.result.bossMax * 0.06 });
   S.screen = "fight";
   render();
   cancelAnimationFrame(F.raf);
   show(F.events[0]); // both sides at full health, waiting for the word
 }
 
-/** Nothing moves until the player says so. */
+/** Nothing moves until the player says so. Then the boss is announced, and the first blow falls. */
 function go() {
   if (S.screen !== "fight" || F.started) return;
   F.started = true;
-  F.last = 0;
   $("#startrow")?.remove();
-  F.raf = requestAnimationFrame(frame);
+  const cast = $("#cast");
+  cast.textContent = S.result.boss.name;
+  cast.className = "cast announce";
+  $("#boss").classList.add("arrive");
+  play("stun", 0);
+  setTimeout(() => {
+    if (S.screen !== "fight") return;
+    cast.className = "cast";
+    F.last = 0;
+    F.raf = requestAnimationFrame(frame);
+  }, 900);
 }
 
-function float(side, text, cls) {
+/** A number leaving a fighter. Bigger blows get bigger numbers. */
+function float(side, text, cls, size = 0) {
   const box = $(`#${side} .floats`);
-  if (!box || box.childElementCount > 14) return;
+  if (!box || box.childElementCount > 12) return;
   const n = document.createElement("span");
-  n.className = "float " + cls;
+  n.className = `float ${cls} s${size}`;
   n.textContent = text;
-  n.style.left = 18 + Math.random() * 64 + "%";
+  n.style.left = 16 + Math.random() * 68 + "%";
+  n.style.top = 22 + Math.random() * 22 + "%";
   box.appendChild(n);
-  setTimeout(() => n.remove(), 900);
+  setTimeout(() => n.remove(), 950);
 }
 
 function say(text, cls = "") {
@@ -322,66 +367,123 @@ function say(text, cls = "") {
   li.className = cls;
   li.textContent = text;
   log.prepend(li);
-  while (log.childElementCount > 7) log.lastChild.remove();
+  while (log.childElementCount > 40) log.lastChild.remove();
 }
 
-/** Light up the card that just did something. */
-function flash(name) {
-  const chip = document.querySelector(`.fight .chip[data-name="${CSS.escape(name)}"]`);
+/** Light up the card that just did something, and send a spark from it to whoever it touched. */
+function flash(name, to) {
+  const chip = document.querySelector(`.rail [data-name="${CSS.escape(name)}"]`);
   if (!chip) return;
   chip.classList.remove("lit");
   void chip.offsetWidth;
   chip.classList.add("lit");
+  const box = $("#motes");
+  const target = to && $(`#${to} .sigil`);
+  if (!box || !target || box.childElementCount > 8 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const a = chip.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  const m = document.createElement("i");
+  m.className = "mote " + [...chip.classList].filter((c) => /^r\d$/.test(c)).join(" ");
+  m.style.left = a.left + a.width / 2 + "px";
+  m.style.top = a.top + "px";
+  box.appendChild(m);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+  const dy = b.top + b.height / 2 - a.top;
+  m.animate([{ transform: "translate(0,0) scale(.6)", opacity: 0.2 }, { transform: `translate(${dx * 0.5}px, ${dy * 0.6 - 30}px) scale(1.2)`, opacity: 1, offset: 0.5 }, { transform: `translate(${dx}px, ${dy}px) scale(.5)`, opacity: 0.9 }], { duration: 300, easing: "cubic-bezier(.3,.1,.3,1)" }).onfinish = () => m.remove();
 }
 
-/** Restart a short animation on one of the two sides: a lunge, a shake. */
+/** Restart a short animation on a fighter: a lunge, a shake, a reel. */
 function bump(side, cls) {
   const el = $("#" + side);
-  if (!el || F.speed > 2) return;
-  el.classList.remove("lunge", "shake", "reel");
+  if (!el) return;
+  el.classList.remove("lunge", "shake", "reel", "arrive");
   void el.offsetWidth;
   el.classList.add(cls);
 }
 
-function show(e) {
+/** A blow worth stopping for: the whole fight holds its breath. */
+function hitStop(ms) {
+  F.freeze = Math.max(F.freeze, performance.now() + ms);
+}
+
+function bars(e) {
   const r = S.result;
-  if (F.started && F.speed <= 2) {
+  const pct = (v, of) => Math.max(0, Math.min(100, (v / of) * 100)) + "%";
+  for (const [id, v, max] of [["h", e.h, r.heroMax], ["b", e.b, r.bossMax]]) {
+    $(`#${id}-hp`).style.width = pct(v, max);
+    $(`#${id}-gh`).style.width = pct(v, max); // the pale bar behind follows late: that is the damage just done
+  }
+  $("#h-sh").style.width = pct(e.sh, r.heroMax);
+  $("#h-n").textContent = e.h + (e.sh ? ` +${e.sh}` : "");
+  $("#b-sh").style.width = pct(e.bs, r.bossMax);
+  $("#b-n").textContent = e.b;
+}
+
+function struck(v) {
+  F.tally += v;
+  const size = v >= F.big * 2.5 ? 3 : v >= F.big ? 2 : v >= F.big * 0.3 ? 1 : 0;
+  if (size >= 2) hitStop(size === 3 ? 90 : 55);
+  return size;
+}
+
+function show(e) {
+  if (!$("#h-hp")) return;
+  bars(e);
+  const quiet = !F.started;
+  if (!quiet) {
     const snd = { atk: e.crit ? "crit" : "hit", skillhit: e.crit ? "crit" : "hit", skill: "cast", boss: e.dodge ? "" : "hurt", spell: "spell", stun: "stun", heal: "heal" }[e.k];
     if (snd) play(snd, e.k === "heal" ? 400 : 70);
   }
-  if (e.k === "atk") (bump("hero", "lunge"), e.crit && bump("boss", "reel"));
-  else if (e.k === "skillhit" && e.crit) bump("boss", "reel");
-  else if (e.k === "boss" && !e.dodge) (bump("boss", "lunge"), bump("hero", "shake"));
-  else if (e.k === "spell") bump("hero", "shake");
-  const pct = (v, max) => Math.max(0, Math.min(100, (v / max) * 100)) + "%";
-  $("#h-hp").style.width = pct(e.h, r.heroMax);
-  $("#h-sh").style.width = pct(e.sh, r.heroMax);
-  $("#h-n").textContent = e.h + (e.sh ? ` +${e.sh}` : "");
-  $("#b-hp").style.width = pct(e.b, r.bossMax);
-  $("#b-sh").style.width = pct(e.bs, r.bossMax);
-  $("#b-n").textContent = e.b;
-  if (e.from) flash(e.from);
+  const hitsBoss = e.k === "atk" || e.k === "proc" || e.k === "skillhit" || e.k === "dot";
+  if (e.from) flash(e.from, hitsBoss && e.v ? "boss" : e.k === "heal" || e.k === "shield" || e.k === "gain" ? "hero" : null);
   switch (e.k) {
-    case "atk": float("boss", e.v, e.crit ? "crit" : "hit"); if (e.crit) say(`Crit! ${e.v}`, "good"); break;
-    case "proc": if (e.v) float("boss", e.v, "proc"); if (e.note === "executed") say("Executed.", "good"); else if (e.note === "saved") say("Second Wind saves you.", "good"); else if (e.v) say(`${e.from}: ${e.v}`); break;
-    case "dot": float("boss", e.v, e.s); break;
+    case "atk": {
+      const size = struck(e.v);
+      bump("hero", "lunge");
+      bump("boss", e.crit || size >= 2 ? "reel" : "shake");
+      if (e.crit) hitStop(70);
+      float("boss", e.v, e.crit ? "crit" : "hit", Math.max(size, e.crit ? 2 : 0));
+      if (e.crit) say(`A crit for ${e.v}`, "good");
+      break;
+    }
+    case "proc":
+      if (e.v) (float("boss", e.v, "proc", struck(e.v)), say(`${e.from}: ${e.v}`));
+      if (e.note === "executed") say("Executed.", "good");
+      else if (e.note === "saved") say("Second Wind saves you.", "good");
+      break;
+    case "dot": struck(e.v); float("boss", e.v, e.s, 0); break;
     case "skill": say(`${e.from}`, "cast"); break;
-    case "skillhit": float("boss", e.v, e.crit ? "crit" : "el-" + (e.el ?? "phys")); if (e.crit) say(`${e.from} crits! ${e.v}`, "good"); break;
-    case "boss": if (e.dodge) { float("hero", "dodge", "info"); break; } float("hero", e.v, e.block ? "info" : "hurt"); break;
-    case "cast": $("#cast").textContent = e.name; $("#cast").classList.remove("on"); void $("#cast").offsetWidth; $("#cast").classList.add("on"); break;
-    case "spell": float("hero", e.v, "spell"); say(`${e.name} hits you for ${e.v}`, "bad"); break;
-    case "burned": float("hero", e.v, "spell"); break;
-    case "self": float("hero", e.v, "self"); break;
-    case "heal": float("hero", "+" + e.v, "heal"); break;
-    case "shield": float("hero", "+" + e.v, "info"); break;
-    case "stun": float("boss", "stunned", "info"); break;
+    case "skillhit": {
+      const size = struck(e.v);
+      bump("boss", e.crit || size >= 2 ? "reel" : "shake");
+      float("boss", e.v, e.crit ? "crit" : "el-" + (e.el ?? "phys"), Math.max(size, e.crit ? 2 : 1));
+      if (e.crit) say(`${e.from} crits for ${e.v}`, "good");
+      break;
+    }
+    case "boss":
+      if (e.dodge) { float("hero", "dodged", "info", 1); bump("boss", "lunge"); break; }
+      bump("boss", "lunge");
+      bump("hero", "shake");
+      float("hero", e.v, e.block ? "info" : "hurt", e.v >= S.result.heroMax * 0.15 ? 2 : 1);
+      break;
+    case "cast": { const c = $("#cast"); c.textContent = e.name; c.className = "cast"; void c.offsetWidth; c.className = "cast on"; break; }
+    case "spell": bump("hero", "shake"); hitStop(60); float("hero", e.v, "spell", 2); say(`${e.name} hits you for ${e.v}`, "bad"); break;
+    case "burned": float("hero", e.v, "spell", 0); break;
+    case "self": float("hero", e.v, "self", 0); break;
+    case "heal": float("hero", "+" + e.v, "heal", 0); break;
+    case "shield": float("hero", "+" + e.v, "info", 0); break;
+    case "stun": float("boss", "stunned", "info", 1); break;
     case "apply": say(`${e.from}: ${e.v} ${STATUS[e.s]}`); break;
-    case "gain": if (e.s !== "buff") say(`${e.from}: ${e.v} ${STATUS[e.s]}`); else say(`${e.from}!`, "good"); break;
-    case "gold": say(`${e.from}: ${e.v} gold`, "good"); break;
+    case "gain": say(e.s !== "buff" ? `${e.from}: ${e.v} ${STATUS[e.s]}` : `${e.from}!`, e.s === "buff" ? "good" : ""); break;
+    case "gold": say(`${e.from}: ${e.v} gold`, "good"); play("coin"); break;
     case "snap": {
-      const mark = (k, v) => (v ? `<i class="m-${k}">${STATUS[k]} ${v}</i>` : "");
-      $("#b-st").innerHTML = ["bleed", "burn", "poison", "shock", "chill", "wither", "sunder"].map((k) => mark(k, e.st[k])).join("") + (e.st.stun ? `<i class="m-stun">Stunned</i>` : "") + (e.st.rage ? `<i class="m-rage">Rage ${e.st.rage}%</i>` : "");
-      $("#h-st").innerHTML = ["fury", "haste", "focus"].map((k) => mark(k, e.st[k])).join("");
+      // At most five marks a side: past that, nobody can read them.
+      const marks = (pairs) => {
+        const on = pairs.filter(([, v]) => v);
+        return on.slice(0, 5).map(([k, v]) => `<i class="m-${k}">${STATUS[k] ?? k} ${v === true ? "" : v}</i>`).join("") + (on.length > 5 ? `<i>+${on.length - 5}</i>` : "");
+      };
+      $("#b-st").innerHTML = marks([["stun", e.st.stun ? true : 0], ...["bleed", "burn", "poison", "shock", "chill", "wither", "sunder"].map((k) => [k, e.st[k]]), ["rage", e.st.rage ? e.st.rage + "%" : 0]]);
+      $("#h-st").innerHTML = marks(["fury", "haste", "focus"].map((k) => [k, e.st[k]]));
       break;
     }
     case "end": F.done = true; break;
@@ -392,26 +494,49 @@ function frame(now) {
   if (S.screen !== "fight") return;
   const dt = F.last ? Math.min(0.1, (now - F.last) / 1000) : 0;
   F.last = now;
-  if (F.paused) return void (F.raf = requestAnimationFrame(frame));
-  F.clock += dt * F.speed;
-  // The fight's clock, and what the boss is about to do.
+  if (F.paused || now < F.freeze) return void (F.raf = requestAnimationFrame(frame));
+  // Tempo: it quickens by itself as the fight goes on, and the last moments play out slowly.
+  const left = F.endAt - F.clock;
+  const rate = left < 0.45 ? 0.4 : 1 + Math.min(1.2, F.clock / 40);
+  F.clock += dt * rate;
   const clock = $("#clock");
   if (clock) {
-    clock.textContent = F.clock >= F.enrage ? `${F.clock.toFixed(1)}s, enraged` : `${F.clock.toFixed(1)}s`;
+    clock.textContent = `${F.clock.toFixed(1)}s`;
     clock.classList.toggle("rage", F.clock >= F.enrage);
     const next = F.casts.find((c) => c.t > F.clock);
-    const rage = F.clock < F.enrage ? `rage in ${Math.ceil(F.enrage - F.clock)}s` : "";
-    $("#tele").textContent = [next ? `${next.name} in ${(next.t - F.clock).toFixed(1)}s` : "", rage].filter(Boolean).join(" · ") || "\u00a0";
+    const rage = F.clock >= F.enrage ? "Enraged" : F.enrage - F.clock < 12 ? `Rage in ${Math.ceil(F.enrage - F.clock)}s` : "";
+    const tele = $("#tele");
+    tele.textContent = next ? `${next.name} in ${(next.t - F.clock).toFixed(1)}s` : rage || "\u00a0";
+    tele.classList.toggle("soon", !!next && next.t - F.clock < 1);
+    if (F.clock > 35) $("#skip").hidden = false;
+    // The damage tally runs after the blows, like a counter catching up.
+    if (F.shownTally !== F.tally) {
+      F.shownTally += Math.ceil((F.tally - F.shownTally) * 0.25);
+      const t = $("#tally");
+      t.textContent = F.shownTally.toLocaleString("en");
+      t.classList.toggle("hot", F.tally - F.shownTally > F.big);
+    }
   }
   let shown = 0;
-  while (F.at < F.events.length && F.events[F.at].t <= F.clock) {
-    // At speed, there is no time to draw every number: the bars are what matter.
-    if (shown++ < 40) show(F.events[F.at]);
+  while (F.at < F.events.length && F.events[F.at].t <= F.clock && performance.now() >= F.freeze) {
+    if (shown++ < 30) show(F.events[F.at]);
     else if (F.events[F.at].k === "end") F.done = true;
     F.at++;
   }
-  if (F.done || F.at >= F.events.length) return void setTimeout(endFight, 500);
+  if (F.done || F.at >= F.events.length) return void finish();
   F.raf = requestAnimationFrame(frame);
+}
+
+/** The last blow has landed: let the loser fall before the curtain. */
+function finish() {
+  if (F.ending) return;
+  F.ending = true;
+  const last = F.events.at(-1);
+  bars(last);
+  $("#tally").textContent = F.tally.toLocaleString("en");
+  $(S.result.win ? "#boss" : "#hero")?.classList.add("fallen");
+  play(S.result.win ? "crit" : "hurt", 0);
+  setTimeout(endFight, 1100);
 }
 
 function endFight() {
@@ -421,12 +546,36 @@ function endFight() {
   S.screen = "after";
   setTimeout(refreshWhenQuiet, 0);
   render();
+  ceremony();
+}
+
+/** After the fight: the purse is counted out line by line, and the numbers run up to their totals. */
+function ceremony() {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".after [data-count]").forEach((el) => {
+    const to = Number(el.dataset.count);
+    const wait = Number(el.dataset.wait ?? 0);
+    if (still) return void (el.textContent = el.dataset.pre + to.toLocaleString("en"));
+    el.textContent = el.dataset.pre + "0";
+    setTimeout(() => {
+      const start = performance.now();
+      const dur = 500 + Math.min(500, to * 12);
+      const step = (now) => {
+        if (!el.isConnected) return;
+        const k = Math.min(1, (now - start) / dur);
+        el.textContent = el.dataset.pre + Math.round(to * (1 - (1 - k) ** 3)).toLocaleString("en");
+        if (k < 1) requestAnimationFrame(step);
+        else if (el.dataset.coin) play("coin", 0);
+      };
+      requestAnimationFrame(step);
+    }, wait);
+  });
 }
 
 function after() {
   const r = S.result;
   const run = S.run;
-  const rows = Object.entries(r.dealt).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const rows = Object.entries(r.dealt).sort((a, b) => b[1] - a[1]).slice(0, 7);
   const top = rows[0]?.[1] || 1;
   const total = Object.values(r.dealt).reduce((a, b) => a + b, 0) || 1;
   const won = r.win;
@@ -434,24 +583,47 @@ function after() {
   const dead = run.phase === "dead";
   const last = r.log.at(-1);
   const opened = crowned && run.tier + 1 === S.meta.tier && run.tier < RUN.tier.max;
+  const items = run.last?.items ?? [];
+  // The card that did most: shown as the hero of the fight.
+  const w = weaponOf(run.weapon);
+  const mvp = rows[0] && (run.deck.map((c) => cardById(c.id)).find((c) => c?.name === rows[0][0]) ?? (rows[0][0] === w.name ? { name: w.name, rarity: 2, family: "weapon", weapon: w.id } : null));
+  const suitFor = (name) => { const c = run.deck.map((x) => cardById(x.id)).find((x) => x?.name === name); return icon(c ? suitOf(c) : name === weaponOf(run.weapon).name ? run.weapon : "plain"); };
+  let wait = 500;
+  const purse = items.map(([label, v]) => { const row = `<div class="rec"><span>${label}</span><b data-count="${v}" data-pre="+" data-wait="${wait}" data-coin="1">+${v}</b></div>`; wait += 380; return row; }).join("");
   return `<main class="after ${won ? "won" : "lost"}">
-    <h2>${crowned ? "The run is won" : won ? "Victory" : dead ? "The run is over" : "A heart lost"}</h2>
-    <p class="lede">${won ? `${esc(r.boss.name)} is dead after ${r.time} seconds.` : last.timeout ? `${esc(r.boss.name)} outlasted you. It had ${last.b} health left.` : `${esc(r.boss.name)} killed you in ${r.time} seconds, with ${last.b} of ${r.bossMax} health left.`}</p>
-    ${won ? `<p class="gold big">${icon("gold")}<b>+${r.reward}</b></p>${opened ? `<p class="lede">Crown ${S.meta.tier} is open: a harder run, when you want one.</p>` : ""}`
+    <div class="banner"><h2>${crowned ? "The run is won" : won ? "Victory" : dead ? "The run is over" : "A heart lost"}</h2></div>
+    <p class="lede">${won ? `${esc(r.boss.name)} fell in ${r.time} seconds.` : last.timeout ? `${esc(r.boss.name)} outlasted you. It had ${last.b} health left.` : `${esc(r.boss.name)} killed you in ${r.time} seconds, with ${last.b} of ${r.bossMax} health left.`}</p>
+    ${won ? `<section class="meter purse-list"><h3>The purse</h3>${purse}<div class="rec total"><span>Gold</span><b class="gold">${icon("gold")}<span data-count="${r.reward}" data-pre="+" data-wait="${wait}" data-coin="1">+${r.reward}</span></b></div></section>${opened ? `<p class="lede">Crown ${S.meta.tier} is open: a harder run, when you want one.</p>` : ""}`
       : dead ? `<section class="meter records"><h3>How it went</h3>
           <div class="rec"><span>Bosses beaten</span><b>${run.kills}${run.tier ? ` at crown ${run.tier}` : ""}</b></div>
           <div class="rec"><span>Hardest blow</span><b>${run.best.hit ? `${run.best.hit.toLocaleString("en")} (${esc(run.best.by)})` : "—"}</b></div>
           <div class="rec"><span>Deck</span><b>${run.deck.length} cards${S.fresh ? `, ${S.fresh} new to your codex` : ""}</b></div></section>`
       : `<p class="lede">${hearts(run)}<br>Regroup: ${RUN.regroup} more choices, then the same boss again.</p>`}
     ${S.earned.length ? `<section class="earned"><h3>${S.earned.length === 1 ? "Feat earned" : "Feats earned"}</h3>${S.earned.map((f) => `<div class="feat done">${icon("keystone")}<span><b>${f.name}</b><br>${f.text}</span></div>`).join("")}</section>` : ""}
-    <section class="meter"><h3>What did the damage</h3>${rows.map(([name, v]) => `<div class="mrow"><span>${esc(name)}</span><div><u style="width:${(v / top) * 100}%"></u></div><b>${Math.round((v / total) * 100)}%</b></div>`).join("")}</section>
+    ${mvp ? `<section class="mvp r${mvp.rarity}"><span class="card-art">${icon(suitOf(mvp), "big")}</span><span><small>${won ? "Hero of the fight" : "Your best"}</small><b>${esc(mvp.name)}</b><em>${Math.round((rows[0][1] / total) * 100)}% of the damage</em></span></section>` : ""}
+    <section class="meter"><h3>What did the damage</h3>${rows.map(([name, v], i) => `<div class="mrow" style="--i:${i}"><span>${suitFor(name)}${esc(name)}</span><div><u style="width:${(v / top) * 100}%"></u></div><b>${Math.round((v / total) * 100)}%</b></div>`).join("")}
+      <div class="rec total"><span>All told</span><b data-count="${Math.round(total)}" data-pre="" data-wait="300">${Math.round(total).toLocaleString("en")}</b></div></section>
     <div class="row">${!dead ? `<button class="btn big" data-do="onward">${crowned ? "Keep going, endlessly" : won ? "Onward" : "Regroup"}</button>` : `<button class="btn big" data-do="new">New run</button><button class="btn ghost" data-do="brag">Copy result</button>`}<button class="btn ghost" data-do="title">Menu</button></div>
-    ${deckStrip(run)}</main>`;
+    ${deckDrawer(run)}</main>`;
 }
 
 // ---------------------------------------------------------------- drawing and doing
 
+// The light behind the table changes with the boss ahead, so each stage has a place of its own.
+const KEYS = ["242,166,90", "120,170,225", "226,96,72", "140,200,160", "186,140,226", "240,200,110"];
+function setScene() {
+  const stage = S.screen === "title" || S.screen === "codex" || S.screen === "feats" || !S.run ? 0 : (S.screen === "fight" || S.screen === "after" ? S.result?.stage ?? S.run.stage : S.run.stage);
+  document.body.style.setProperty("--key", KEYS[stage % KEYS.length]);
+  if (!document.querySelector(".embers")) {
+    const box = document.createElement("div");
+    box.className = "embers";
+    box.innerHTML = Array.from({ length: 14 }, () => `<i style="--x:${Math.round(Math.random() * 100)}%;--dx:${Math.round(Math.random() * 80 - 40)}px;--d:${(5 + Math.random() * 6).toFixed(1)}s;--w:-${(Math.random() * 9).toFixed(1)}s"></i>`).join("");
+    document.body.prepend(box);
+  }
+}
+
 function render() {
+  setScene();
   const screens = { title, draft, fight: fightScreen, after, codex, feats };
   $("#app").innerHTML = screens[S.screen]() + sheet();
   document.body.dataset.screen = S.screen;
@@ -492,14 +664,30 @@ document.addEventListener("click", (e) => {
     case "title": S.screen = "title"; S.sheet = null; break;
     case "codex": S.screen = "codex"; break;
     case "family": S.codex = d.id; break;
-    case "pick": pick(run, Number(d.i)); play("card"); notice(); save(); break;
+    case "pick": {
+      // The chosen card steps forward and the others fall away, before the next three are dealt.
+      const chosen = b.closest(".card");
+      if (S.picking) return;
+      S.picking = true;
+      play("card");
+      document.querySelectorAll(".offer .card").forEach((c) => c.classList.add(c === chosen ? "chosen" : "passed"));
+      setTimeout(() => {
+        S.picking = false;
+        pick(run, Number(d.i));
+        notice();
+        save();
+        render();
+      }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420);
+      return;
+    }
+    case "taunt": taunt(run); play("stun"); save(); break;
+    case "shoptoggle": S.shopOpen = !b.closest("details").open; return;
     case "skip": skip(run); notice(); save(); break;
     case "reroll": reroll(run); notice(); save(); break;
     case "level": if (!levelUp(run, d.id)) play("coin"); save(); break;
     case "look": S.sheet = { id: d.id, level: Number(d.level) || 1, owned: !!d.owned }; break;
     case "close": if (e.target.closest(".sheet") && !e.target.closest("[data-do=close].link")) return; S.sheet = null; break;
     case "fight": return startFight();
-    case "speed": F.speed = Number(d.v); document.querySelectorAll(".speeds [data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); return;
     case "skipfight": return endFight();
     case "go": return go();
     case "onward": S.screen = "draft"; break;
