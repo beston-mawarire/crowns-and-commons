@@ -328,17 +328,16 @@ function fightScreen() {
   const run = S.run;
   const r = S.result;
   const w = weaponOf(run.weapon);
-  return `<main class="fight"><header class="bar"><span class="where">Boss ${r.boss.stage}${r.boss.taunted ? " · taunted" : ""}</span><span id="clock">0.0s</span>
+  return `<main class="fight ${F.started ? "on" : ""}"><header class="bar"><span class="where">Boss ${r.boss.stage}${r.boss.taunted ? " · taunted" : ""}</span><span id="clock">0.0s</span>
       <span class="ctl"><button class="link" data-do="skipfight" id="skip" hidden>Skip to the end</button><button class="link" data-do="pause" id="pause">Pause</button></span></header>
     <section class="arena">
       <div class="fighter boss" id="boss"><p class="intent" id="tele">&nbsp;</p>
         <div class="sigil">${icon("skull", "big")}</div><b class="fname">${esc(r.boss.name)}</b>${r.boss.affixes.length ? `<p class="twists">${r.boss.affixes.map((a) => a.name).join(" · ")}</p>` : ""}
         ${hpBar("b")}<div class="marks" id="b-st"></div><div class="floats"></div></div>
-      <div class="clash"><span class="tally"><b id="tally">0</b> damage dealt</span><p class="cast" id="cast">&nbsp;</p></div>
+      <div class="clash">${F.started ? "" : `<button class="btn big" id="startrow" data-do="go">Start the fight</button>`}<span class="tally"><b id="tally">0</b> damage dealt</span><p class="cast" id="cast">&nbsp;</p></div>
       <div class="fighter hero" id="hero"><div class="sigil">${icon(w.id, "big")}</div><b class="fname">You</b>
         ${hpBar("h")}<div class="marks" id="h-st"></div><div class="floats"></div></div>
     </section>
-    ${F.started ? "" : `<p class="centre" id="startrow"><button class="btn big" data-do="go">Start the fight</button></p>`}
     ${rail(run)}
     <details class="chronicle"><summary>Chronicle</summary><ol class="log" id="log"></ol></details>
     <div class="motes" id="motes"></div></main>`;
@@ -371,6 +370,7 @@ function go() {
   if (S.screen !== "fight" || F.started) return;
   F.started = true;
   $("#startrow")?.remove();
+  document.querySelector(".fight")?.classList.add("on");
   const cast = $("#cast");
   cast.textContent = S.result.boss.name;
   cast.className = "cast announce";
