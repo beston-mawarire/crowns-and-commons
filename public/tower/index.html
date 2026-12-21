@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tower Raid</title>
+    <meta name="description" content="Climb the tower with up to four friends. A co-op action game for keyboard and mouse." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%233b2a4a'/%3E%3Cpath d='M5 14V6H4V3h2v1h1V3h2v1h1V3h2v3h-1v8z' fill='%23f2b33d'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/tower/tower.css" />
+  </head>
+  <body>
+    <main id="front" hidden>
+      <div class="bunting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <h1 class="title">Tower Raid</h1>
+      <p class="lede">Climb the tower with up to four friends. Read the floor, roll out of the way, hold the room.</p>
+      <div class="parade" aria-hidden="true">
+        <span class="hero bob" style="--x:128;--y:100"></span>
+        <span class="hero bob" style="--x:128;--y:164;animation-delay:-.2s"></span>
+        <span class="hero bob" style="--x:128;--y:36;animation-delay:-.4s"></span>
+        <span class="hero bob" style="--x:128;--y:292;animation-delay:-.1s"></span>
+      </div>
+      <section class="card">
+        <label for="name">Your name</label>
+        <input id="name" maxlength="14" autocomplete="off" placeholder="Sir Something" />
+        <button id="open" class="btn gold">Open a room</button>
+        <form id="join">
+          <input id="code" maxlength="5" autocomplete="off" placeholder="Room code" aria-label="Room code" />
+          <button class="btn">Join</button>
+        </form>
+        <p id="small" class="note" hidden>Tower Raid needs a keyboard and a mouse, and a wider screen than this one.</p>
+      </section>
+      <p class="foot">Test build: the Crusader, four floors of the Goblin Keep. <a href="/">Other games</a></p>
+    </main>
+
+    <main id="lobby" hidden>
+      <h1 class="title small">Tower Raid</h1>
+      <section class="card wide">
+        <div class="roomline">
+          <span>Room <b id="roomcode"></b></span>
+          <button id="copy" class="btn">Copy the link for friends</button>
+        </div>
+        <div id="result" class="result" hidden></div>
+        <ul id="seats"></ul>
+        <div class="roomline">
+          <label>Your name <input id="lobbyname" maxlength="14" autocomplete="off" /></label>
+          <button id="start" class="btn gold">Start the climb</button>
+        </div>
+        <ul class="keys">
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
+          <li><kbd>Mouse</kbd> Aim</li>
+          <li><kbd>Left click</kbd> Sword</li>
+          <li><kbd>Right click</kbd> Shield Bash</li>
+          <li><kbd>Q</kbd> Aegis</li>
+          <li><kbd>E</kbd> Smite</li>
+          <li><kbd>R</kbd> Justice Avatar</li>
+          <li><kbd>Space</kbd> Dodge roll</li>
+          <li><kbd>1</kbd> Health potion</li>
+          <li><kbd>F</kbd> Open a chest</li>
+          <li><kbd>Tab</kbd> Map</li>
+          <li><kbd>M</kbd> Sound on or off</li>
+        </ul>
+        <p class="note">Red shapes on the floor are attacks about to land. Be out of them when they fill up, or roll: nothing can hit you during a roll.</p>
+      </section>
+    </main>
+
+    <div id="game" hidden>
+      <canvas id="c"></canvas>
+      <div id="flash"></div>
+      <div id="top"><b id="floorname"></b><span id="timer"></span></div>
+      <div id="banner"></div>
+      <ul id="allies"></ul>
+      <div id="hint" hidden></div>
+      <div id="me">
+        <span class="hero" style="--x:128;--y:100;--z:3"></span>
+        <div class="bars">
+          <div class="meter hp"><span id="hp"></span><b id="hptext"></b></div>
+          <div class="meter mana"><span id="mana"></span><b id="manatext"></b></div>
+        </div>
+      </div>
+      <div id="bar">
+        <div class="slot" id="s-basic" title="Sword swing"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-10 10-3 1 1-3z M7 13l4 4-2 2-1-1-3 3-2-2 3-3-1-1z"/></svg><kbd>LMB</kbd><i></i></div>
+        <div class="slot" id="s-bash" title="Shield Bash: 20 mana"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z M12 6v12 M7 11h10" /></svg><kbd>RMB</kbd><i></i></div>
+        <div class="slot" id="s-aegis" title="Aegis: 40 mana"><svg viewBox="0 0 24 24"><path d="M3 19a9 9 0 0118 0z M12 3v4 M5 6l2 3 M19 6l-2 3"/></svg><kbd>Q</kbd><i></i></div>
+        <div class="slot" id="s-smite" title="Smite: 30 mana"><svg viewBox="0 0 24 24"><path d="M13 2L5 13h5l-2 9 9-12h-5z"/></svg><kbd>E</kbd><i></i></div>
+        <div class="slot ult" id="s-avatar" title="Justice Avatar"><svg viewBox="0 0 24 24"><path d="M3 18l-1-10 5 4 5-8 5 8 5-4-1 10z M3 21h18"/></svg><kbd>R</kbd><i></i></div>
+        <div class="slot gap" id="s-roll" title="Dodge roll"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1112 6.9 M16 14v5h5"/></svg><kbd>Space</kbd><i></i></div>
+        <div class="slot" id="s-pot" title="Health potion"><span class="flask"></span><kbd>1</kbd><i></i><em id="potcount"></em></div>
+      </div>
+    </div>
+
+    <div id="toast" hidden></div>
+    <div id="lost" hidden>Connection lost. Trying again…</div>
+    <script type="module" src="/tower/app.js"></script>
+  </body>
+</html>

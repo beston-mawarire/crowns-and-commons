@@ -1,0 +1,246 @@
+// Tower Raid: floor generation and wall collision.
+// A floor is a handful of rooms on a 5 x 5 grid of cells, joined by corridors three tiles wide.
+// One tile is one metre. This file has no browser or server code in it: the server and
+// every browser run it with the same seed and get the same floor.
+
+import { int, mix, pick, rng32, type Rng } from "./rng";
+
+/** Size of one grid cell in tiles. A room sits in the middle of its cell. */
+export const CELL_W = 34;
+export const CELL_H = 28;
+/** Cells along each side of the floor. */
+export const GRID = 5;
+export const MAP_W = CELL_W * GRID;
+export const MAP_H = CELL_H * GRID;
+
+export type RoomKind = "entrance" | "combat" | "chest" | "elevator";
+
+export interface Room {
+  id: number;
+  gx: number;
+  gy: number;
+  /** Inside of the room, in tiles. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: RoomKind;
+  /** Rooms joined to this one by a corridor. */
+  links: number[];
+  /** Rooms between this one and the entrance. */
+  depth: number;
+  /** A spot just inside each doorway, where players pulled into a fight arrive. */
+  doors: { x: number; y: number; to: number }[];
+}
+
+export interface Corridor {
+  id: number;
+  a: number;
+  b: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Floor {
+  seed: number;
+  no: number;
+  /** 1 = wall or nothing, 0 = floor. */
+  solid: Uint8Array;
+  /** For doorway tiles: the room whose door this is. -1 elsewhere. */
+  door: Int16Array;
+  /** Which room (0..rooms-1) or corridor (rooms + corridor id) a floor tile is part of. -1 elsewhere. */
+  region: Int16Array;
+  rooms: Room[];
+  corridors: Corridor[];
+  /** Top-left tiles of the 2 x 2 pillars. */
+  pillars: { x: number; y: number }[];
+  spawn: { x: number; y: number };
+  elevator: { x: number; y: number; room: number };
+  chest: { x: number; y: number; room: number } | null;
+}
+
+const idx = (x: number, y: number) => x + y * MAP_W;
+
+/** Rooms on a floor: more as you climb within a level. */
+function roomCount(r: Rng, no: number): number {
+  const inLevel = ((no - 1) % 5) + 1;
+  return 6 + int(r, 0, 1) + (inLevel >= 2 ? 1 : 0) + (inLevel >= 4 ? 1 : 0);
+}
+
+/** Build floor number `no` of the run with this seed. Always succeeds. */
+export function makeFloor(seed: number, no: number): Floor {
+  for (let attempt = 0; ; attempt++) {
+    const f = tryFloor(seed, no, attempt, attempt >= 30);
+    if (f) return f;
+  }
+}
+
+function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean): Floor | null {
+  const r = rng32(mix(seed, no, attempt));
+  const n = roomCount(r, no);
+  const cells = new Map<number, number>();
+  const rooms: Room[] = [];
+  const add = (gx: number, gy: number) => {
+    const room: Room = { id: rooms.length, gx, gy, x: 0, y: 0, w: 0, h: 0, kind: "combat", links: [], depth: 0, doors: [] };
+    rooms.push(room);
+    cells.set(gx + gy * GRID, room.id);
+    return room;
+  };
+
+  // The entrance is on an edge of the grid; rooms grow outward from it.
+  const edge = int(r, 0, GRID - 1);
+  const side = int(r, 0, 3);
+  add(side === 0 ? 0 : side === 1 ? GRID - 1 : edge, side === 2 ? 0 : side === 3 ? GRID - 1 : edge);
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let guard = 0; rooms.length < n && guard < 600; guard++) {
+    const from = pick(r, rooms);
+    if (from.links.length >= 3) continue;
+    const [dx, dy] = pick(r, DIRS);
+    const gx = from.gx + dx, gy = from.gy + dy;
+    if (gx < 0 || gy < 0 || gx >= GRID || gy >= GRID || cells.has(gx + gy * GRID)) continue;
+    const room = add(gx, gy);
+    from.links.push(room.id);
+    room.links.push(from.id);
+  }
+  if (rooms.length < n) return null;
+
+  // How far each room is from the entrance.
+  const seen = new Set([0]);
+  const queue = [0];
+  while (queue.length) {
+    const at = rooms[queue.shift()!];
+    for (const l of at.links) if (!seen.has(l)) { seen.add(l); rooms[l].depth = at.depth + 1; queue.push(l); }
+  }
+  let far = rooms[1];
+  for (const room of rooms) if (room.id && (room.depth > far.depth || (room.depth === far.depth && room.links.length < far.links.length))) far = room;
+  // The way to the elevator must pass through most of the floor.
+  if (!acceptAny && far.depth + 1 < Math.ceil(0.6 * n)) return null;
+
+  rooms[0].kind = "entrance";
+  far.kind = "elevator";
+  const leaves = rooms.filter((room) => room.kind === "combat" && room.links.length === 1);
+  if (leaves.length) pick(r, leaves).kind = "chest";
+
+  // Three floors in ten get one extra corridor that makes a loop.
+  if (r() < 0.3) {
+    const pairs: [Room, Room][] = [];
+    for (const a of rooms) for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      const other = cells.get(a.gx + dx + (a.gy + dy) * GRID);
+      if (a.gx + dx >= GRID || other === undefined) continue;
+      const b = rooms[other];
+      if (!a.links.includes(b.id) && a.links.length < 3 && b.links.length < 3 && a.kind === "combat" && b.kind === "combat") pairs.push([a, b]);
+    }
+    if (pairs.length) { const [a, b] = pick(r, pairs); a.links.push(b.id); b.links.push(a.id); }
+  }
+
+  const solid = new Uint8Array(MAP_W * MAP_H).fill(1);
+  const door = new Int16Array(MAP_W * MAP_H).fill(-1);
+  const region = new Int16Array(MAP_W * MAP_H).fill(-1);
+
+  // Rooms: fights get space for four players, quiet rooms are small.
+  for (const room of rooms) {
+    room.w = room.kind === "combat" ? 18 + 2 * int(r, 0, 4) : 12;
+    room.h = room.kind === "combat" ? 14 + 2 * int(r, 0, 3) : 10;
+    room.x = room.gx * CELL_W + (CELL_W - room.w) / 2;
+    room.y = room.gy * CELL_H + (CELL_H - room.h) / 2;
+    for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) { solid[idx(x, y)] = 0; region[idx(x, y)] = room.id; }
+  }
+
+  // Corridors run along the middle row or column of the cells, so they always meet a wall's centre.
+  const corridors: Corridor[] = [];
+  for (const a of rooms) for (const l of a.links) {
+    if (l < a.id) continue;
+    const b = rooms[l];
+    const id = corridors.length;
+    let c: Corridor;
+    if (a.gy === b.gy) {
+      const [L, R] = a.gx < b.gx ? [a, b] : [b, a];
+      const cy = L.gy * CELL_H + CELL_H / 2;
+      c = { id, a: a.id, b: b.id, x: L.x + L.w, y: cy - 1, w: R.x - (L.x + L.w), h: 3 };
+      for (let k = 0; k < 3; k++) { door[idx(c.x, c.y + k)] = L.id; door[idx(c.x + c.w - 1, c.y + k)] = R.id; }
+      L.doors.push({ x: L.x + L.w - 2, y: cy + 0.5, to: R.id });
+      R.doors.push({ x: R.x + 2, y: cy + 0.5, to: L.id });
+    } else {
+      const [T, B] = a.gy < b.gy ? [a, b] : [b, a];
+      const cx = T.gx * CELL_W + CELL_W / 2;
+      c = { id, a: a.id, b: b.id, x: cx - 1, y: T.y + T.h, w: 3, h: B.y - (T.y + T.h) };
+      for (let k = 0; k < 3; k++) { door[idx(c.x + k, c.y)] = T.id; door[idx(c.x + k, c.y + c.h - 1)] = B.id; }
+      T.doors.push({ x: cx + 0.5, y: T.y + T.h - 2, to: B.id });
+      B.doors.push({ x: cx + 0.5, y: B.y + 2, to: T.id });
+    }
+    corridors.push(c);
+    for (let y = c.y; y < c.y + c.h; y++) for (let x = c.x; x < c.x + c.w; x++) { solid[idx(x, y)] = 0; region[idx(x, y)] = rooms.length + id; }
+  }
+
+  // Pillars give fights something to dodge around. They stay well clear of the doorways.
+  const pillars: { x: number; y: number }[] = [];
+  for (const room of rooms) {
+    if (room.kind !== "combat") continue;
+    const cx = room.x + room.w / 2, cy = room.y + room.h / 2;
+    const qx = Math.floor(room.w / 4), qy = Math.floor(room.h / 4);
+    const pattern = int(r, 0, 3);
+    const spots: [number, number][] =
+      pattern === 1 ? [[cx - qx, cy - qy], [cx + qx, cy - qy], [cx - qx, cy + qy], [cx + qx, cy + qy]]
+      : pattern === 2 ? [[cx - qx, cy], [cx + qx, cy]]
+      : pattern === 3 ? [[cx, cy - qy], [cx, cy + qy]]
+      : [];
+    for (const [sx, sy] of spots) {
+      const px = Math.floor(sx) - 1, py = Math.floor(sy) - 1;
+      pillars.push({ x: px, y: py });
+      for (let y = py; y < py + 2; y++) for (let x = px; x < px + 2; x++) solid[idx(x, y)] = 1;
+    }
+  }
+
+  const mid = (room: Room) => ({ x: room.x + room.w / 2, y: room.y + room.h / 2 });
+  const chestRoom = rooms.find((room) => room.kind === "chest");
+  return {
+    seed, no, solid, door, region, rooms, corridors, pillars,
+    spawn: mid(rooms[0]),
+    elevator: { ...mid(far), room: far.id },
+    chest: chestRoom ? { ...mid(chestRoom), room: chestRoom.id } : null,
+  };
+}
+
+/** Can nothing stand at this point? Walls, pillars, and the doorways of rooms whose doors are shut. */
+export function blocked(f: Floor, locked: ReadonlySet<number>, x: number, y: number): boolean {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+  const i = tx + ty * MAP_W;
+  if (f.solid[i]) return true;
+  const d = f.door[i];
+  return d >= 0 && locked.has(d);
+}
+
+/** Does a circle of radius r at this point touch anything it cannot pass? */
+export function touches(f: Floor, locked: ReadonlySet<number>, x: number, y: number, r: number): boolean {
+  return blocked(f, locked, x - r, y - r) || blocked(f, locked, x + r, y - r) || blocked(f, locked, x - r, y + r) || blocked(f, locked, x + r, y + r);
+}
+
+/** Move a circle by (dx, dy), sliding along walls. Changes and returns `pos`. */
+export function moveCircle(f: Floor, locked: ReadonlySet<number>, pos: { x: number; y: number }, dx: number, dy: number, r: number) {
+  // Long moves are taken in short steps so nothing passes through a thin wall.
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.4));
+  for (let s = 0; s < steps; s++) {
+    if (!touches(f, locked, pos.x + dx / steps, pos.y, r)) pos.x += dx / steps;
+    if (!touches(f, locked, pos.x, pos.y + dy / steps, r)) pos.y += dy / steps;
+  }
+  return pos;
+}
+
+/** The room a point is in, or -1 in a corridor or a wall. */
+export function roomAt(f: Floor, x: number, y: number): number {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return -1;
+  const reg = f.region[tx + ty * MAP_W];
+  return reg >= 0 && reg < f.rooms.length ? reg : -1;
+}
+
+/** Is there a clear straight line between two points? */
+export function clearLine(f: Floor, locked: ReadonlySet<number>, x0: number, y0: number, x1: number, y1: number): boolean {
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.ceil(d / 0.4);
+  for (let s = 1; s < steps; s++) if (blocked(f, locked, x0 + ((x1 - x0) * s) / steps, y0 + ((y1 - y0) * s) / steps)) return false;
+  return true;
+}

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Boss Rush, and Trade and Treachery</title>
-    <meta name="description" content="Two small games: Boss Rush, a single-player game of passive abilities and boss fights, and Trade and Treachery, a live trading game for friends." />
+    <title>Tower Raid, and Trade and Treachery</title>
+    <meta name="description" content="Two games for friends: Tower Raid, a co-op climb for one to four players, and Trade and Treachery, a live trading game." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Cpath d='M7 25l4-4M9 19l4 4M11 21L25 7l2-3-3 2L10 20' fill='none' stroke='%23faf8f2' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -13,14 +13,14 @@
     <section id="home" hidden>
       <div class="home-card">
         <div class="gametabs" role="tablist" aria-label="Choose a game">
-          <button role="tab" data-game="play" aria-selected="true">Boss Rush</button>
+          <button role="tab" data-game="tower" aria-selected="true">Tower Raid</button>
           <button role="tab" data-game="trade" aria-selected="false">Trade and Treachery</button>
         </div>
-        <div data-panel="play">
-          <p class="kicker">For one player</p>
-          <h1>Boss <span class="amp">Rush</span></h1>
-          <p class="lede">Build a deck of passive abilities, then stand back and watch it fight a boss. Over 2,600 cards, three weapons, nine paths, twelve bosses, and no two runs alike.</p>
-          <div class="home-actions"><a class="btn big" href="/play/">Play</a></div>
+        <div data-panel="tower">
+          <p class="kicker">For one to four players, keyboard and mouse</p>
+          <h1>Tower <span class="amp">Raid</span></h1>
+          <p class="lede">Climb the tower together. Every floor is new, every attack can be dodged, and the doors lock behind you. This is the first test build: the Crusader and four floors.</p>
+          <div class="home-actions"><a class="btn big" href="/tower/">Play</a></div>
         </div>
         <div data-panel="trade" hidden>
           <p class="kicker">Make deals. Keep them, or don't</p>
@@ -35,11 +35,11 @@
             <button class="btn ghost">Join</button>
           </form>
         </div>
-        <ol class="howto" data-panel="play">
-          <li><b>Pick a weapon.</b> Sword, wand or hammer. You keep it for the whole run.</li>
-          <li><b>Pick your cards.</b> One out of three, round after round: passive abilities, skills that cast themselves, and cards that change those skills. Many feed each other.</li>
-          <li><b>Watch the fight.</b> Your deck fights the boss by itself. Win, and you get gold and six more choices.</li>
-          <li><b>Spend your gold.</b> Reroll a choice, or level up a card. Beat twelve bosses to win.</li>
+        <ol class="howto" data-panel="tower">
+          <li><b>Open a room.</b> Send your friends the link, or climb alone.</li>
+          <li><b>Read the floor.</b> Red shapes are attacks about to land. Step out, or roll through.</li>
+          <li><b>Hold the room.</b> The doors open when the last enemy falls.</li>
+          <li><b>Find the lift.</b> It leaves when everyone still standing is on it.</li>
         </ol>
         <ol class="howto" data-panel="trade" hidden>
           <li><b>Run one country.</b> Everyone starts with different things, and nobody is told who got what.</li>

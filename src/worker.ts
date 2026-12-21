@@ -2,11 +2,13 @@
 // /api/* and /ws/* reach this code (see run_worker_first in wrangler.jsonc).
 
 import { GameRoom } from "./room";
+import { TowerRoom } from "./tower-room";
 
-export { GameRoom };
+export { GameRoom, TowerRoom };
 
 export interface Env {
   ROOMS: DurableObjectNamespace<GameRoom>;
+  TOWERS: DurableObjectNamespace<TowerRoom>;
   ASSETS: Fetcher;
   CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
 }
@@ -38,6 +40,23 @@ export default {
         if (made.ok) return Response.json({ code });
       }
       return Response.json({ error: "Could not open a room. Please try again." }, { status: 503 });
+    }
+
+    // Tower Raid has rooms of its own kind.
+    if (url.pathname === "/api/tower/rooms" && request.method === "POST") {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = newCode();
+        const made = await env.TOWERS.get(env.TOWERS.idFromName(code)).fetch(`https://room/create?code=${code}`, { method: "POST" });
+        if (made.ok) return Response.json({ code });
+      }
+      return Response.json({ error: "Could not open a room. Please try again." }, { status: 503 });
+    }
+    const tower = url.pathname.match(/^\/ws\/tower\/([A-Za-z0-9]{5})$/);
+    if (tower) {
+      const code = tower[1].toUpperCase();
+      if (!CODE.test(code)) return new Response("No such room", { status: 404 });
+      if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+      return env.TOWERS.get(env.TOWERS.idFromName(code)).fetch(request);
     }
 
     const ws = url.pathname.match(/^\/ws\/([A-Za-z0-9]{5})$/);

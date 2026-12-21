@@ -2,3 +2,5 @@ node_modules/
 .wrangler/
 .dev.vars
 *.log
+public/tower/app.js
+public/tower/app.js.map

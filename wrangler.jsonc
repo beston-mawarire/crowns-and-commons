@@ -3,6 +3,8 @@
   "name": "crowns-and-commons",
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
+  // Tower Raid's browser code is bundled from client/tower before every run and deploy.
+  "build": { "command": "npm run build", "watch_dir": ["client", "src/tower"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -12,8 +14,14 @@
   // Lets the code read which deployed version it is, so open pages can reload after an update.
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "GameRoom" },
+      { "name": "TOWERS", "class_name": "TowerRoom" }
+    ]
   },
   // Append-only. SQLite-backed Durable Objects are the kind available on the free plan.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GameRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["TowerRoom"] }
+  ]
 }

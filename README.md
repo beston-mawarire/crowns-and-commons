@@ -1,14 +1,12 @@
-# Boss Rush, and Trade and Treachery
+# Tower Raid, and Trade and Treachery
 
-Two small games for the browser. No accounts, no game engine.
+Two games for the browser. No accounts, no game engine.
 
-- **Boss Rush**: for one player. Pick a weapon (sword, wand or hammer), then build
-  a deck of passive abilities, one card out of three at a time. After six choices the deck
-  fights a boss by itself while you watch. Win, and gold lets you reroll a choice or level
-  up a card before the next six choices and the next boss. There are 2,664 cards: plain
-  stats, triggers, skills that cast themselves, cards that change one skill, nine paths
-  (three for each weapon), cards that lift other cards, and 83 keystones that bend the rules. It runs entirely in the
-  browser, at `/play/`. Rules: [docs/PLAY.md](docs/PLAY.md).
+- **Tower Raid**: a co-op action game for one to four players, keyboard and mouse. Pick a class,
+  climb a tower floor by floor, read the red warnings on the floor and roll out of them. Fight
+  rooms lock until they are cleared; the lift leaves when everyone still standing is on it.
+  This is the first test build: the Crusader, three enemies and four floors. It lives at `/tower/`.
+  Rules of the build: [docs/TOWER.md](docs/TOWER.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).
 
@@ -22,18 +20,16 @@ npm install
 npm run dev          # http://127.0.0.1:8787
 ```
 
-Open the page and pick a game. Boss Rush starts at once. For Trade and Treachery,
-press **Open a new room** and open the link in more browser windows (private windows count
-as different players).
+Open the page and pick a game. For either one, open a room and open its link in more
+browser windows (private windows count as different players).
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Runs the games locally with Wrangler (Worker, Durable Object and static files). |
+| `npm run build` | Bundles Tower Raid's browser code from `client/tower` into `public/tower/app.js`. `npm run dev` and deploys do this by themselves. |
 | `npm test` | Unit tests for the rules of both games. |
-| `node scripts/combo-audit.mjs` | Pairs every card with a set of probe cards and reports which do more together than apart. Run it after adding cards. |
-| `node scripts/sim-play.mjs 400 random` | Plays hundreds of Boss Rush runs (`random`, `themed` or `upgrade` picking) and prints how far they got. Run it after changing cards or numbers. |
 | `npm run typecheck` | TypeScript check. |
 | `npm run deploy` | Deploys to Cloudflare by hand (needs `wrangler login`). |
 
@@ -46,7 +42,7 @@ The game runs on Cloudflare Workers with one Durable Object per room, which fits
 - `CLOUDFLARE_ACCOUNT_ID`: your account id
 
 Until those are set the deploy step is skipped and only the tests run. The first deploy creates
-the `GameRoom` Durable Object from the migration in `wrangler.jsonc`.
+the `GameRoom` and `TowerRoom` Durable Objects from the migrations in `wrangler.jsonc`.
 
 Open pages keep themselves up to date. When a new version is deployed, every open page
 notices (on reconnecting, when it comes back to the front, and every two minutes) and reloads
@@ -56,19 +52,22 @@ Pages also reconnect on their own after a phone sleeps or the network drops.
 ## How it is put together
 
 ```
-public/            the pages: plain HTML, CSS and JavaScript modules, no build step
+public/            the pages: plain HTML, CSS and JavaScript modules
   js/app.js        the front page, the connection and the Trade and Treachery lobby
   js/trade.js      the Trade and Treachery screen
-  play/            Boss Rush, a page of its own with no server behind it
-    cards.js       every card, built from a few tables, plus the hand-written ones
-    sim.js         the fight: a seeded, step-by-step simulation that returns a log
-    run.js         a run: the choices, gold, hearts, the pedlar, the bosses and their twists
-    meta.js        what outlasts a run: feats, records, crowns of difficulty, the chronicle
-    sound.js       sound effects, made by the browser's synthesiser (no files)
-    ui.js          the screens; plays the fight log back
-  fonts/           the typefaces Boss Rush uses, served from here
-src/worker.ts      routes /api/rooms and /ws/CODE; everything else is a static file
-src/room.ts        the Durable Object: WebSockets, storage, one alarm as the room's clock
+  tower/           Tower Raid's page, styles, tile sheet, fonts, sounds and music
+                   (app.js is built from client/tower and is not kept in git)
+client/tower/      Tower Raid's browser code, bundled by esbuild
+  main.ts          lobby, connection, keys and mouse, the game loop and all drawing
+  draw.ts          sprites, and the painting of a floor
+  sound.ts         sound effects and music
+src/worker.ts      routes /api/* and /ws/*; everything else is a static file
+src/room.ts        Trade and Treachery's Durable Object: WebSockets, storage, one alarm as its clock
+src/tower-room.ts  Tower Raid's Durable Object: steps the fight 20 times a second during a run
+src/tower/         Tower Raid's rules, shared by the server, the browser and the tests
+  floor.ts         floor generation and wall collision
+  sim.ts           the fight: players, enemies, warnings, doors, the lift
+  rng.ts           seeded random numbers
 src/game/
   game.ts          the room: players and the lobby
   trade.ts         the rules of Trade and Treachery
@@ -77,24 +76,22 @@ src/game/
 
 The rules are plain functions over plain objects, with no networking, so they are tested
 without a server. In Trade and Treachery, **hidden information never leaves the server**:
-each browser is sent only what its player is allowed to see. Boss Rush keeps a run,
-the cards you have seen and your best result in the browser's own storage, so progress
-belongs to one browser on one device.
+each browser is sent only what its player is allowed to see. In Tower Raid the server is the
+only judge of a fight, with three allowances for lag: your own character moves in your browser
+first, your hits are judged against where the enemies were on your screen, and enemy hits are
+judged against the position you last reported.
 
 ## Tuning the balance
 
 Trade and Treachery: every number that matters is in `TRADE` at the top of `src/game/trade.ts`.
 
-Boss Rush: the fight's numbers are in `RULES` (`public/play/sim.js`) and a run's
-numbers (gold, costs, how fast bosses grow, how rare each rarity is) are in `RUN`
-(`public/play/run.js`). Most cards come from small tables in `public/play/cards.js`:
+Tower Raid: every number is a named constant at the top of `src/tower/sim.ts` (classes,
+abilities, enemies, waves, growth per floor and per player) or `src/tower/floor.ts` (room sizes).
+The design is in the "Tower Raid: game design" document.
 
-- `WHEN` × `DO`: when this happens, do that.
-- `WITH`: a stat that grows with something. `WHILE`: a stat that holds under a condition.
-- `SKILLS` × `MODS`: every skill, and every way a skill card can change one.
-- `PATH_CARDS`: eight cards for each path.
+## Credits
 
-Adding one row to a table adds a whole family of cards. Paths and keystones are written
-one by one in the same file, and most need a line or two in the fight (`sim.js`) for their
-rule. The tests check every card is well formed and that the fight never breaks;
-`scripts/sim-play.mjs` shows whether runs still end where they should.
+- Tower Raid's art: "16x16 DungeonTileset II" by 0x72 (CC0).
+- Tower Raid's sound effects: "RPG Audio" and "Impact Sounds" by Kenney (CC0).
+- Tower Raid's music: from Deck Dungeon, "Moonlight" by alkakrab and the Deck Dungeon gameplay theme.
+- Typefaces: Grenze Gotisch and Baloo 2 (SIL Open Font License).

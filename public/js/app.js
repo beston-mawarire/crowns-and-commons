@@ -1,6 +1,6 @@
 // Browser side of the room: the front page, the connection, and the lobby. Plain modules, no
 // build step, no framework. The server sends the whole visible state after every change;
-// the game draws itself in trade.js. (The single-player game is a page of its own, /play/.)
+// the game draws itself in trade.js. (Tower Raid is a page of its own, /tower/.)
 
 import { renderTrade, tickTrade, leaveTrade } from "./trade.js";
 
@@ -19,7 +19,7 @@ const S = {
   info: null, // rules and colours: sent once
   st: null, // latest state from the server
   offset: 0, // server clock minus ours
-  homeGame: "play",
+  homeGame: "tower",
   rightKey: "",
   news: null,
   version: null, // the deployment this page was loaded from
