@@ -104,7 +104,7 @@ export class TowerRoom extends DurableObject<Env> {
     if (w.over) void this.finish(w.over);
   }
 
-  private async finish(how: "dead" | "won") {
+  private async finish(how: "dead" | "won" | "left") {
     const w = this.world, d = this.data;
     this.stopClock();
     if (!w || !d) return;
@@ -192,9 +192,17 @@ export class TowerRoom extends DurableObject<Env> {
       this.broadcastLobby();
       for (const [sock] of this.sockets()) this.send(sock, floor);
       this.startClock();
-    } else if (m.t === "leave" && d.phase !== "run") {
+    } else if (m.t === "leave") {
+      // Back to the main menu. In a run, the others fight on without this player.
       d.seats = d.seats.filter((s) => s.id !== pid);
       ws.serializeAttachment({} satisfies Attachment);
+      if (d.phase === "run" && this.world) {
+        this.world.removePlayer(pid);
+        if (this.world.players.size === 0) return void (await this.finish("left"));
+      }
+    } else if (m.t === "end" && d.phase === "run") {
+      // Anyone can call the climb off for the whole party: everyone goes back to the room.
+      return void (await this.finish("left"));
     } else return;
     await this.persist();
     this.broadcastLobby();

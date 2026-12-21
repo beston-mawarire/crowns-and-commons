@@ -112,3 +112,10 @@ kbd { font: 700 13px "Baloo 2", sans-serif; background: #fffaf0; border: 2px sol
 #toast, #lost { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: var(--ink); color: var(--parchment); font-weight: 700; border-radius: 12px; padding: 6px 18px; z-index: 5; pointer-events: none; }
 #lost { top: auto; bottom: 110px; background: var(--red); }
 @media (max-width: 700px) { #seats { grid-template-columns: repeat(2, 1fr); } }
+
+/* The Esc menu */
+#menu { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(43, 29, 58, 0.6); cursor: default; overflow: auto; padding: 20px; }
+#menu .card { margin: 0; width: min(100%, 520px); }
+#menu h2 { font: 900 48px/1 "Grenze Gotisch", serif; margin: 0; color: var(--red); }
+#menu .keys { grid-template-columns: 1fr 1fr; font-size: 15px; }
+.btn.danger { background: var(--red); color: #fff; }

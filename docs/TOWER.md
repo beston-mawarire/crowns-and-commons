@@ -30,6 +30,7 @@ There is no loot, shop or boss yet.
 | F | Open a chest |
 | Tab | Map |
 | M | Sound on or off |
+| Esc | Menu: sound, leave to the main menu, end the run for everyone |
 
 ## Rules
 
@@ -46,7 +47,9 @@ There is no loot, shop or boss yet.
 - **More players** means more enemies with a little more health each. Enemy damage never grows
   with the party.
 - **Each floor** gives enemies 18% more health and 12% more damage.
-- **Leaving.** A player who drops out stands frozen and untouchable for two minutes and can
-  come back with the same link.
+- **Dropping out.** A player whose connection drops stands frozen and untouchable for two minutes
+  and can come back with the same link.
+- **Leaving.** The Esc menu does not pause the fight. Leaving to the main menu gives up your
+  place; friends fight on with fewer enemies in the next wave. Anyone can end the run for everyone.
 
 The numbers live at the top of `src/tower/sim.ts`.

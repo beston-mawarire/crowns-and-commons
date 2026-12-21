@@ -5,7 +5,7 @@
 import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, type Floor } from "../../src/tower/floor";
 import { ABILITIES, ABILITY, CLASSES, ENEMY_TYPES, POTION, ROLL, type AbilityId } from "../../src/tower/sim";
 import { atlasReady, frame, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -68,6 +68,8 @@ const S = {
   keys: new Set<string>(),
   mouse: { x: 0, y: 0, left: false },
   bigMap: false,
+  /** The Esc menu is open. The fight does not stop for it. */
+  menu: false,
 };
 
 const serverNow = () => Date.now() + S.offset;
@@ -105,7 +107,7 @@ function renderLobby() {
   res.hidden = !over;
   if (over) {
     const r = S.result;
-    res.innerHTML = `<h2>${r.how === "won" ? "The tower is yours" : "The party fell"}</h2>
+    res.innerHTML = `<h2>${r.how === "won" ? "The tower is yours" : r.how === "left" ? "The climb was called off" : "The party fell"}</h2>
       <p>${r.how === "won" ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `You reached floor ${r.floor} of ${S.lastFloor} in ${fmtTime(r.ms)}.`}</p>
       <table><tr><th></th><th>Damage</th><th>Kills</th><th>Soaked</th><th>Downs</th><th>Revives</th></tr>
       ${r.players.map((p: any) => `<tr><td>${esc(p.name)}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.taken}</td><td>${p.downs}</td><td>${p.revives}</td></tr>`).join("")}</table>`;
@@ -151,7 +153,7 @@ function onMessage(m: any) {
     S.version = m.version;
   } else if (m.t === "lobby") {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
-    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; }
+    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); }
   } else if (m.t === "floor") {
     loadFloor(m);
   } else if (m.t === "error") {
@@ -270,6 +272,8 @@ const toWorld = (sx: number, sy: number): [number, number] => [(sx - canvas.widt
 addEventListener("keydown", (e) => {
   if ($("#game").hidden || e.repeat) return;
   const k = e.key.toLowerCase();
+  if (k === "escape") { e.preventDefault(); return openMenu(!S.menu); }
+  if (S.menu) return;
   if (k === "tab") { e.preventDefault(); S.bigMap = true; return; }
   if (k === " ") { e.preventDefault(); tryRoll(); return; }
   S.keys.add(k);
@@ -289,6 +293,7 @@ addEventListener("blur", () => { S.keys.clear(); S.mouse.left = false; S.bigMap 
 canvas.addEventListener("mousemove", (e) => { const dpr = window.devicePixelRatio || 1; S.mouse.x = e.clientX * dpr; S.mouse.y = e.clientY * dpr; });
 canvas.addEventListener("mousedown", (e) => {
   unlockSound();
+  if (S.menu) return;
   const dpr = window.devicePixelRatio || 1;
   S.mouse.x = e.clientX * dpr; S.mouse.y = e.clientY * dpr;
   if (e.button === 0) S.mouse.left = true;
@@ -296,6 +301,27 @@ canvas.addEventListener("mousedown", (e) => {
 });
 addEventListener("mouseup", (e) => { if (e.button === 0) S.mouse.left = false; });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+/** Open or close the Esc menu. Keys and clicks stop reaching your character while it is open. */
+function openMenu(open: boolean) {
+  S.menu = open;
+  S.keys.clear(); S.mouse.left = false; S.bigMap = false;
+  $("#menu").hidden = !open;
+  $("#menu-end").textContent = "End the run for everyone";
+  $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on";
+  $("#menu-alone").hidden = S.seats.length > 1;
+  $("#menu-party").hidden = S.seats.length <= 1;
+  $("#menu-end").hidden = S.seats.length <= 1;
+  if (open) $("#menu-resume").focus();
+}
+
+/** Give up your place in the room and go back to the main menu. */
+function leaveRoom() {
+  send({ t: "leave" });
+  store.set("tower:token:" + S.code, "");
+  S.ws = null;
+  setTimeout(() => (location.href = "/tower/"), 120);
+}
 
 /** Seconds until an ability is ready, by the server's last word minus the time since. */
 function cdLeft(k: AbilityId): number {
@@ -307,7 +333,7 @@ const alive = () => myRow()?.[6] === 0;
 
 function tryCast(k: AbilityId) {
   const now = performance.now();
-  if (!alive() || !S.you) return;
+  if (!alive() || !S.you || S.menu) return;
   if (k === "basic") {
     if (now - S.lastSwing < SWING_MS) return;
     S.lastSwing = now;
@@ -329,7 +355,7 @@ function tryCast(k: AbilityId) {
 
 function tryRoll() {
   const now = performance.now();
-  if (!alive() || rollLeft() > 0.03 || now - S.lastRoll < 500) return;
+  if (S.menu || !alive() || rollLeft() > 0.03 || now - S.lastRoll < 500) return;
   S.lastRoll = now;
   // Roll the way you are moving; standing still, roll toward the cursor.
   let [dx, dy] = moveKeys();
@@ -766,6 +792,17 @@ function start() {
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };
+  $("#leave").onclick = leaveRoom;
+  $("#menu-resume").onclick = () => openMenu(false);
+  $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };
+  $("#menu-leave").onclick = leaveRoom;
+  // Ending the run for everyone takes a second click, so it cannot happen by accident.
+  $("#menu-end").onclick = () => {
+    const b = $("#menu-end");
+    if (b.textContent!.startsWith("Click again")) { send({ t: "end" }); openMenu(false); }
+    else b.textContent = "Click again to end the run for everyone";
+  };
+  $("#menu-keys").append($(".keys").cloneNode(true));
   const lobbyName = $<HTMLInputElement>("#lobbyname");
   lobbyName.onchange = () => { store.set("tower:name", lobbyName.value.trim()); send({ t: "name", name: lobbyName.value }); };
   document.addEventListener("pointerdown", unlockSound, { once: true });

@@ -37,7 +37,7 @@
       <section class="card wide">
         <div class="roomline">
           <span>Room <b id="roomcode"></b></span>
-          <button id="copy" class="btn">Copy the link for friends</button>
+          <span class="roomline"><button id="leave" class="btn">Main menu</button><button id="copy" class="btn">Copy the link for friends</button></span>
         </div>
         <div id="result" class="result" hidden></div>
         <ul id="seats"></ul>
@@ -58,6 +58,7 @@
           <li><kbd>F</kbd> Open a chest</li>
           <li><kbd>Tab</kbd> Map</li>
           <li><kbd>M</kbd> Sound on or off</li>
+          <li><kbd>Esc</kbd> Menu</li>
         </ul>
         <p class="note">Red shapes on the floor are attacks about to land. Be out of them when they fill up, or roll: nothing can hit you during a roll.</p>
       </section>
@@ -88,6 +89,19 @@
       </div>
     </div>
 
+    <div id="menu" hidden>
+      <section class="card" role="dialog" aria-label="Game menu">
+        <h2>Menu</h2>
+        <p class="note">The fight carries on while this is open.</p>
+        <button id="menu-resume" class="btn gold">Back to the game</button>
+        <button id="menu-sound" class="btn">Sound: on</button>
+        <button id="menu-leave" class="btn">Leave to the main menu</button>
+        <p id="menu-alone" class="note">Leaving ends this run.</p>
+        <p id="menu-party" class="note">If you leave, your friends fight on without you.</p>
+        <button id="menu-end" class="btn danger">End the run for everyone</button>
+        <div id="menu-keys"></div>
+      </section>
+    </div>
     <div id="toast" hidden></div>
     <div id="lost" hidden>Connection lost. Trying again…</div>
     <script type="module" src="/tower/app.js"></script>

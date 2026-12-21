@@ -259,6 +259,14 @@ export class World {
     list.push(ev);
   }
 
+  /** A player leaves the run for good. The fight carries on for the others, scaled to the smaller party. */
+  removePlayer(id: string) {
+    if (!this.players.delete(id)) return;
+    this.priv.delete(id);
+    for (const e of this.enemies) { if (e.target === id) e.target = null; if (e.taunt === id) e.taunt = null; }
+    this.events.push({ k: "left", id });
+  }
+
   setConnected(id: string, conn: boolean) {
     const p = this.players.get(id);
     if (!p) return;

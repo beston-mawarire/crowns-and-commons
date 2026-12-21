@@ -319,6 +319,16 @@ describe("going down", () => {
     expect(w.over).toBe("dead");
   });
 
+  it("a player who leaves is gone from the run, and the others fight on", () => {
+    const { w, step } = inFight(2);
+    w.enemies[0].target = "p1";
+    w.removePlayer("p1");
+    step(5);
+    expect([...w.players.keys()]).toEqual(["p0"]);
+    expect(w.over).toBe(null);
+    expect(w.enemies.every((e) => e.target !== "p1")).toBe(true);
+  });
+
   it("a disconnected player cannot be hurt", () => {
     const { w } = inFight(2);
     const a = w.players.get("p0")!;

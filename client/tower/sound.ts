@@ -48,6 +48,9 @@ export function playMusic(name: string) {
   music.play().catch(() => {});
 }
 
+/** Is the sound off? */
+export const isMuted = () => muted;
+
 /** Turn all sound off or back on. Remembered for next time. */
 export function toggleMute(): boolean {
   muted = !muted;
