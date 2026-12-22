@@ -92,8 +92,8 @@ const CRIT = { chance: 0.05, mult: 1.5 };
 const SWING = { range: 1.9, half: (50 * Math.PI) / 180, avatarHalf: Math.PI / 2 };
 /** Shield Bash: 80% weapon damage + 50% of armour, in an arc; pushes, stuns and taunts. */
 const BASH = { range: 2.2, half: Math.PI / 4, weapon: 0.8, armour: 0.5, push: 2, stun: 0.6, taunt: 3 };
-/** Aegis: a 3 m dome for 3 s; then +30% armour for 4 s. */
-const AEGIS = { r: 3, dur: 3, armour: 1.3, buff: 4 };
+/** Aegis: a 2.4 m dome for 3 s; then +30% armour for 4 s. */
+const AEGIS = { r: 2.4, dur: 3, armour: 1.3, buff: 4 };
 /** Smite: 350% weapon damage to one enemy near the cursor. */
 const SMITE = { reach: 2.8, pick: 1.6, mult: 3.5 };
 /** Justice Avatar: 4 s invulnerable, taunts everything within 10 m. */

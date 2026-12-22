@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { ABILITY, CLASSES, CLASS_IDS, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
@@ -74,7 +74,7 @@ interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number }
-interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt"; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean }
+interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks"; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -123,6 +123,8 @@ const S = {
   chan: null as AbilityId | null,
   charge: null as null | { k: AbilityId; t0: number },
   hurtAt: 0, shake: 0,
+  /** A brief wash of colour over the whole screen, for ultimates. */
+  flash: { t0: 0, colour: "#ffffff" },
   keys: new Set<string>(),
   mouse: { x: 0, y: 0 },
   bigMap: false,
@@ -328,6 +330,43 @@ function onSnapshot(m: any) {
   }
 }
 
+/** Shield Bash: its whole reach lights up on the floor, the way an enemy's warning does, in the Crusader's blue. */
+function bashFx(x: number, y: number, ang: number, now: number) {
+  S.fx.push({ kind: "cone", x, y, t0: now, life: 300, a: ang, half: 0.79, r: 2.5, colour: "111, 182, 255" });
+  S.shake = Math.max(S.shake, 3);
+  sfx("bash", 0.6);
+}
+
+/** Ultimates are loud: light, sparks, a shake and a wash of colour. `ch` is how far a Focus Shot was charged. */
+function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 1) {
+  const flash = (colour: string) => { S.flash = { t0: now, colour }; };
+  if (a === "avatar") {
+    S.fx.push({ kind: "pillar", x, y, t0: now, life: 900, r: 1.3, colour: "255, 214, 90" });
+    S.fx.push({ kind: "ring", x, y, t0: now, life: 650, r: 10, colour: "#f2b33d" }, { kind: "ring", x, y, t0: now + 120, life: 650, r: 6, colour: "#fff6d6" });
+    S.fx.push({ kind: "sparks", x, y, t0: now, life: 800, r: 5, n: 28, colour: "255, 226, 120" });
+    S.shake = Math.max(S.shake, 8); flash("#ffd65a");
+    sfx("smite", 0.9, 0.55); sfx("bash", 0.6, 0.7);
+  } else if (a === "resurrect") {
+    S.fx.push({ kind: "pillar", x, y, t0: now, life: 1200, r: 1.5, colour: "150, 240, 170" });
+    S.fx.push({ kind: "ring", x, y, t0: now, life: 800, r: 4, colour: "#c8f7c0" }, { kind: "ring", x, y, t0: now + 200, life: 800, r: 2.5, colour: "#fff6d6" });
+    S.fx.push({ kind: "sparks", x, y, t0: now, life: 1000, r: 3.5, n: 24, colour: "200, 255, 200" });
+    S.shake = Math.max(S.shake, 4); flash("#b6f5c0");
+    sfx("aegis", 0.9, 0.7); sfx("loot", 0.8, 0.8);
+  } else if (a === "focus") {
+    S.fx.push({ kind: "streak", x, y, t0: now, life: 420, a: ang, r: FOCUS.range, n: 0.25 + 0.75 * ch, colour: "255, 240, 190" });
+    S.fx.push({ kind: "ring", x, y, t0: now, life: 300, r: 1.5 + ch, colour: "#fff6d6" });
+    S.fx.push({ kind: "sparks", x, y, t0: now, life: 400, r: 2, n: 10, colour: "255, 240, 190" });
+    S.shake = Math.max(S.shake, 3 + 5 * ch); if (ch > 0.6) flash("#fff6d6");
+    sfx("swing", 0.9, 0.6); sfx("smite", 0.4 + 0.4 * ch, 1.3);
+  } else if (a === "eruption") {
+    S.fx.push({ kind: "pillar", x, y, t0: now, life: 700, r: 2.4, colour: "255, 150, 50" });
+    S.fx.push({ kind: "ring", x, y, t0: now, life: 500, r: 3, colour: "#ffb04a" }, { kind: "ring", x, y, t0: now + 100, life: 600, r: 5, colour: "#ffe08a" });
+    S.fx.push({ kind: "sparks", x, y, t0: now, life: 900, r: 5.5, n: 36, colour: "255, 170, 60" });
+    S.shake = Math.max(S.shake, 10); flash("#ff9a3c");
+    sfx("bash", 1, 0.5); sfx("smite", 0.7, 0.4);
+  }
+}
+
 /** Things that happened, shown when the picture reaches the moment they happened. */
 function playEvent(ev: any, now: number) {
   const where = (id: string): [number, number] => {
@@ -356,7 +395,6 @@ function playEvent(ev: any, now: number) {
     S.fx.push({ kind: "num", x, y: y - 1.4, t0: now, life: 800, text: "Cured", colour: "#7be08a" });
   } else if (ev.k === "burst") {
     S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
-    if (ev.c === 4) { sfx("bash", 0.7, 0.6); S.shake = Math.max(S.shake, 4); }
   } else if (ev.k === "phase") {
     S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 700, r: 6, colour: "#ff5a3c" });
     S.shake = 8; sfx("smite", 0.8, 0.45);
@@ -366,14 +404,17 @@ function playEvent(ev: any, now: number) {
     const mine = ev.id === S.me;
     if (ev.a === "smite") { S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }); sfx("smite", 0.6); }
     else if (ev.a === "aegis" || ev.a === "sanctuary") sfx("aegis", 0.6);
-    else if (ev.a === "avatar") { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 500, r: 10, colour: "#f2b33d" }); sfx("smite", 0.5, 0.6); }
-    else if (ev.a === "resurrect" || ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
+    else if (ev.a === "avatar" || ev.a === "eruption") { if (!mine) ultimateFx(ev.a, ev.x, ev.y, now); }
+    else if (ev.a === "focus") { if (!mine) ultimateFx("focus", ev.x, ev.y, now, ev.ang, ev.n); }
+    else if (ev.a === "resurrect") { const [x, y] = where(ev.to); ultimateFx("resurrect", x, y, now); }
+    else if (ev.a === "bash") { if (!mine) { S.swings.set(ev.id, now); bashFx(ev.x, ev.y, ev.ang, now); } }
+    else if (ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
     else if (ev.a === "blink") S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 });
-    else if (!mine && (ev.a === "swing" || ev.a === "bash" || ev.a === "staff")) {
+    else if (!mine && (ev.a === "swing" || ev.a === "staff")) {
       S.swings.set(ev.id, now);
-      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: ev.a === "bash" ? 0.79 : 0.9, r: ev.a === "swing" ? 1.9 : 2.2 });
-      sfx(ev.a === "bash" ? "bash" : "swing", 0.3);
-    } else if (!mine && (ev.a === "shot" || ev.a === "venom" || ev.a === "icicle" || ev.a === "focus")) sfx("swing", 0.25, 1.5);
+      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: 0.9, r: ev.a === "swing" ? 1.9 : 2.2 });
+      sfx("swing", 0.3);
+    } else if (!mine && (ev.a === "shot" || ev.a === "venom" || ev.a === "icicle")) sfx("swing", 0.25, 1.5);
   } else if (ev.k === "roll") { if (ev.id !== S.me) sfx("roll", 0.3); }
   else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
   else if (ev.k === "up") {
@@ -539,7 +580,7 @@ function release(slot: number) {
     S.charge = null;
     S.lastCast[k] = now;
     fire(k, ch);
-    sfx("swing", 0.7, 0.7);
+    ultimateFx("focus", S.x, S.y, now, S.aim, ch);
   }
 }
 
@@ -566,11 +607,18 @@ function tryCast(k: AbilityId) {
     if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; }
   }
   fire(k);
-  if (k === "swing" || k === "bash" || k === "staff") {
+  if (k === "bash") { S.swingAt = now; bashFx(S.x, S.y, S.aim, now); }
+  else if (k === "swing" || k === "staff") {
     S.swingAt = now;
     const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0;
-    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: k === "bash" ? 0.79 : avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2 });
-    sfx(k === "bash" ? "bash" : "swing", k === "bash" ? 0.6 : 0.4);
+    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2 });
+    sfx("swing", 0.4);
+  } else if (k === "avatar") ultimateFx("avatar", S.x, S.y, now);
+  else if (k === "eruption") {
+    // Where the server will put it: at the cursor, no further than its reach.
+    const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
+    const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
+    ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
   } else if (k in SHOT) sfx("swing", 0.35, 1.5);
   else if (k === "palm") startDash(Math.cos(S.aim), Math.sin(S.aim), def.leap!, 0.2);
   else if (k === "backflip") startDash(-Math.cos(S.aim), -Math.sin(S.aim), def.leap!, 0.25);
@@ -762,6 +810,8 @@ function draw(now: number, dt: number) {
   drawShots(f, sNow);
   drawFx(now);
   ctx.restore();
+  const wash = 1 - (now - S.flash.t0) / 280;
+  if (wash > 0) { ctx.globalAlpha = 0.3 * wash; ctx.fillStyle = S.flash.colour; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
   drawMinimap(f, players);
   updateHud(now, meRow, players, b);
@@ -829,6 +879,12 @@ function drawZones(sNow: number, now: number) {
       circle(z.r); ctx.fillStyle = `rgba(255, 150, 40, ${0.38 + 0.08 * Math.sin(now / 120)})`; ctx.fill();
       circle(z.r * 0.6); ctx.fillStyle = "rgba(255, 224, 110, 0.45)"; ctx.fill();
       ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#ffcf6a"; circle(z.r); ctx.stroke();
+      for (let i = 0; i < 10; i++) {
+        const u = (now / 700 + i * 0.37) % 1, an = i * 2.399, d = z.r * (0.15 + 0.75 * ((i * 53) % 10) / 10) * px;
+        const size = scale * (1.5 + 2.5 * Math.sin(u * Math.PI));
+        ctx.fillStyle = `rgba(255, 240, 170, ${Math.sin(u * Math.PI)})`;
+        ctx.fillRect(zx + Math.cos(an) * d - size / 2, zy + Math.sin(an) * d - size / 2 - u * px * 0.4, size, size);
+      }
     } else {
       // A boss's pool: an enemy thing, so it is red.
       circle(z.r); ctx.fillStyle = `rgba(190, 40, 70, ${0.4 + 0.1 * Math.sin(now / 150)})`; ctx.fill();
@@ -936,6 +992,16 @@ function drawPlayer(p: Drawn, now: number) {
     const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, px * 1.6);
     glow.addColorStop(0, flags & 2 ? "rgba(255, 220, 110, 0.55)" : "rgba(190, 240, 255, 0.45)"); glow.addColorStop(1, "rgba(255, 220, 110, 0)");
     ctx.fillStyle = glow; ctx.fillRect(sx - px * 2, sy - px * 2, px * 4, px * 4);
+  }
+  if (flags & 2) {
+    // Justice Avatar: a halo, and golden lights circling.
+    ctx.beginPath(); ctx.ellipse(sx, feet, px * (0.9 + 0.08 * Math.sin(now / 80)), px * 0.4, 0, 0, 7);
+    ctx.lineWidth = scale * 2; ctx.strokeStyle = "#ffd65a"; ctx.stroke();
+    for (let i = 0; i < 8; i++) {
+      const an = now / 260 + (i * Math.PI) / 4, lift = px * (0.3 + 1.1 * ((now / 900 + i / 8) % 1));
+      ctx.fillStyle = i % 2 ? "#fff6d6" : "#f2b33d";
+      ctx.fillRect(sx + Math.cos(an) * px * 0.8 - scale, feet - lift + Math.sin(an) * px * 0.25, scale * 2, scale * 2);
+    }
   }
   ctx.globalAlpha = away ? 0.4 : 1;
   const flip = Math.cos(p.aim) < 0;
@@ -1053,7 +1119,39 @@ function drawFx(now: number) {
     } else if (e.kind === "puff") {
       for (let i = 0; i < 6; i++) { const an = (i / 6) * 2 * Math.PI; ctx.fillStyle = `rgba(255, 246, 214, ${1 - k})`; const s = scale * 3 * (1 - k); ctx.fillRect(x + Math.cos(an) * px * 0.7 * k - s / 2, y + Math.sin(an) * px * 0.5 * k - s / 2, s, s); }
     } else if (e.kind === "ring") {
+      if (k < 0) continue;
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * (0.6 + 0.4 * k), 0, 7); ctx.lineWidth = scale * 3 * (1 - k); ctx.strokeStyle = e.colour!; ctx.globalAlpha = 1 - k; ctx.stroke(); ctx.globalAlpha = 1;
+    } else if (e.kind === "cone") {
+      if (k < 0) continue;
+      // The whole reach, filled, with a bright front edge sweeping out.
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, e.r! * px, e.a! - e.half!, e.a! + e.half!); ctx.closePath();
+      ctx.fillStyle = `rgba(${e.colour}, ${0.55 * (1 - k)})`; ctx.fill();
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = `rgba(235, 247, 255, ${1 - k})`; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, e.r! * px * Math.min(1, 0.3 + k * 1.6), e.a! - e.half!, e.a! + e.half!);
+      ctx.lineWidth = px * 0.4 * (1 - k); ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * (1 - k)})`; ctx.stroke();
+    } else if (e.kind === "pillar") {
+      // A column of light rising from the floor.
+      const w = e.r! * px * (1 - 0.5 * k), h = px * 9;
+      const g = ctx.createLinearGradient(0, y, 0, y - h);
+      g.addColorStop(0, `rgba(${e.colour}, ${0.85 * (1 - k)})`); g.addColorStop(1, `rgba(${e.colour}, 0)`);
+      ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
+      ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "streak") {
+      // The path of a Focus Shot, burned into the air for a moment.
+      const len = e.r! * px, c = Math.cos(e.a!), s2 = Math.sin(e.a!);
+      for (const [width, alpha] of [[px * 0.9 * e.n!, 0.25], [px * 0.4 * e.n!, 0.6], [scale * 1.5, 1]]) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + c * len, y + s2 * len);
+        ctx.lineWidth = width * (1 - k * 0.6); ctx.strokeStyle = `rgba(${e.colour}, ${alpha * (1 - k)})`; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      }
+    } else if (e.kind === "sparks") {
+      if (k < 0) continue;
+      for (let i = 0; i < e.n!; i++) {
+        const an = i * 2.399 + e.t0 % 7, far = e.r! * px * (0.35 + 0.65 * ((i * 37) % 10) / 10) * (1 - (1 - k) * (1 - k));
+        const size = scale * (2 + (i % 3)) * (1 - k);
+        ctx.fillStyle = `rgba(${e.colour}, ${1 - k * k})`;
+        ctx.fillRect(x + Math.cos(an) * far - size / 2, y + Math.sin(an) * far * 0.8 - size / 2 - Math.sin(k * Math.PI) * px * 0.6, size, size);
+      }
     } else if (e.kind === "bolt") {
       ctx.fillStyle = `rgba(255, 236, 150, ${1 - k})`; ctx.fillRect(x - scale * 2, y - px * 6, scale * 4, px * 6);
       ctx.beginPath(); ctx.arc(x, y, px * (0.4 + k), 0, 7); ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * (1 - k)})`; ctx.fill();

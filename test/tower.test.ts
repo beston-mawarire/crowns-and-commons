@@ -261,7 +261,7 @@ describe("the Crusader", () => {
     (w as any).hurt(p, 80, p.x + 1, p.y);
     expect(p.hp).toBe(p.maxHp);
     step(12);
-    expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeGreaterThan(2.9);
+    expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeGreaterThan(2.3);
   });
 
   it("Justice Avatar makes him invulnerable for four seconds and everything near attacks him", () => {
