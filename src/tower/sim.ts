@@ -2660,9 +2660,17 @@ export class World {
     for (const p of this.players.values()) if (p.state === "alive" && Math.hypot(p.x - q.fx!, p.y - q.fy!) <= QUEST.fetch.reach) { q.given = 1; this.events.push({ k: "fetched", by: p.name }); this.events.push(this.questEvent()); this.dirty = true; return; }
   }
 
+  /** Fight rooms on this floor not yet cleared, leaving out any a fork has sealed. */
+  escortRoomsLeft(): number {
+    return this.floor.rooms.filter((r) => r.kind === "combat" && this.roomState[r.id] !== 2 && this.roomState[r.id] !== 3).length;
+  }
+  /** When the escort may next remind the party, at the lift, that rooms are still unsearched. */
+  private escortNag = 0;
+
   /**
    * The character you are escorting follows the nearest player, and in a fight walks to the middle of the room
-   * and sits. Brought to the lift alive, they pay everyone gold and a piece of Rare gear or better.
+   * and sits. Once every fight room has been searched, bringing them to the lift alive pays everyone gold and a
+   * piece of Rare gear or better.
    */
   private stepEscort() {
     const esc = this.escort, q = this.quest;
@@ -2680,7 +2688,14 @@ export class World {
     const d = Math.hypot(tx - esc.x, ty - esc.y);
     if (d > keep) moveCircle(this.floor, this.shut, esc, ((tx - esc.x) / d) * Math.min(d - keep, E.speed * TICK), ((ty - esc.y) / d) * Math.min(d - keep, E.speed * TICK), 0.3);
     const lift = this.floor.elevator;
-    if (!this.locked.size && Math.hypot(esc.x - lift.x, esc.y - lift.y) <= E.lift) {
+    // They are looking for someone: every fight room on the floor has to be searched (cleared) before the lift counts.
+    // A room sealed off by a fork cannot be searched and is left out.
+    const unsearched = this.escortRoomsLeft();
+    if (!this.locked.size && Math.hypot(esc.x - lift.x, esc.y - lift.y) <= E.lift && unsearched > 0 && this.time >= this.escortNag) {
+      this.escortNag = this.time + 8;
+      this.events.push({ k: "escwait", left: unsearched });
+    }
+    if (!this.locked.size && Math.hypot(esc.x - lift.x, esc.y - lift.y) <= E.lift && unsearched === 0) {
       q.done = true;
       for (const o of this.players.values()) { if (o.state === "ghost") continue; o.gold += E.gold + E.goldPerFloor * this.floorNo; this.grant(o, "gear", 2, -7, undefined, 1); }
       this.events.push({ k: "escsafe", gold: E.gold + E.goldPerFloor * this.floorNo });

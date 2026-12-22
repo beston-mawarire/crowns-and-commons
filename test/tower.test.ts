@@ -1198,7 +1198,7 @@ describe("rewards for clearing rooms", () => {
     expect(pass(true)).toMatchObject({ gain: 0, done: false });
   });
 
-  it("an escort follows you, sits in the middle of a fight where enemies go for them, and pays at the lift; if they die the quest fails", () => {
+  it("an escort follows you, sits in the middle of a fight where enemies go for them, and pays at the lift once every fight room is searched; if they die the quest fails", () => {
     const make = () => {
       let seed = 1;
       while (!makeFloor(seed, 2).quest) seed++;
@@ -1233,10 +1233,19 @@ describe("rewards for clearing rooms", () => {
     slime.sieger = true;
     t.step(60);
     expect(t.w.escort!.hp).toBeLessThan(full);
-    // At the lift, with no fight on, everyone is paid.
+    // At the lift with rooms still unsearched, nothing is paid: they are looking for someone, and every fight room must be cleared.
     t.w.locked.clear(); t.w.enemies.length = 0; (t.w as any).waves.clear(); t.w.escort!.room = -1;
     const lift = t.w.floor.elevator, gold = t.p.gold;
     t.w.escort!.x = lift.x + 1; t.w.escort!.y = lift.y; t.p.x = lift.x + 1.5; t.p.y = lift.y + 6;
+    expect(t.w.escortRoomsLeft()).toBeGreaterThan(0);
+    t.step(2);
+    expect(t.w.quest!.done).toBe(false);
+    expect(t.p.gold).toBe(gold);
+    // With every fight room cleared (a room sealed by a fork does not count), the lift pays everyone.
+    const fights = t.w.floor.rooms.filter((r) => r.kind === "combat");
+    fights.forEach((r, i) => { (t.w as any).roomState[r.id] = i === 0 && fights.length > 1 ? 3 : 2; });
+    expect(t.w.escortRoomsLeft()).toBe(0);
+    t.w.escort!.x = lift.x + 1; t.w.escort!.y = lift.y;
     t.step(2);
     expect(t.w.quest!.done).toBe(true);
     expect(t.p.gold).toBeGreaterThan(gold);

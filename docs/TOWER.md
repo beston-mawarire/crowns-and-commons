@@ -586,3 +586,13 @@ before they become a ghost is unchanged, as are the solo free revive and the Pho
 **Traps.** A Spike Trap nobody steps on lasts 12 s (was 30).
 
 Checked: 212 tests pass. Not looked at in a browser.
+
+## An escort searches the whole floor (22 December 2026)
+
+The one you are escorting is looking for someone (or something), so the lift only counts once every
+fight room on the floor has been cleared with them alive. A room sealed by a fork is left out. Rooms
+cleared before you met them count. At the lift with rooms still unsearched they say so, and how many
+are left; riding up anyway loses the quest. The quest log shows rooms left, then "now take them to
+the lift". The three stories were reworded to match.
+
+Checked: 212 tests pass. Not looked at in a browser.

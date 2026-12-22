@@ -467,7 +467,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
-      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Get them to the lift alive." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Search every room, then the lift." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
     else if (ev.k === "ail") {
       const word = { stun: "Stunned!", root: "Rooted!", silence: "Silenced!", bleed: "Bleeding!" }[ev.a as string] ?? "";
       const row = S.snaps.at(-1)?.p.get(ev.id), at = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : null;
@@ -490,6 +490,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "faith") { if (ev.won) { banner("Faith rewarded!"); toast(`The test of faith is passed. Monks hit ${QUEST.faith.bonus}% harder with abilities; the others get ${QUEST.faith.gold} gold.`); sfx("bell", 0.8); } else { toast(`${ev.by} drank a health potion. The test of faith is broken.`); sfx("die", 0.5, 0.7); } }
     else if (ev.k === "eschit") { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 250, r: 0.9, colour: "#d94b3d" }); sfx("hurt", 0.3, 1.4); }
     else if (ev.k === "escdead") { banner("They fell…"); toast("The one you were escorting has died. The quest is lost."); sfx("die", 0.9, 0.6); }
+    else if (ev.k === "escwait") toast(`"We have not looked everywhere yet." ${ev.left} room${ev.left > 1 ? "s" : ""} left to search. Leave now and the quest is lost.`);
     else if (ev.k === "escsafe") { banner("Safe at the lift!"); toast(`Thank you! ${ev.gold} gold each, and a gift.`); sfx("bell", 0.7, 1.1); }
     else if (ev.k === "mech") { const [word, tip] = MECHS[ev.m as keyof typeof MECHS] ?? ["", ""]; if (word) { banner(word); toast(tip); sfx("warn", 0.9, 0.6); } }
     else if (ev.k === "reset") { if (ev.id === S.me) { toast("Every ability is ready again!"); sfx("loot", 0.7, 1.5); } }
@@ -801,7 +802,7 @@ const GUIDE: [string, string][] = [
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
   ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
-  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift: keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors. A merchant wants a strongbox found in the deepest room and brought back. Each other class has a trial of its own: a Knight-Captain's oath for Crusaders (nobody goes down), an Old Fletcher's wager for Rangers (beat par on the next floor) and an Alchemist's errand for Wizards (set off five barrels). Win a trial and that class is stronger for the rest of the climb."],
+  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants help searching: clear every fight room on the floor with them alive, then lead them to the lift, and keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors. A merchant wants a strongbox found in the deepest room and brought back. Each other class has a trial of its own: a Knight-Captain's oath for Crusaders (nobody goes down), an Old Fletcher's wager for Rangers (beat par on the next floor) and an Alchemist's errand for Wizards (set off five barrels). Win a trial and that class is stronger for the rest of the climb."],
   ["Boss mechanics", "Every third boss attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out."],
   ["Challenge Room", "A side room you do not have to enter. Three waves, each led by an elite. Win for a rich chest: two or three pieces, Rare or better."],
   ["Hidden rooms", "Some floors hide a room. Look for a short dead-end passage that ends in a cracked wall. Press F at the wall to break it. The chest inside has gold and two pieces of Rare gear or better."],
@@ -2315,7 +2316,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   holdSound(S.chan === "flame" || S.chan === "zap" ? S.chan : null);
   // What the party is in the middle of.
   const R = S.questRun, log: string[] = [];
-  if (S.escort) log.push(`<li${S.escort.hp < 0.4 ? ' class="bad"' : ""}>Escort to the lift: ${Math.ceil(S.escort.hp * 100)}% health</li>`);
+  if (S.escort && S.floor) {
+    // Fight rooms still to search with the one you are escorting (a room a fork sealed does not count).
+    const left = S.floor.rooms.filter((r) => r.kind === "combat" && S.rooms[r.id] !== 2 && S.rooms[r.id] !== 3).length;
+    log.push(`<li${S.escort.hp < 0.4 ? ' class="bad"' : ""}>Escort, ${Math.ceil(S.escort.hp * 100)}% health: ${left ? `search ${left} more room${left > 1 ? "s" : ""}` : "now take them to the lift"}</li>`);
+  }
   if (S.quest?.kind === "potions" && S.quest.given > 0 && !S.quest.done) log.push(`<li>Potions for the healer: ${S.quest.given} of ${S.quest.need}</li>`);
   if (R.hunter === 1) log.push(`<li>Tusks for the hunter: ${R.tusks} of ${QUEST.hunter.tusks}</li>`);
   if (R.faith) log.push(R.faith.broken ? '<li class="bad">Test of faith: broken</li>' : `<li>Test of faith: no health potions until floor ${R.faith.until}</li>`);
