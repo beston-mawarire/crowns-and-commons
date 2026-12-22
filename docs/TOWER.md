@@ -565,3 +565,24 @@ and the browser rebuilds the bar whenever the server names a different class.
 Checked: 209 tests pass. In a browser, a Wizard who reloaded mid-run showed "Sword, Shield Bash,
 Aegis, Smite, Justice Avatar" on the old code and "Icicle, Flame Thrower, Zip Zap, Blink, Eruption"
 on the new.
+
+## Toughness from gear, the lift's price, shorter traps (22 December 2026)
+
+**Crusader.** His own armour is 20 (was 28, and 40 before that) and his block chance 10% (was 15%).
+What he wears now does the work: body armour gives 18/30/42 by tier (was 12/20/28), a shield
+10/17/24 (was 6/10/14), and the Sturdy affix 10/18/26 (was 8/14/20). Other classes get their share
+of the body armour numbers as before. Bare, a Crusader stops about 15% of a hit on floor 1; in Rare
+mail with a shield, well over 30%.
+
+**Monk.** Health 110 to 95.
+
+**Falling.** A player who died (not one who joined late or lost their connection) no longer comes
+back free at the next floor. The lift charges 60 gold plus 10 a floor (`REVIVE`), from the fallen
+player's purse first and then shared by the living, poorest first so that what one cannot pay passes
+to the others. If the party cannot pay in full, nobody pays and that player stays a ghost for the
+next floor. A Monk's Resurrection still raises a ghost for nothing. Helping a downed friend up
+before they become a ghost is unchanged, as are the solo free revive and the Phoenix Feather.
+
+**Traps.** A Spike Trap nobody steps on lasts 12 s (was 30).
+
+Checked: 212 tests pass. Not looked at in a browser.

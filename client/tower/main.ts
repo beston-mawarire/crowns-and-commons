@@ -156,7 +156,7 @@ const S = {
   /** The run whose story has been shown, so it shows once. */
   loreFor: 0,
   /** This floor's quest, what the party carries for quests, whether the giver's window is open, and the character being escorted. */
-  logHtml: "", ailHtml: "",
+  logHtml: "", ailHtml: "", reviveCost: 0,
   quest: null as QuestView | null, questRun: noQuestRun() as QuestRun, talking: false,
   escort: null as null | { x: number; y: number; hp: number; sit: boolean; sx: number; sy: number },
   /** The tower level (1 to 3), this floor's par in seconds and the server time it began, and the run's seed. */
@@ -366,6 +366,7 @@ function loadFloor(m: any) {
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
   S.quest = m.quest ?? null; S.questRun = m.run ?? noQuestRun(); S.escort = null; openQuest(false);
+  S.reviveCost = m.revive ?? 0;
   S.lvl = m.lvl ?? 1; S.par = m.par ?? 0; S.fl0 = m.fl0 ?? 0; S.seed = m.seed;
   if (!$("#game").hidden) playMusic(LEVEL_MUSIC[S.lvl - 1] ?? "gameplay");
   // How the floor below went against its par time.
@@ -477,6 +478,7 @@ function onSnapshot(m: any) {
         if (ev.a === "stun" || ev.a === "silence") { if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; } S.charge = null; }
       }
     }
+    else if (ev.k === "revive") { toast(ev.ok ? `${ev.name} is back. The lift took ${ev.cost} gold from the party.` : `The party could not pay ${ev.cost} gold. ${ev.name} is still a ghost.`); sfx(ev.ok ? "coins" : "die", 0.7, ev.ok ? 1 : 0.6); }
     else if (ev.k === "fetched") { toast(`${ev.by} found the strongbox. Take it back to the merchant.`); sfx("loot", 0.8, 1.1); }
     else if (ev.k === "trial") {
       const name = { oath: "The oath", wager: "The wager", alchemy: "The alchemist's errand" }[ev.t as string] ?? "The trial";
@@ -774,7 +776,7 @@ const HOW: Record<AbilityId, [string, string]> = {
   shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall. Each arrow that lands gives 4 mana."],
   venom: ["Shot", "An arrow toward your cursor that poisons and slows. Each one adds a stack of poison, so keep them on one enemy."],
   backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood. Enemies that cross them bleed and are crippled: much slower for 2 seconds, bosses excepted. Your next 3 arrows hit harder."],
-  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Enemies that step on one bleed, three times as fast while they move, and are crippled: much slower for 2 seconds, bosses excepted."],
+  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second and last 12 seconds. Enemies that step on one bleed, three times as fast while they move, and are crippled: much slower for 2 seconds, bosses excepted."],
   focus: ["Charge", "Hold the key to charge for up to 1.5 seconds, then let go to fire. A full charge does more than double. It goes through everything in its line."],
   icicle: ["Shot", "Click to throw an icicle toward your cursor. Each hit slows the enemy by a third for 2 seconds, so the whole party can catch it or get away; five hits on one enemy freeze it. Each hit gives 4 mana."],
   flame: ["Hold", "Hold the key for a cone of fire toward your cursor. Enemies keep burning. It drains mana while held; let go to stop."],
@@ -791,7 +793,8 @@ const GUIDE: [string, string][] = [
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
-  ["Armour", "Armour makes every enemy hit do a little less. Each class has some of its own, most for the Crusader and least for the Wizard. Body armour adds more, by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds armour too. Your gear window (I) shows your armour and how much it stops."],
+  ["Falling", "A player who goes down can be helped up by a friend standing over them. Left too long, they become a ghost. A Monk's Resurrection raises a ghost for nothing. Otherwise the lift brings them back at the next floor for gold: from their own purse first, then shared by the living. If the party cannot pay, they stay a ghost for another floor."],
+  ["Armour", "Armour makes every enemy hit do a little less. Each class has a little of its own, but most of it comes from what you wear. Body armour gives armour by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds a good deal more, so a Crusader is as tough as his gear. Your gear window (I) shows your armour and how much it stops."],
   ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
@@ -2381,7 +2384,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   const near = (o: { x: number; y: number } | null, d = 1.8) => !!o && Math.hypot(S.x - o.x, S.y - o.y) < d;
   let text = "";
   if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
-  else if (state === 2) text = "You will return at the next floor.";
+  else if (state === 2) text = S.seats.length > 1 ? `You have fallen. The lift brings you back for ${S.reviveCost} gold from the party, or a Monk can raise you.` : "You have fallen.";
   else if (S.shop || S.picking) text = "";
   else if (nearDrop() && !fighting()) text = `Press F to take ${nearDrop()!.item.name}`;
   else if (S.talking) text = "";
@@ -2399,7 +2402,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
   else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest) || near(f.hidden))) text = "Press F to see your reward";
-  else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
+  else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.some((q) => q.row[6] === 2) ? `The lift brings back the fallen for ${S.reviveCost} gold each, from the party's purses` : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
   else if (you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
   const hint = $("#hint");
   hint.textContent = text;

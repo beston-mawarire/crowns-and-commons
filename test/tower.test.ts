@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -583,7 +583,7 @@ describe("the Monk", () => {
     expect(friend.hp).toBe(90);
     monk.ready.mend = 0;
     w.cast("p0", "mend", 0, monk.x + 30, monk.y, 0);
-    expect(monk.hp).toBe(74);
+    expect(monk.hp).toBe(30 + Math.round(CLASSES.monk.hp * 0.4));
   });
 
   it("Resurrection brings back a ghost once per level; after that it heals the Monk", () => {
@@ -605,7 +605,7 @@ describe("the Monk", () => {
     const monk = w.players.get("p0")!;
     (w as any).hurt(monk, 9999, monk.x + 1, monk.y);
     expect(monk.state).toBe("alive");
-    expect(monk.hp).toBe(55);
+    expect(monk.hp).toBe(Math.round(CLASSES.monk.hp * 0.5));
     (w as any).time += 3;
     (w as any).hurt(monk, 9999, monk.x + 1, monk.y);
     expect(monk.state).toBe("downed");
@@ -1469,6 +1469,66 @@ describe("rewards for clearing rooms", () => {
     expect((health + mana) / n).toBeGreaterThan(0.3); expect((health + mana) / n).toBeLessThan(0.5);
     expect(health / n).toBeGreaterThan(0.08); expect(health / n).toBeLessThan(0.2);
     expect(POTION_LOOT.health).toBeLessThan(0.5);
+  });
+
+  it("a Ranger's trap that nothing steps on is gone after 12 seconds", () => {
+    const t = inFight(1, 7, ["ranger"]);
+    alone(t.w);
+    t.p.mana = 100;
+    t.w.cast("p0", "traps", 0, t.p.x + 3, t.p.y, 0);
+    t.step(20);
+    expect((t.w as any).traps.length).toBe(2);
+    t.step(Math.ceil(11 / TICK));
+    expect((t.w as any).traps.length).toBe(0);
+  });
+
+  it("the lift charges gold to bring back the fallen: their own purse first, the living share the rest; too poor and they stay a ghost; a late joiner comes in free; a Monk's Resurrection is free", () => {
+    const party = () => {
+      const w = new World(7, 3, 0);
+      const a = w.addPlayer("a", "A", "crusader"), b = w.addPlayer("b", "B", "ranger"), c = w.addPlayer("c", "C", "monk");
+      w.step(50);
+      (w as any).time += 1e5; // a slow floor: no gold for beating par to muddy the sums
+      return { w, a, b, c };
+    };
+    const cost = REVIVE.gold + REVIVE.goldPerFloor * 3;
+    // Enough between them: the fallen pays what they have, the other two split the rest.
+    const t = party();
+    expect(t.w.reviveCost).toBe(cost);
+    t.a.state = "ghost"; t.a.fell = true; t.a.gold = 20; t.b.gold = 100; t.c.gold = 10;
+    (t.w as any).nextFloor();
+    expect(t.a.state).toBe("alive"); expect(t.a.gold).toBe(0);
+    expect(t.c.gold).toBe(0);                       // all the poorer friend had
+    expect(t.b.gold).toBe(100 - (cost - 20 - 10));  // the richer one covers the rest
+    // Not enough: nobody pays and the ghost stays a ghost on the next floor.
+    const poor = party();
+    poor.a.state = "ghost"; poor.a.fell = true; poor.a.gold = 5; poor.b.gold = 5; poor.c.gold = 5;
+    (poor.w as any).nextFloor();
+    expect(poor.a.state).toBe("ghost"); expect([poor.a.gold, poor.b.gold, poor.c.gold]).toEqual([5, 5, 5]);
+    // Someone who joined in the middle of a floor watches as a ghost and walks in free.
+    const late = party();
+    const d = late.w.addPlayer("d", "D", "wizard", true);
+    d.gold = 0; for (const o of [late.a, late.b, late.c]) o.gold = 0;
+    (late.w as any).nextFloor();
+    expect(d.state).toBe("alive");
+    // A Monk's Resurrection costs nothing, and the one brought back owes nothing at the lift.
+    const res = party();
+    res.a.state = "ghost"; res.a.fell = true; res.a.x = res.c.x + 1; res.a.y = res.c.y;
+    const gold = [res.a.gold, res.b.gold, res.c.gold];
+    res.w.cast("c", "resurrect", 0, res.a.x, res.a.y, 0);
+    expect(res.a.state).toBe("alive"); expect(res.a.fell).toBe(false);
+    (res.w as any).nextFloor();
+    expect([res.a.gold, res.b.gold, res.c.gold].map((g, i) => g - gold[i]).every((d2) => d2 >= 0)).toBe(true);
+  });
+
+  it("a Crusader is made tough by what he wears: bare, he stops little; in mail with a shield, a great deal more", () => {
+    const stop = (dress: boolean) => {
+      const t = inFight(1, 7, ["crusader"]);
+      if (dress) { t.p.gear.armour = makeItem(rng32(1), "crusader", "armour", 2, 5); t.p.gear.offhand = makeItem(rng32(2), "crusader", "offhand", 2, 5); (t.w as any).recalc(t.p); }
+      const a = (t.w as any).armourOf(t.p);
+      return a / (a + 115);
+    };
+    expect(stop(false)).toBeLessThan(0.16);
+    expect(stop(true)).toBeGreaterThan(0.3);
   });
 
   it("room twists start on floor 1: about a third of its fights after the first have one, such as Spike Floor or Darkness", () => {
@@ -2810,7 +2870,7 @@ describe("Legendaries", () => {
     t.p.hp = t.p.maxHp - 10;
     t.w.cast("p0", "mend", 0, t.p.x, t.p.y, 0);
     expect(t.p.hp).toBe(t.p.maxHp);
-    expect(t.p.shield).toBeCloseTo(t.p.maxHp * 0.3);
+    expect(t.p.shield).toBeCloseTo(Math.round(t.p.maxHp * 0.4) - 10);
     const shield = t.p.shield;
     (t.w as any).hurt(t.p, 20, t.p.x + 1, t.p.y);
     expect(t.p.hp).toBe(t.p.maxHp);

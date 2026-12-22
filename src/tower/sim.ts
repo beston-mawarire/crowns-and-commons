@@ -38,8 +38,8 @@ export type AbilityId =
  * percentages are taken from. `kit` is the abilities on left mouse, right mouse, Q, E and R.
  */
 export const CLASSES: Record<ClassId, { name: string; role: string; hp: number; mana: number; armour: number; speed: number; power: number; threat: number; block: number; kit: AbilityId[] }> = {
-  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 28, speed: 4.4, power: 14, threat: 2, block: 0.15, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
-  monk: { name: "Monk", role: "Melee healer", hp: 110, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
+  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 20, speed: 4.4, power: 14, threat: 2, block: 0.1, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
+  monk: { name: "Monk", role: "Melee healer", hp: 95, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
   ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.0, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus"] },
   wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 4.6, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption"] },
 };
@@ -125,7 +125,7 @@ const BACKFLIP = { r: 1.6, dur: 4, bleed: 1.0, arrows: 3, bonus: 1.3 };
 /** Spike Traps: 2 per cast, 4 at most; armed after 0.5 s for 30 s; bleed 150% over 4 s. */
 /** Crippled: an enemy caught by a Ranger's trap or caltrops moves at `slow` of its speed for `secs` seconds. Bosses are not crippled. */
 export const CRIPPLE = { slow: 0.45, secs: 2 };
-const TRAPS = { each: 2, max: 4, arm: 0.5, life: 30, r: 0.8, bleed: 1.5 };
+const TRAPS = { each: 2, max: 4, arm: 0.5, life: 12, r: 0.8, bleed: 1.5 };
 /** Bleed lasts 4 s and is tripled while the victim moves or attacks. */
 const BLEED = { time: 4, active: 3 };
 /** Focus Shot: 400% uncharged to 900% fully charged (1.5 s), through everything. */
@@ -151,6 +151,12 @@ const TICKS_PER_SEC = 4;
 const DOWN = { bleed: 15, less: 3, min: 6, reach: 1.5, revive: 2.5, hp: 0.3, crawl: 0.3 };
 /** Health a ghost returns with at the next floor. */
 const GHOST_HP = 0.5;
+/**
+ * The lift brings a fallen player back for a price: this much gold, more on higher floors. It comes from the
+ * fallen player's own purse first, and the living make up the rest between them. If the party cannot pay,
+ * that player stays a ghost for the next floor. A Monk's Resurrection costs nothing.
+ */
+export const REVIVE = { gold: 60, goldPerFloor: 10 };
 /** Playing alone: more damage, and one free revive. */
 const SOLO = { dmg: 1.2, reviveHp: 0.4 };
 /** Potions: a health potion heals 35%, a mana potion restores 50%; three of each at most. */
@@ -466,6 +472,8 @@ export interface Player {
   stunUntil: number; rootUntil: number; silenceUntil: number; bleedUntil: number; bleedNext: number; stunSafe: number;
   /** A Monk who passed the test of faith: abilities hit harder for the rest of the run. */
   faith?: boolean;
+  /** This ghost died (and so must be paid for at the lift), not merely joined late or dropped out. */
+  fell?: boolean;
   /** Stats won from class trials, for the rest of the run. */
   boons: [StatId, number][];
   /** Has this player opened this floor's hidden chest? */
@@ -658,7 +666,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { faith?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -1577,7 +1585,7 @@ export class World {
         if (who && p.ressLevel !== this.level) {
           p.ressLevel = this.level;
           if (who.state === "ghost") this.teleport(who, p.x + 0.8, p.y);
-          who.state = "alive"; who.hp = Math.round(who.maxHp * RESURRECT.hp); who.invulnUntil = this.time + 1.5;
+          who.state = "alive"; who.fell = false; who.hp = Math.round(who.maxHp * RESURRECT.hp); who.invulnUntil = this.time + 1.5;
           p.stats.revives++;
           say({ to: who.id });
           this.events.push({ k: "up", id: who.id });
@@ -2175,7 +2183,7 @@ export class World {
           }
         } else {
           p.bleedLeft -= TICK;
-          if (p.bleedLeft <= 0) { p.state = "ghost"; this.events.push({ k: "ghost", id: p.id }); }
+          if (p.bleedLeft <= 0) { p.state = "ghost"; p.fell = true; this.events.push({ k: "ghost", id: p.id }); }
         }
       }
     }
@@ -2444,6 +2452,24 @@ export class World {
     else if (kind === "silence") p.silenceUntil = Math.max(p.silenceUntil, this.time + secs);
     else { p.bleedUntil = Math.max(p.bleedUntil, this.time + secs + 0.3); if (this.time >= p.bleedNext) p.bleedNext = this.time + 1; }
     this.events.push({ k: "ail", id: p.id, a: kind, s: secs });
+  }
+
+  /** What the lift charges to bring one fallen player back from the floor the party is on. */
+  get reviveCost() { return REVIVE.gold + REVIVE.goldPerFloor * this.floorNo; }
+
+  /** Pay the lift's price for a fallen player: their own gold first, then the living share the rest. False if the party cannot. */
+  private payRevive(p: Player): boolean {
+    // The price was set on the floor below: the floor number has already moved on.
+    const cost = REVIVE.gold + REVIVE.goldPerFloor * (this.floorNo - 1);
+    const living = [...this.players.values()].filter((o) => o !== p && o.state !== "ghost");
+    if (p.gold + living.reduce((n, o) => n + o.gold, 0) < cost) { this.events.push({ k: "revive", id: p.id, name: p.name, cost, ok: 0 }); return false; }
+    let owed = cost - Math.min(p.gold, cost);
+    p.gold -= Math.min(p.gold, cost);
+    // The rest in even shares, the poorest first, so that what a short purse cannot pay passes on to the others.
+    const payers = living.sort((a, b) => a.gold - b.gold);
+    payers.forEach((o, i) => { const share = Math.min(o.gold, Math.ceil(owed / (payers.length - i))); o.gold -= share; owed -= share; });
+    this.events.push({ k: "revive", id: p.id, name: p.name, cost, ok: 1 });
+    return true;
   }
 
   /** Slow a player. A stronger slow replaces a weaker one; the same slow is refreshed. */
@@ -3335,8 +3361,9 @@ export class World {
     this.loadFloor([]);
     let slot = 0;
     for (const p of this.players.values()) {
-      // Ghosts come back at the next floor.
-      if (p.state === "ghost" && p.conn) { p.state = "alive"; p.hp = Math.round(p.maxHp * GHOST_HP); }
+      // Ghosts come back at the next floor: free for someone who only joined late or lost their connection,
+      // at a price for someone who fell.
+      if (p.state === "ghost" && p.conn && (!p.fell || this.payRevive(p))) { p.state = "alive"; p.fell = false; p.hp = Math.round(p.maxHp * GHOST_HP); }
       p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null; p.cursed = false; p.shrineUsed = false; p.gotSecret = false; p.gotHidden = false; p.shield = 0;
       if (p.powers.has("selfRes")) p.selfRevive = true;
       this.place(p, slot++);
@@ -3389,7 +3416,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: LAST_FLOOR, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: LAST_FLOOR, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -3456,7 +3483,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -3474,7 +3501,7 @@ export class World {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
       p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups };
-      p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
+      p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;
       p.potions = sp.potions; p.manaPots = sp.manaPots ?? 0; p.feather = !!sp.feather; p.gold = sp.gold ?? START_GOLD;

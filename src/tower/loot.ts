@@ -59,7 +59,7 @@ export function statLine(stat: StatId, v: number): string {
 /** Rolled bonuses: the words they add to an item's name, their value at tiers 1 to 3, and the slots they can appear on. */
 const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string; tiers: [number, number, number]; slots: Slot[]; cls?: ClassId[] }> = {
   // Armour: worth more on a Crusader's plate than on a Wizard's robe (see ARMOUR_SHARE).
-  armour: { prefix: "Sturdy", tiers: [8, 14, 20], slots: ["armour", "offhand"] },
+  armour: { prefix: "Sturdy", tiers: [10, 18, 26], slots: ["armour", "offhand"] },
   // One kind of damage each, and only for the classes that deal it.
   phys: { prefix: "Brutal", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["crusader", "monk", "ranger"] },
   blade: { prefix: "Keen", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["crusader"] },
@@ -86,7 +86,7 @@ const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string
  */
 export const ARMOUR_SHARE: Record<ClassId, number> = { crusader: 1, monk: 0.25, ranger: 0.5, wizard: 0.12 };
 /** The armour every piece of body armour gives a Crusader, at tiers 1 to 3 (other classes get their share), and a Crusader's shield. */
-export const ARMOUR_BASE = { armour: [12, 20, 28], shield: [6, 10, 14] };
+export const ARMOUR_BASE = { armour: [18, 30, 42], shield: [10, 17, 24] };
 
 /** What every item of a slot gives before anything is rolled, at tiers 1 to 3. */
 const BASE_STAT: Record<Slot, [StatId, [number, number, number]]> = {
