@@ -12,7 +12,7 @@
 import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView } from "./quests";
-import { type Card, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { type Card, lookOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -177,6 +177,15 @@ const HOLD = 120;
  */
 export const HP_PER_FLOOR = 1.12;
 export const DMG_PER_FLOOR = 1.07;
+/** Every enemy's and boss's damage is multiplied by this: one dial for how hard the tower hits. */
+export const DMG_ALL = 1.3;
+/**
+ * Quick enemies: on any floor, this share of the enemies that wind up an attack (lungers, chargers, casters)
+ * are quick. Their warning is `warn` of the usual (never under `least` seconds) and they move `speed` times as fast.
+ */
+export const QUICK = { chance: 0.2, warn: 0.6, least: 0.4, speed: 1.15 };
+/** A Crusader's sword shoves what it hits back this far, in metres. */
+export const SWING_PUSH = 0.3;
 /** Growth per player (index = players - 1). */
 const COUNT_BY_PLAYERS = [1, 1.35, 1.7, 2.0];
 const HP_BY_PLAYERS = [1, 1.15, 1.3, 1.45];
@@ -532,6 +541,8 @@ interface Enemy {
   poor?: boolean;
   /** Goes for the crystal instead of the players (Ward the Crystal). */
   sieger?: boolean;
+  /** A quick one of its kind: a shorter warning and a faster walk. */
+  quick?: boolean;
   /** A rift's next enemy. */
   nextSpawn?: number;
   boss?: { herald?: boolean; name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number; count?: number; lastMech?: string };
@@ -818,7 +829,7 @@ export class World {
     p.hp = Math.min(p.hp, max);
     p.mana = Math.min(p.mana, this.manaOf(p));
     this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag });
-    this.events.push({ k: "look", id: p.id, w: p.gear.weapon?.look ?? "", jet: p.powers.has("dragonBreath") ? 1 : 0 });
+    this.events.push({ k: "look", id: p.id, w: lookOf(p.gear.weapon), jet: p.powers.has("dragonBreath") ? 1 : 0 });
   }
 
   /** What the shopkeeper on this floor has for this player. */
@@ -1381,7 +1392,11 @@ export class World {
         let landed = false;
         // Waves of light: every third swing with the Dawnblade, every swing of the Sunblade in Avatar.
         if ((p.powers.has("holyWave") && ++p.swings % POWER.holyWave === 0) || (avatar && p.powers.has("avatarWaves"))) this.wave(p, aim, c.power * B * POWER.wave.dmg);
-        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) { this.hitEnemy(e, c.power * B, p, 0, false, true); landed = true; }
+        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
+          this.hitEnemy(e, c.power * B, p, 0, false, true); landed = true;
+          // A very slight shove: enough to feel the blow, not enough to move the fight.
+          if (this.enemies.includes(e) && !this.fixed(e)) { const d = Math.hypot(e.x - p.x, e.y - p.y) || 1; moveCircle(this.floor, this.shut, e, ((e.x - p.x) / d) * SWING_PUSH, ((e.y - p.y) / d) * SWING_PUSH, this.bodyOf(e)); }
+        }
         if (landed) basicLanded();
         return;
       }
@@ -2629,7 +2644,12 @@ export class World {
     const def = ENEMIES[type];
     return Math.round(def.hp * HP_PER_FLOOR ** (this.floorNo - 1) * (def.boss ? BOSS_HP_BY_PLAYERS : HP_BY_PLAYERS)[this.partySize - 1]);
   }
-  private scaleDmg(base: number) { return base * DMG_PER_FLOOR ** (this.floorNo - 1); }
+  private scaleDmg(base: number) { return base * DMG_ALL * DMG_PER_FLOOR ** (this.floorNo - 1); }
+  /** How long an enemy's warning shows: shorter for elites and champions, shorter still for quick enemies. */
+  private warnOf(e: Enemy) {
+    const base = ENEMIES[e.type].warn * (e.elite || e.champion ? ELITE.warn : 1);
+    return e.quick ? Math.max(QUICK.least, base * QUICK.warn) : base;
+  }
 
   private spawnEnemy(type: EnemyType, x: number, y: number, room: number, elite?: EliteTrait[], champion = false): Enemy {
     const hp = this.scaleHp(type) * (champion ? ELITE.championHp : elite ? ELITE.hp : 1);
@@ -2637,6 +2657,9 @@ export class World {
       id: this.nextId++, type, x, y, hp, maxHp: hp, room, state: "rest", until: this.time + 0.4, face: 0, target: null, retarget: 0,
       taunt: null, tauntUntil: 0, ready: this.time + 0.6 + this.rng(), touchAt: 0, hitBy: new Map(), vx: 0, vy: 0, pushUntil: 0, moved: false, st: newStatus(), elite, champion: champion || undefined,
     };
+    // Some of those that wind up an attack are quick. Their own dice, so the rest of the fight is unchanged.
+    const d = ENEMIES[type];
+    if (!d.boss && !d.touch && !d.prop && d.warn > 0 && !elite && !champion && rng32(mix(this.seed, 5757, this.floorNo, e.id))() < QUICK.chance) e.quick = true;
     if (ENEMIES[type].boss) {
       const [first, second] = BOSS.names[type];
       const parts = [...BOSS.parts[type]];
@@ -2724,7 +2747,7 @@ export class World {
 
   /** How fast an enemy moves right now: slower when chilled or poisoned, faster in a boss's last phase. */
   private paceOf(e: Enemy) {
-    return ENEMIES[e.type].speed * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1) * (e.elite?.includes("swift") ? ELITE.swift : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzySpeed : 1);
+    return ENEMIES[e.type].speed * (e.quick ? QUICK.speed : 1) * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1) * (e.elite?.includes("swift") ? ELITE.swift : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzySpeed : 1);
   }
 
   /** The radius an enemy uses against walls: big bodies are narrowed so they fit between pillars. */
@@ -2793,15 +2816,15 @@ export class World {
         this.touch(e);
       } else if (def.ai === "lunge") {
         if (dist <= LUNGE.start && canAttack) {
-          this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, dur: def.warn * (e.elite || e.champion ? ELITE.warn : 1), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
+          this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
         } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
       } else if (def.ai === "charge") {
         if (dist <= CHARGE.start && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
-          this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, dur: def.warn * (e.elite || e.champion ? ELITE.warn : 1), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
+          this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
         } else if (dist > 2.5) this.walk(e, ...this.steer(e, t.x, t.y));
       } else {
         if (canAttack && dist <= BLAST.far + 3) {
-          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: BLAST.r, dur: def.warn * (e.elite || e.champion ? ELITE.warn : 1), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
+          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: BLAST.r, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
         } else if (dist < BLAST.near) this.walk(e, -dx / (dist || 1), -dy / (dist || 1));
         else if (dist > BLAST.far) this.walk(e, ...this.steer(e, t.x, t.y));
       }
@@ -3236,7 +3259,7 @@ export class World {
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
       areas: Object.fromEntries([...this.players.values()].map((p) => [p.id, this.W(p)])),
-      looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, p.gear.weapon?.look ?? ""])),
+      looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, lookOf(p.gear.weapon)])),
       jets: [...this.players.values()].filter((p) => p.powers.has("dragonBreath")).map((p) => p.id),
       tg: this.telegraphs.map((t) => this.telegraphEvent(t)),
       zones: this.zones.map((z) => this.zoneEvent(z)),
@@ -3261,7 +3284,7 @@ export class World {
       ]),
       e: this.enemies.map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
-        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0),
+        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0),
       ]),
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),

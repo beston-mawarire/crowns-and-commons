@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1442,6 +1442,43 @@ describe("rewards for clearing rooms", () => {
     expect(chilled.st.frozenUntil).toBeGreaterThan((t.w as any).time);
     expect(t.p.slowBy).toBe(BARREL.chill);
     expect(t.w.full().areas).toBeDefined();
+  });
+
+  it("quick enemies turn up on every floor: about one in five of those that wind up, with a shorter warning (never under 0.4 s) and a faster walk; never slimes, elites or bosses", () => {
+    let quick = 0, all = 0;
+    for (const floor of [1, 6, 11]) {
+      const t = inFight(1, 7, ["crusader"], floor);
+      alone(t.w);
+      for (let i = 0; i < 300; i++) {
+        const type = LEVEL_FOES[Math.floor((floor - 1) / 5)][(["lunge", "charge", "cast"] as const)[i % 3]];
+        const e = (t.w as any).spawnEnemy(type, t.room.x + 3, t.room.y + 3, t.room.id);
+        all++;
+        if (e.quick) { quick++; expect((t.w as any).warnOf(e)).toBeCloseTo(Math.max(QUICK.least, ENEMIES[type].warn * QUICK.warn), 5); }
+        else expect((t.w as any).warnOf(e)).toBe(ENEMIES[type].warn);
+      }
+      const slime = (t.w as any).spawnEnemy(LEVEL_FOES[Math.floor((floor - 1) / 5)].big, t.room.x + 3, t.room.y + 3, t.room.id);
+      expect(slime.quick).toBeUndefined();
+      const elite = (t.w as any).spawnEnemy(LEVEL_FOES[0].lunge, t.room.x + 3, t.room.y + 3, t.room.id, ["swift"]);
+      expect(elite.quick).toBeUndefined();
+    }
+    expect(quick / all).toBeGreaterThan(0.13); expect(quick / all).toBeLessThan(0.27);
+    expect(QUICK.least).toBeGreaterThanOrEqual(0.4);
+  });
+
+  it("enemy damage has one dial: every hit is the enemy's number times DMG_ALL, growing with the floor", () => {
+    const t = inFight(1, 7, ["crusader"], 1);
+    expect((t.w as any).scaleDmg(10)).toBeCloseTo(10 * DMG_ALL, 5);
+    expect(DMG_ALL).toBeGreaterThan(1);
+  });
+
+  it("a Crusader's sword shoves what it hits back a very little", () => {
+    const t = inFight(1);
+    alone(t.w);
+    const e = dummy(t.w, t.p, t.room.id, 1.2);
+    const x = e.x;
+    t.w.cast("p0", "swing", 0, e.x, e.y, 0);
+    expect(e.x - x).toBeCloseTo(SWING_PUSH, 2);
+    expect(e.hp).toBeLessThan(1000);
   });
 
   it("some enemies slow you: a shaman's blast, a frost zombie's touch and a magma blob's touch", () => {

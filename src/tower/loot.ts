@@ -378,6 +378,15 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   return { slot, rarity, name, stats, legend, look: slot === "weapon" ? pick(r, WEAPON_LOOKS[cls][rarity]) : undefined };
 }
 
+/** A number from 0 to 999 made from an item's name: the same weapon always gets the same colour, glow and crystal. */
+export function styleOf(it: Item): number {
+  let h = 2166136261;
+  for (let i = 0; i < it.name.length; i++) h = Math.imul(h ^ it.name.charCodeAt(i), 16777619) >>> 0;
+  return h % 1000;
+}
+/** How a weapon looks to everyone: its picture, its rarity and its style number, as "picture|rarity|style". Empty for no weapon. */
+export const lookOf = (it: Item | undefined): string => (it?.look ? `${it.look}|${it.rarity}|${styleOf(it)}` : "");
+
 /** Gold an item you replace turns into. */
 export const scrapGold = (it: Item) => 5 + it.rarity * 6;
 
