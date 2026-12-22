@@ -207,6 +207,9 @@ export class TowerRoom extends DurableObject<Env> {
         if (dev && m.tough) { p.taken = 0.25; p.takenUntil = 1e9; }
       }
       if (firstFloor > 1 && m.boss) this.world.toBossDoor();
+      // Developer's machine only: start with some experience and gold, for looking at level-ups, shrines and slot machines.
+      if (dev && m.xp > 0) (this.world as unknown as { gainXp(n: number): void }).gainXp(+m.xp);
+      if (dev && m.gold > 0) for (const p of this.world.players.values()) p.gold = +m.gold;
       this.world.newFloor = false;
       const floor = JSON.stringify(this.world.full());
       this.broadcastLobby();

@@ -1,9 +1,9 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, shrinePrice, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1228,32 +1228,223 @@ describe("forks and shrines", () => {
     }
   }
 
-  it("a shrine trades gold for a choice of Sigils, once", () => {
-    const { w, p } = atShrine();
-    p.gold = 30;
-    w.buy("p0", "shrine:gold");
-    expect(p.pending.length).toBe(0);
-    p.gold = 200;
-    w.buy("p0", "shrine:gold");
-    expect(p.gold).toBe(200 - shrinePrice(2));
-    expect(p.pending[0].what).toBe("sigil");
-    w.buy("p0", "shrine:blood");
-    expect(p.pending.length).toBe(1);
+  it("every shrine makes three different offerings, of Sigils or blessings and never gear, and shrines differ from each other", () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const offers = shrineOffers(rng32(seed), 2);
+      expect(offers.length).toBe(3);
+      expect(new Set(offers.map((o) => o.what)).size).toBe(3);
+      for (const o of offers) {
+        expect(o.what === "sigil" || o.what in BLESSINGS).toBe(true);
+        if (o.what === "sigil") expect(o.pay).toBe("gold");
+        expect(o.price).toBeGreaterThan(0);
+      }
+      kinds.add(offers.map((o) => o.what + o.pay).join());
+    }
+    expect(kinds.size).toBeGreaterThan(50);
   });
 
-  it("a shrine trades a quarter of your health for Magic gear or better, but never your last health", () => {
+  it("a blessing bought with gold changes your numbers for five fights and then wears off; one offering each per shrine", () => {
     const { w, p } = atShrine();
-    p.hp = Math.round(p.maxHp * 0.2);
-    w.buy("p0", "shrine:blood");
+    w.offers = [{ what: "swift", pay: "gold", price: 33 }, { what: "sigil", pay: "gold", price: 77 }, { what: "vigor", pay: "blood", price: 15 }];
+    p.gold = 10;
+    w.buy("p0", "shrine:0");
+    expect(p.bless.length).toBe(0);
+    p.gold = 200;
+    w.buy("p0", "shrine:0");
+    expect(p.gold).toBe(167);
+    expect(p.bless).toEqual([{ id: "swift", left: BLESS_FIGHTS }]);
+    expect(p.st.haste).toBe(15);
+    expect(p.pending.length).toBe(0); // no gear, ever
+    w.buy("p0", "shrine:1");
     expect(p.pending.length).toBe(0);
-    p.hp = p.maxHp;
-    w.buy("p0", "shrine:blood");
-    expect(p.hp).toBe(p.maxHp - Math.round(p.maxHp * 0.25));
-    expect(p.pending[0].what).toBe("gear");
-    for (const c of p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(1);
-    // The next floor's shrine is a new one.
+    for (let i = 0; i < BLESS_FIGHTS - 1; i++) (w as any).wearBlessings();
+    expect(p.st.haste).toBe(15);
+    (w as any).wearBlessings();
+    expect(p.bless.length).toBe(0);
+    expect(p.st.haste).toBe(0);
     (w as any).nextFloor();
     expect(p.shrineUsed).toBe(false);
+  });
+
+  it("a blood price takes a share of your health but never your last; a Sigil offering gives a pick of Sigils", () => {
+    const { w, p } = atShrine();
+    w.offers = [{ what: "vigor", pay: "blood", price: 15 }, { what: "sigil", pay: "gold", price: 77 }, { what: "might", pay: "gold", price: 33 }];
+    p.hp = Math.round(p.maxHp * 0.1);
+    w.buy("p0", "shrine:0");
+    expect(p.bless.length).toBe(0);
+    p.hp = p.maxHp;
+    const before = p.maxHp;
+    w.buy("p0", "shrine:0");
+    expect(p.maxHp).toBe(Math.round(before * 1.25));
+    expect(p.hp).toBe(before - Math.round(before * 0.15) + (p.maxHp - before));
+    const other = atShrine();
+    other.w.offers = w.offers;
+    other.p.gold = 100;
+    other.w.buy("p0", "shrine:1");
+    expect(other.p.pending[0].what).toBe("sigil");
+  });
+
+  it("Stoneskin cuts the damage you take by a fifth", () => {
+    const { w, p } = atShrine("wizard");
+    const hit = () => { p.hp = p.maxHp; (w as any).hurt(p, 40, p.x + 1, p.y); return p.maxHp - p.hp; };
+    const plain = hit();
+    (w as any).bless(p, "stone");
+    expect(hit() / plain).toBeCloseTo(0.8, 1);
+  });
+});
+
+describe("slot machines", () => {
+  /** A world whose floor has a slot machine, with one rich player standing at it. */
+  function atSlots() {
+    for (let seed = 1; ; seed++) {
+      const w = new World(seed, 3, 0);
+      if (!w.floor.slots) continue;
+      const p = w.addPlayer("p0", "P", "crusader");
+      p.x = w.floor.slots.x; p.y = w.floor.slots.y + 1.2; p.gold = 100000;
+      return { w, p };
+    }
+  }
+
+  it("a slot machine is in its own dead end, only from floor 2 and never on a floor with a shrine", () => {
+    let n = 0;
+    for (let seed = 1; seed <= 150; seed++) for (let floor = 1; floor <= 5; floor++) {
+      const f = makeFloor(seed, floor);
+      if (!f.slots) continue;
+      n++;
+      expect(floor).toBeGreaterThan(1);
+      expect(f.shrine).toBeNull();
+      expect(f.rooms[f.slots.room].links.length).toBe(1);
+    }
+    expect(n).toBeGreaterThan(80);
+  });
+
+  it("a spin costs gold, must wait for the reels, and cannot be made without the price", () => {
+    const { w, p } = atSlots();
+    const price = slotPrice(3);
+    const said: any[] = [];
+    const spin = () => { w.buy("p0", "spin"); said.push(...(w.priv.get("p0") ?? []).filter((ev) => ev.k === "spin")); w.priv.delete("p0"); };
+    spin();
+    expect(said.length).toBe(1);
+    expect(said[0].reels.length).toBe(3);
+    spin();
+    expect(said.length).toBe(1); // the reels are still turning
+    (w as any).time += 2;
+    p.gold = price - 1;
+    spin();
+    expect(said.length).toBe(1);
+    expect(p.gold).toBe(price - 1);
+  });
+
+  it("over many spins the machine pays back less gold than it takes, shows three of a kind only for a win, and never gives gear", () => {
+    const { w, p } = atSlots();
+    const price = slotPrice(3), start = p.gold;
+    const wins: Record<string, number> = {};
+    for (let i = 0; i < 3000; i++) {
+      (w as any).time += 2;
+      w.buy("p0", "spin");
+      const told = w.priv.get("p0") ?? [];
+      w.priv.delete("p0");
+      for (const ev of told) if (ev.k === "spin") {
+        wins[ev.win] = (wins[ev.win] ?? 0) + 1;
+        const same = ev.reels[0] === ev.reels[1] && ev.reels[1] === ev.reels[2];
+        expect(same).toBe(ev.win !== "none" && ev.win !== "some");
+      }
+      p.potions = 0; p.manaPots = 0;
+    }
+    expect(start - p.gold).toBeGreaterThan(3000 * price * 0.1);
+    expect(start - p.gold).toBeLessThan(3000 * price * 0.6);
+    expect(wins.none).toBeGreaterThan(600);
+    expect(wins.jackpot).toBeGreaterThan(20);
+    expect(wins.blessing).toBeGreaterThan(100);
+    expect(p.pending.every((x) => x.what === "sigil")).toBe(true);
+    expect(Object.keys(p.gear).length).toBe(0);
+  });
+});
+
+describe("experience and levels", () => {
+  /** Kill everything until the room opens. */
+  const win = (t: { w: World; step: (n?: number) => void; p: any }) => { for (let i = 0; i < 4000 && t.w.locked.size; i++) { for (const e of [...t.w.enemies]) (t.w as any).killEnemy(e, t.p); t.p.hp = t.p.maxHp; t.step(1); } };
+
+  it("clearing a fight room is worth 10 experience however many enemies or players there are; a boss is worth 30", () => {
+    for (const players of [1, 4]) {
+      const t = inFight(players);
+      win(t);
+      expect(t.w.xp).toBeCloseTo(XP.room, 5);
+    }
+    const t = inFight(1);
+    win(t);
+    const before = t.w.xp;
+    const boss = (t.w as any).spawnEnemy("ogre", t.p.x + 3, t.p.y, t.room.id);
+    (t.w as any).killEnemy(boss, t.p);
+    expect(t.w.xp + (t.w.partyLevel - 1) * xpNeed(1) - before).toBeCloseTo(XP.boss, 5);
+  });
+
+  it("experience is shared: at a new level every player gets three cards, and must pick one (no gold instead)", () => {
+    const t = inFight(2);
+    (t.w as any).gainXp(xpNeed(1) + 3);
+    expect(t.w.partyLevel).toBe(2);
+    expect(t.w.xp).toBeCloseTo(3);
+    for (const p of t.w.players.values()) {
+      expect(p.pending.length).toBe(1);
+      expect(p.pending[0].what).toBe("level");
+      expect(p.pending[0].cards.map((c) => c.kind === "up" && c.up)).toEqual(["area", "cd", "dur"]);
+    }
+    const gold = t.p.gold;
+    t.w.pick("p0", t.p.pending[0].id, -1);
+    expect(t.p.pending.length).toBe(1);
+    expect(t.p.gold).toBe(gold);
+    t.w.pick("p0", t.p.pending[0].id, 0);
+    expect(t.p.ups).toEqual({ area: 1, cd: 0, dur: 0 });
+    expect(t.w.players.get("p1")!.ups.area).toBe(0);
+    // Someone who joins late gets the levels already earned.
+    const late = t.w.addPlayer("p9", "Late", "wizard");
+    expect(late.pending.filter((x) => x.what === "level").length).toBe(1);
+  });
+
+  it("each pick is small: 5% more ground, 5% faster abilities or 5% longer; twelve of one kind is 60%", () => {
+    const t = inFight(1);
+    alone(t.w);
+    t.p.mana = 999;
+    const dome = () => { t.p.ready = {}; t.w.cast("p0", "aegis", 0, t.p.x, t.p.y, 0); const z = (t.w as any).zones.at(-1); return { r: z.r, life: z.until - (t.w as any).time }; };
+    const plain = dome();
+    const cd = (t.w as any).cdOf(t.p, "aegis"), basic = (t.w as any).cdOf(t.p, "swing");
+    t.p.ups = { area: 1, cd: 1, dur: 1 };
+    const one = dome();
+    expect(one.r / plain.r).toBeCloseTo(1 + UP_STEP / 100);
+    expect(one.life / plain.life).toBeCloseTo(1.05);
+    expect(cd / (t.w as any).cdOf(t.p, "aegis")).toBeCloseTo(1.05);
+    expect((t.w as any).cdOf(t.p, "swing")).toBe(basic); // basic attacks are not abilities
+    t.p.ups = { area: LEVEL_MAX - 1, cd: 0, dur: 0 };
+    expect(dome().r / plain.r).toBeCloseTo(1.6);
+  });
+
+  it("the party stops at the top level, and enemies from rifts and endless waves give no experience", () => {
+    const t = inFight(1);
+    (t.w as any).gainXp(100000);
+    expect(t.w.partyLevel).toBe(LEVEL_MAX);
+    expect(t.p.pending.filter((x) => x.what === "level").length).toBe(LEVEL_MAX - 1);
+    const s = modRoom("hold");
+    s.purge(600);
+    const xp = s.w.xp + (s.w.partyLevel - 1) * 1000;
+    s.purge(600);
+    expect(s.w.xp + (s.w.partyLevel - 1) * 1000).toBe(xp);
+    expect(xp).toBeLessThanOrEqual(XP.room + 0.001);
+  });
+
+  it("a saved run keeps its level, experience, upgrades and blessings", () => {
+    const t = inFight(1);
+    (t.w as any).gainXp(xpNeed(1) + 7);
+    t.w.pick("p0", t.p.pending[0].id, 2);
+    (t.w as any).bless(t.p, "might");
+    const again = World.load(JSON.parse(JSON.stringify(t.w.save())));
+    const p = again.players.get("p0")!;
+    expect(again.partyLevel).toBe(2);
+    expect(again.xp).toBeCloseTo(7);
+    expect(p.ups.dur).toBe(1);
+    expect(p.bless[0].id).toBe("might");
+    expect(p.st.basic).toBe(20);
+    expect(p.pending.length).toBe(0);
   });
 });
 

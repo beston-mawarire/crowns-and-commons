@@ -184,9 +184,80 @@ export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", s
 /** The colour of each kind of chest. */
 export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b" };
 
-export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string };
+export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId };
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
-export interface Pending { id: number; what: "gear" | "sigil" | "forge"; cards: Card[]; gold: number; chest?: number }
+export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level"; cards: Card[]; gold: number; chest?: number }
+
+// ---------------------------------------------------------------- levels
+
+/** The three ways a level makes your abilities better. Basic attacks are not abilities. */
+export type UpId = "area" | "cd" | "dur";
+export const UPS: Record<UpId, { name: string; text: string }> = {
+  area: { name: "Wider Spells", text: "Your abilities cover 5% more ground." },
+  cd: { name: "Quicker Spells", text: "Your abilities recharge 5% faster." },
+  dur: { name: "Longer Spells", text: "Abilities that last, last 5% longer." },
+};
+/** What one pick of an upgrade adds, in percent. Twelve picks of the same one is 60%. */
+export const UP_STEP = 5;
+/** The party starts at level 1 and can reach this level: twelve level-ups in a full run of three levels. */
+export const LEVEL_MAX = 13;
+/** Experience the party needs to leave this level. A fight room is worth about 10, a boss 30. */
+export const xpNeed = (level: number) => 40 + 4 * (level - 1);
+/** Experience for clearing a fight room (shared out over its enemies), a champion's room, and a boss. */
+export const XP = { room: 10, champion: 15, boss: 30 };
+
+// ---------------------------------------------------------------- shrines and slot machines
+
+/** Blessings: buffs that wear off after a few fights. */
+export type BlessId = "swift" | "might" | "stone" | "vigor" | "fury" | "clarity" | "luck" | "quick";
+export const BLESSINGS: Record<BlessId, { name: string; text: string; stats?: [StatId, number][]; taken?: number }> = {
+  swift: { name: "Swiftness", text: "+15% movement speed", stats: [["haste", 15]] },
+  might: { name: "Might", text: "+20% damage", stats: [["basic", 20], ["ability", 20]] },
+  stone: { name: "Stoneskin", text: "Take 20% less damage", taken: 0.8 },
+  vigor: { name: "Vigor", text: "+25% health", stats: [["hp", 25]] },
+  fury: { name: "Fury", text: "+25% attack speed", stats: [["speed", 25]] },
+  clarity: { name: "Clarity", text: "+60% mana regeneration", stats: [["flow", 60]] },
+  luck: { name: "Luck", text: "+40% gold found", stats: [["fortune", 40]] },
+  quick: { name: "Quick Mind", text: "Cooldowns recover 15% faster", stats: [["ease", 15]] },
+};
+/** A blessing lasts this many fights. */
+export const BLESS_FIGHTS = 5;
+/** One thing a shrine offers: a pick of Sigils or a blessing, paid in gold or in a share of your health. */
+export interface Offer { what: "sigil" | BlessId; pay: "gold" | "blood"; price: number }
+/** Shrine prices before the floor's 10% a floor: a Sigil, a blessing; and the share of health a blood price takes. */
+export const SHRINE_PRICE = { sigil: 70, bless: 30, blood: 15 };
+const dearer = (base: number, floorNo: number) => Math.round(base * (1 + 0.1 * (floorNo - 1)));
+/**
+ * What one shrine offers. Every shrine is different: three offerings, about half the time one of them
+ * is a pick of Sigils, the rest are blessings, and each blessing asks for gold or for blood.
+ * A shrine never gives gear: gear comes from chests and shops only.
+ */
+export function shrineOffers(r: Rng, floorNo: number): Offer[] {
+  const out: Offer[] = [];
+  if (r() < 0.5) out.push({ what: "sigil", pay: "gold", price: dearer(SHRINE_PRICE.sigil, floorNo) });
+  const pool = Object.keys(BLESSINGS) as BlessId[];
+  while (out.length < 3) {
+    const what = pool.splice(int(r, 0, pool.length - 1), 1)[0];
+    out.push(r() < 0.5 ? { what, pay: "gold", price: dearer(SHRINE_PRICE.bless, floorNo) } : { what, pay: "blood", price: SHRINE_PRICE.blood });
+  }
+  return out;
+}
+
+/** The pictures on a slot machine's reels, in the order the browser draws them. */
+export const REELS = ["coin", "health", "mana", "blessing", "sigil", "skull", "crown"] as const;
+/** What a spin costs on this floor. */
+export const slotPrice = (floorNo: number) => dearer(20, floorNo);
+/** What a spin can come to. Chances add up to 1; gold is in spins' worth. */
+export const SLOT_WINS: { id: "none" | "some" | "double" | "health" | "mana" | "blessing" | "jackpot" | "sigil"; chance: number; gold?: number; reel?: number }[] = [
+  { id: "none", chance: 0.3 },
+  { id: "some", chance: 0.25, gold: 0.75 },
+  { id: "double", chance: 0.15, gold: 2, reel: 0 },
+  { id: "health", chance: 0.1, reel: 1 },
+  { id: "mana", chance: 0.08, reel: 2 },
+  { id: "blessing", chance: 0.075, reel: 3 },
+  { id: "jackpot", chance: 0.03, gold: 8, reel: 6 },
+  { id: "sigil", chance: 0.015, reel: 4 },
+];
 
 /** Ways a fight room can differ, shown on its door. */
 export type RoomMod =

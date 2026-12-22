@@ -13,7 +13,7 @@ export const GRID = 5;
 export const MAP_W = CELL_W * GRID;
 export const MAP_H = CELL_H * GRID;
 
-export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine";
+export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine" | "slots";
 
 export interface Room {
   id: number;
@@ -66,6 +66,8 @@ export interface Floor {
   bossChest: { x: number; y: number; room: number } | null;
   /** A shrine where players trade gold or health for a boon. On some second and fourth floors of a level. */
   shrine: { x: number; y: number; room: number } | null;
+  /** A slot machine in its own dead end, on some floors. */
+  slots: { x: number; y: number; room: number } | null;
   /** Two dead-end fight rooms off the same room: walking into one seals the other. */
   fork: [number, number] | null;
 }
@@ -73,6 +75,7 @@ export interface Floor {
 /** How often a floor that can have a shrine has one, and how often a floor from the second up has a fork. */
 const SHRINE_CHANCE = 0.6;
 const FORK_CHANCE = 0.5;
+const SLOTS_CHANCE = 0.4;
 
 const idx = (x: number, y: number) => x + y * MAP_W;
 
@@ -166,7 +169,15 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   if (leaves.length && rooms.filter((room) => room.kind === "combat").length > 3) pick(r, leaves).kind = "chest";
 
   // A shrine in its own dead end, on some second and fourth floors of a level.
-  if ((inLevel === 2 || inLevel === 4) && r() < SHRINE_CHANCE) attach("shrine");
+  /** A new dead end off the entrance or a fight room, so special rooms never hang off each other or off the boss. */
+  const sideRoom = (kind: RoomKind): Room | null => {
+    const hosts = rooms.filter((a) => a.kind === "entrance" || a.kind === "combat");
+    while (hosts.length) { const made = attach(kind, hosts.splice(Math.floor(r() * hosts.length), 1)[0]); if (made) return made; }
+    return null;
+  };
+  const shrineMade = (inLevel === 2 || inLevel === 4) && r() < SHRINE_CHANCE ? sideRoom("shrine") : null;
+  // A slot machine on some floors from the second up that have no shrine.
+  if (no >= 2 && !shrineMade && r() < SLOTS_CHANCE) sideRoom("slots");
   // A fork: two new dead-end fights off the same room. The party can only take one.
   let fork: [number, number] | null = null;
   if (no >= 2 && inLevel !== 5 && r() < FORK_CHANCE) {
@@ -255,6 +266,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   const peddler = rooms.find((room) => room.kind === "peddler");
   const bossRoom = rooms.find((room) => room.kind === "boss");
   const shrineRoom = rooms.find((room) => room.kind === "shrine");
+  const slotsRoom = rooms.find((room) => room.kind === "slots");
   const lift = mid(liftRoom);
   return {
     seed, no, solid, door, region, rooms, corridors, pillars,
@@ -266,6 +278,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
     boss: bossRoom ? { ...mid(bossRoom), room: bossRoom.id } : null,
     bossChest: bossRoom ? { x: lift.x - 4, y: lift.y, room: liftRoom.id } : null,
     shrine: shrineRoom ? { ...mid(shrineRoom), room: shrineRoom.id } : null,
+    slots: slotsRoom ? { ...mid(slotsRoom), room: slotsRoom.id } : null,
     fork,
   };
 }

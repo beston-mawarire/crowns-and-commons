@@ -132,3 +132,22 @@ The numbers live at the top of `src/tower/sim.ts`.
 - **Not built:** Divided Hall (needs walls that move) and Elemental Surge (damage has no elements yet).
 - **Local testing only** (`DEV_TOOLS=1`): `{t:"start", floor, seed, mod, open, tough}`. `mod` gives every fight room
   that modifier; `open` clears every fight but a fork's.
+
+## Shrine blessings, slot machines and levels (22 December 2026)
+
+- **Gear comes only from chests and shops.** Shrines and slot machines never give gear.
+- **Shrines make three offerings, different at every shrine** (`shrineOffers`): about half have a pick of Sigils
+  (70 gold, rising 10% a floor); the rest are blessings, each for gold (30, rising the same way) or for 15% of your
+  health. One offering per player per shrine. Sent as `{t:"buy", item:"shrine:N"}`.
+- **Blessings** (`BLESSINGS`) last 5 fights: Swiftness +15% movement speed, Might +20% damage, Stoneskin 20% less
+  damage taken, Vigor +25% health, Fury +25% attack speed, Clarity +60% mana regeneration, Luck +40% gold found,
+  Quick Mind 15% faster cooldowns.
+- **Slot machines** are in their own dead end on about 4 in 10 floors from floor 2 that have no shrine. A spin costs
+  20 gold, rising 10% a floor (`{t:"buy", item:"spin"}`). `SLOT_WINS` has the chances: nothing 30%, three quarters
+  of your coin back 25%, double 15%, a health potion 10%, a mana potion 8%, a blessing 7.5%, a jackpot of eight
+  times the price 3%, a pick of Sigils 1.5%. On average it pays back about 70% in gold.
+- **Levels.** The party shares one experience bar. A fight room is worth 10 (shared out over its enemies, whatever
+  the party size), a champion's room 15, a boss 30. Level n needs 40 + 4(n-1). At each new level every player picks
+  one of three cards: abilities cover 5% more ground, recharge 5% faster, or last 5% longer (basic attacks are not
+  abilities). The top level is 13, so twelve picks of one kind is 60%. Expect about five levels in the first five floors.
+- **Local testing only:** `{t:"start", xp, gold}` start with experience and gold.
