@@ -5,6 +5,7 @@
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
@@ -93,7 +94,7 @@ interface Seat { id: string; name: string; cls: ClassId; here: boolean }
 type PRow = [string, number, number, number, number, number, number, number, number, number, number, number];
 type ERow = [number, number, number, number, number, number, number, number];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
-interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number }
+interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number }
 interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
@@ -149,6 +150,10 @@ const S = {
   levelShown: new Map<number, number>(),
   /** The run whose story has been shown, so it shows once. */
   loreFor: 0,
+  /** This floor's quest, what the party carries for quests, whether the giver's window is open, and the character being escorted. */
+  logHtml: "",
+  quest: null as QuestView | null, questRun: noQuestRun() as QuestRun, talking: false,
+  escort: null as null | { x: number; y: number; hp: number; sit: boolean; sx: number; sy: number },
   /** The tower level (1 to 3), this floor's par in seconds and the server time it began, and the run's seed. */
   lvl: 1, par: 0, fl0: 0, seed: 0, parTold: -1,
   /** The reward whose cards have already been dealt in, so they do not deal again after each choice. */
@@ -206,6 +211,13 @@ const myRow = () => S.snaps.at(-1)?.p.get(S.me);
 const kit = () => CLASSES[S.cls].kit;
 const fighting = () => S.rooms.some((s) => s === 1);
 
+/** A boss's mechanics: the word across the screen and what to do about it. */
+const MECHS = {
+  cross: ["Crossfire!", "Stand between the lines, then move: the gaps are hit next."],
+  nova: ["Cataclysm!", "Get far away from the boss, or roll as it lands."],
+  stack: ["Shared Doom!", "Bundle up in the blue circle. Its damage is shared by everyone inside."],
+  spread: ["Chain Spark!", "Spread out. A purple circle only hurts when two of you are in it."],
+};
 /** The music for each of the tower's three levels. */
 const LEVEL_MUSIC = ["gameplay", "silent_reach", "hollow_vale"];
 /** Seconds as m:ss. */
@@ -337,6 +349,7 @@ function loadFloor(m: any) {
   // The first floor of each level says where you are.
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
+  S.quest = m.quest ?? null; S.questRun = m.run ?? noQuestRun(); S.escort = null; openQuest(false);
   S.lvl = m.lvl ?? 1; S.par = m.par ?? 0; S.fl0 = m.fl0 ?? 0; S.seed = m.seed;
   if (!$("#game").hidden) playMusic(LEVEL_MUSIC[S.lvl - 1] ?? "gameplay");
   // How the floor below went against its par time.
@@ -391,6 +404,8 @@ function banner(text: string) {
 
 function onSnapshot(m: any) {
   const c = m.c;
+  // The character being escorted: drawn easing toward where the server last put them.
+  if (c.q) S.escort = { x: c.q[0], y: c.q[1], hp: c.q[2], sit: !!c.q[3], sx: S.escort?.sx ?? c.q[0], sy: S.escort?.sy ?? c.q[1] }; else S.escort = null;
   const snap: Snap = { ms: c.ms, p: new Map(c.p.map((r: PRow) => [r[0], r])), e: new Map(c.e.map((r: ERow) => [r[0], r])), ev: [], el: c.el, done: false };
   for (const ev of c.ev) {
     // Warnings, doors and shots are shown at once. Hits wait until the picture catches up with them.
@@ -428,6 +443,14 @@ function onSnapshot(m: any) {
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "fl0") S.fl0 = ev.ms;
+    else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
+      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Get them to the lift alive." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : "The test of faith begins: no health potions."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+    else if (ev.k === "tusk") { toast(`A tusk for the hunter: ${ev.n} of ${ev.need}`); sfx("loot", 0.6, 1.3); }
+    else if (ev.k === "faith") { if (ev.won) { banner("Faith rewarded!"); toast(`The test of faith is passed. Monks hit ${QUEST.faith.bonus}% harder with abilities; the others get ${QUEST.faith.gold} gold.`); sfx("bell", 0.8); } else { toast(`${ev.by} drank a health potion. The test of faith is broken.`); sfx("die", 0.5, 0.7); } }
+    else if (ev.k === "eschit") { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 250, r: 0.9, colour: "#d94b3d" }); sfx("hurt", 0.3, 1.4); }
+    else if (ev.k === "escdead") { banner("They fell…"); toast("The one you were escorting has died. The quest is lost."); sfx("die", 0.9, 0.6); }
+    else if (ev.k === "escsafe") { banner("Safe at the lift!"); toast(`Thank you! ${ev.gold} gold each, and a gift.`); sfx("bell", 0.7, 1.1); }
+    else if (ev.k === "mech") { const [word, tip] = MECHS[ev.m as keyof typeof MECHS] ?? ["", ""]; if (word) { banner(word); toast(tip); sfx("warn", 0.9, 0.6); } }
     else if (ev.k === "reset") { if (ev.id === S.me) { toast("Every ability is ready again!"); sfx("loot", 0.7, 1.5); } }
     else if (ev.k === "rage") { if (ev.id === S.me) { toast("A friend is down. You are faster and stronger for 6 seconds!"); S.flash = { t0: performance.now(), colour: "#d94b3d" }; } }
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
@@ -698,6 +721,8 @@ const GUIDE: [string, string][] = [
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
   ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
+  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift: keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors."],
+  ["Boss mechanics", "Every third boss attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out."],
   ["Challenge Room", "A side room you do not have to enter. Three waves, each led by an elite. Win for a rich chest: two or three pieces, Rare or better."],
   ["Hidden rooms", "Some floors hide a room. Look for a short dead-end passage that ends in a cracked wall. Press F at the wall to break it. The chest inside has gold and two pieces of Rare gear or better."],
   ["Par time and seeds", "Each floor has a par time, shown under the floor number. Finish under it and everyone gets gold. Every tower has a seed, shown in the menu. Type a seed in the lobby to climb the same tower again."],
@@ -861,6 +886,8 @@ function special() {
 
 function interact() {
   if (S.shop) return openShop(false);
+  if (S.talking) return openQuest(false);
+  if (nearQuest() && !fighting()) return openQuest(true);
   // Gear a friend put down comes first, even beside a shop.
   if (nearDrop() && !fighting()) return void send({ t: "act" });
   if (nearShop() || nearShrine()) return openShop(true);
@@ -933,12 +960,42 @@ function celebrate(name: string, mythic: boolean) {
 }
 celebrate.timer = 0;
 
+/** Are you standing by this floor's quest giver? (An escort who has left with you is no longer there.) */
+const nearQuest = () => !!S.quest && !(S.quest.kind === "escort" && S.quest.accepted) && Math.hypot(S.x - S.quest.x, S.y - S.quest.y) <= QUEST.reach;
+
+/** The quest giver's window: what they say, how far along you are, and the one thing you can do. */
+function openQuest(open: boolean) {
+  S.talking = open && !!S.quest;
+  $("#quest").hidden = !S.talking;
+  if (S.talking) { openPick(false); openBag(false); sfx("page", 0.6); renderQuest(); }
+}
+
+function renderQuest() {
+  const q = S.quest;
+  if (!q) return openQuest(false);
+  const who = questWho(q);
+  const say = questSay(q, S.questRun, S.floorNo, { gold: S.you?.gold ?? 0, potions: S.you?.pot ?? 0, monk: S.seats.some((s) => s.cls === "monk") });
+  const why = !say.button || say.ok ? "" : q.kind === "potions" ? "You have no health potion." : q.kind === "adventurer" ? "You do not have the gold." : q.kind === "faith" ? "" : "Not yet.";
+  $("#quest").innerHTML = `<header class="pickhead" style="--chest:var(--green)"><canvas class="face" width="60" height="66"></canvas><h2>${esc(who.name)}</h2></header>
+    ${say.lines.filter(Boolean).map((l, i) => `<p class="${i ? "note" : "says"}">${esc(l)}</p>`).join("")}
+    ${q.kind === "faith" && !say.button && !S.questRun.faith && !S.questRun.faithDone ? '<p class="note">This test is for a party with a Monk.</p>' : ""}
+    <div class="roomline">${say.button ? `<button class="btn gold" id="quest-go"${say.ok ? "" : " disabled"}>${esc(say.button)}</button>` : "<span></span>"}<small class="note">${why}</small><button class="btn" id="quest-bye">Leave</button></div>`;
+  // Their face, drawn from the sprite sheet.
+  const face = document.querySelector<HTMLCanvasElement>("#quest .face")!.getContext("2d")!;
+  face.imageSmoothingEnabled = false;
+  sprite(face, frame(who.sprite, "idle", 0), 30, 64, 3);
+  const go = document.querySelector<HTMLElement>("#quest-go");
+  if (go) go.onclick = () => { send({ t: "quest" }); sfx("click", 0.6); };
+  $("#quest-bye").onclick = () => openQuest(false);
+}
+
 /** Where a reward came from: the name over the window and the colour of its chest. */
 function sourceOf(r: Pending): [string, string] {
   if (r.title) return [r.title, "#8e4fd0"];
   if (r.what === "level") return ["Level up!", "#8e4fd0"];
   if (r.what === "forge") return ["The forge", CHEST_COLOUR.forge];
   if (r.what === "sigil") return ["A Lesser Blessing", CHEST_COLOUR.sigil];
+  if (r.chest === -7) return ["Quest reward", "#4faa55"];
   const kd = r.chest === -2 ? "boss" : r.chest === -5 || r.chest === -6 ? "secret" : S.chests.get(r.chest ?? 0)?.kd ?? "gear";
   const name = r.chest === -6 ? "Hidden chest" : ({ boss: "Boss chest", secret: "Secret chest", champion: "Champion's chest", mystery: "Mystery chest" } as Record<string, string>)[kd] ?? "Gear chest";
   return [name, CHEST_COLOUR[kd] ?? CHEST_COLOUR.gear];
@@ -1545,6 +1602,28 @@ function drawProps(f: Floor, now: number) {
     }
     chest(f.bossChest.x, f.bossChest.y + 0.3, "boss", !!S.you?.bchest, 2.4);
   }
+  // This floor's quest giver, with a mark over their head while they still want something.
+  const q = S.quest;
+  if (q && S.seen.has(q.room) && !(q.kind === "escort" && (q.accepted || q.failed))) {
+    const who = questWho(q), [qx, qy] = toScreen(q.x, q.y + 0.4);
+    shadow(qx, qy, px * 0.4);
+    const lying = q.kind === "advBack" && !q.alive;
+    if (lying) spriteTurned(ctx, frame(who.sprite, "idle", 0), qx, qy - px * 0.3, scale, Math.PI / 2); else sprite(ctx, frame(who.sprite, "idle", now), qx, qy, scale);
+    label(who.name, qx, qy - px * 2, "#7be08a", 0.8);
+    if (!q.done && !(q.kind === "hunter" && q.accepted) && !(q.kind === "faith" && (S.questRun.faith || S.questRun.faithDone))) label("!", qx, qy - px * 2.7 + Math.sin(now / 250) * scale * 2, "#f2b33d", 1.6);
+  }
+  // The character you are escorting, with their health over their head.
+  const esc = S.escort;
+  if (esc && q) {
+    esc.sx += (esc.x - esc.sx) * 0.3; esc.sy += (esc.y - esc.sy) * 0.3;
+    const who = ESCORTS[q.story % ESCORTS.length], [ex, ey] = toScreen(esc.sx, esc.sy + 0.4);
+    shadow(ex, ey, px * 0.4);
+    sprite(ctx, frame(who.sprite, esc.sit ? "idle" : "run", now), ex, ey, scale);
+    const bw = px * 1.4;
+    ctx.fillStyle = "#3b2a4a"; ctx.fillRect(ex - bw / 2 - scale, ey - px * 1.75 - scale, bw + 2 * scale, scale * 5);
+    ctx.fillStyle = esc.hp > 0.4 ? "#4faa55" : "#d94b3d"; ctx.fillRect(ex - bw / 2, ey - px * 1.75, bw * esc.hp, scale * 3);
+    label(who.name, ex, ey - px * 2.2, "#7be08a", 0.8);
+  }
   if (f.shop && S.seen.has(f.shop.room)) {
     const [sx, sy] = toScreen(f.shop.x, f.shop.y + 0.4);
     sprite(ctx, "crate", sx - px * 1.1, sy, scale);
@@ -1611,6 +1690,8 @@ function drawTelegraphs(sNow: number, now: number) {
       S.tgs.delete(id);
       continue;
     }
+    // A circle that follows a player is drawn where that player is.
+    if (t.f) { const row = S.snaps.at(-1)?.p.get(t.f); if (t.f === S.me) { t.x = S.x; t.y = S.y; } else if (row) { t.x = row[1]; t.y = row[2]; } }
     const [x, y] = toScreen(t.x, t.y);
     const p = Math.max(0, prog);
     if (t.s === "portal") {
@@ -1620,7 +1701,9 @@ function drawTelegraphs(sNow: number, now: number) {
       ctx.restore();
       continue;
     }
-    ctx.lineWidth = scale; ctx.strokeStyle = "#ff5a3c";
+    // Red: get out. Blue: stand in it together. Purple: keep it to yourself.
+    const tone = t.c === 1 ? "58, 143, 255" : t.c === 2 ? "176, 108, 255" : "255, 90, 60";
+    ctx.lineWidth = t.c ? scale * 2 : scale; ctx.strokeStyle = `rgb(${tone})`;
     const shape = (grow: number) => {
       ctx.beginPath();
       if (t.s === "circle") ctx.arc(x, y, t.r * px * grow, 0, 7);
@@ -1631,8 +1714,9 @@ function drawTelegraphs(sNow: number, now: number) {
         ctx.lineTo(x + c * len + s * hw, y + s * len - c * hw); ctx.lineTo(x + s * hw, y - c * hw); ctx.closePath();
       }
     };
-    shape(1); ctx.fillStyle = "rgba(255, 90, 60, 0.16)"; ctx.fill(); ctx.stroke();
-    shape(p); ctx.fillStyle = "rgba(255, 90, 60, 0.50)"; ctx.fill();
+    shape(1); ctx.fillStyle = `rgba(${tone}, 0.16)`; ctx.fill(); ctx.stroke();
+    shape(p); ctx.fillStyle = `rgba(${tone}, 0.50)`; ctx.fill();
+    if (t.c) label(t.c === 1 ? "Bundle up" : "Spread out", x, y - t.r * px * 0.55, `rgb(${tone})`, 0.9);
   }
 }
 
@@ -1914,7 +1998,7 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     ctx.fillStyle = "#b9a888"; ctx.fillRect(ox + c.x * u, oy + c.y * u, c.w * u, c.h * u);
   }
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `700 ${Math.round(8 * u)}px "Baloo 2", sans-serif`;
-  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"], shrine: ["+", "#8e4fd0"], slots: ["7", "#d94b3d"], hidden: ["◆", "#2fa6a0"] };
+  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"], shrine: ["+", "#8e4fd0"], slots: ["7", "#d94b3d"], quest: ["!", "#4faa55"], hidden: ["◆", "#2fa6a0"] };
   for (const r of f.rooms) {
     const seen = S.seen.has(r.id);
     if (!seen && !known.has(r.id)) continue;
@@ -1922,7 +2006,7 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     if (r.kind === "hidden" && S.rooms[r.id] === 3) continue;
     const mark = MARK[r.kind];
     // A boss room and a peddler are worth knowing about before you walk in.
-    const show = seen || r.kind === "boss" || r.kind === "peddler" || r.kind === "shrine" || r.kind === "slots";
+    const show = seen || r.kind === "boss" || r.kind === "peddler" || r.kind === "shrine" || r.kind === "slots" || r.kind === "quest";
     const sealed = !!f.fork?.includes(r.id) && S.rooms[r.id] === 3;
     ctx.fillStyle = S.rooms[r.id] === 1 ? "#d94b3d" : show && mark ? mark[1] : seen ? "#8c7b62" : "rgba(59, 42, 74, 0.15)";
     ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
@@ -1979,6 +2063,16 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#floorname").textContent = `Floor ${S.floorNo} of ${S.lastFloor}${you.curse ? " (cursed)" : ""}`;
   $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
   $("#par").classList.toggle("late", spent > S.par);
+  if (S.talking && !nearQuest()) openQuest(false);
+  // What the party is in the middle of.
+  const R = S.questRun, log: string[] = [];
+  if (S.escort) log.push(`<li${S.escort.hp < 0.4 ? ' class="bad"' : ""}>Escort to the lift: ${Math.ceil(S.escort.hp * 100)}% health</li>`);
+  if (S.quest?.kind === "potions" && S.quest.given > 0 && !S.quest.done) log.push(`<li>Potions for the healer: ${S.quest.given} of ${S.quest.need}</li>`);
+  if (R.hunter === 1) log.push(`<li>Tusks for the hunter: ${R.tusks} of ${QUEST.hunter.tusks}</li>`);
+  if (R.faith) log.push(R.faith.broken ? '<li class="bad">Test of faith: broken</li>' : `<li>Test of faith: no health potions until floor ${R.faith.until}</li>`);
+  if (R.adv && !R.advDone) log.push("<li>The adventurer you helped is somewhere above</li>");
+  const html = log.join("");
+  if (html !== S.logHtml) { S.logHtml = html; $("#questlog").innerHTML = html; }
   // What a room with a modifier is asking of you, in one line.
   const fight = S.fight;
   const left = fight ? Math.max(0, Math.ceil(fight.secs - (serverNow() - fight.ms0) / 1000)) : 0;
@@ -2042,6 +2136,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (state === 2) text = "You will return at the next floor.";
   else if (S.shop || S.picking) text = "";
   else if (nearDrop() && !fighting()) text = `Press F to take ${nearDrop()!.item.name}`;
+  else if (S.talking) text = "";
+  else if (nearQuest() && !fighting()) text = `Press F to talk to the ${questWho(S.quest!).name}`;
   else if (nearShop()) text = "Press F to trade";
   else if (near(S.secret) && !you.sec && S.rooms[S.secret!.room] !== 3) text = (you.keys ?? 0) > 0 ? "Press F to unlock the secret chest" : "A secret chest. It takes a secret key from a shop.";
   else if (f.hidden && S.rooms[f.hidden.room] === 3 && !fighting() && doorsInto(f, f.hidden.room).some((d) => Math.hypot(S.x - d.x, S.y - d.y) <= HIDDEN.reach)) text = "This wall is cracked. Press F to break it.";

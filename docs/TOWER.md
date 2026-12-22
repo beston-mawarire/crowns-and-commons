@@ -291,3 +291,45 @@ Checked: 186 tests pass; in a browser, a cracked wall was broken, the hidden che
 Legendary inside (fanfare seen), one piece worn and one scrapped, and the level-up, pick-one and
 Challenge Room screens looked at. Not checked: the music by ear, a Mythic found in real play, the
 vault after a real herald fight, and every number above, which are first guesses.
+
+## Quests and boss mechanics (22 December 2026)
+
+**Quest rooms.** A floor from the second up may have a quest giver in a dead-end room (always tried
+on the second and fourth floor of a level, otherwise half the time; `QUEST` in `src/tower/quests.ts`
+holds every number and all the words). A green `!` marks it on the map. F opens the giver's window;
+the message is `{t:"quest"}`, which does the one thing being asked. Which quest it is is chosen when
+the party is known (`chooseQuest`), never the same new quest twice running.
+
+- **Wounded Healer:** wants health potions, two plus one for each player, given one at a time by
+  anyone. Pays each player one piece of Rare gear or better.
+- **Escort** (Lost Squire, Lost Child or Lone Climber; not on a boss's floor): follows the nearest
+  player. When a fight starts they come in with you, walk to the middle and sit; four in ten of the
+  enemies that hurt by touch go for them and bite. 160 health (more with more players), mending 20
+  after each fight. Brought within reach of the lift alive: gold and a piece of Rare gear or better
+  each. If they die the quest fails.
+- **Solo Adventurer** (Levels 1 and 2): asks for gold three times, for a weapon, an offhand and
+  armour. On a higher level the next quest room holds them again: half the time alive, with a
+  Legendary for each player; half the time dying, with nothing.
+- **Tower Hunter:** wants three tusks. Elites and champions killed after taking the hunt drop one
+  each. Every quest room after that holds the hunter until he is paid: a Ranger gets a Legendary bow,
+  everyone else gold.
+- **Old Monk's test of faith** (only with a Monk in the party): nobody drinks a health potion for two
+  floors. Pass, and every Monk's abilities hit 25% harder for the rest of the run; the others get gold.
+
+A list down the left of the screen shows what the party is in the middle of.
+
+**Bosses.** Warnings are shorter (slam 1.1 to 0.8 s, sweep 0.9 to 0.65, charge 0.8 to 0.6, circles
+1.1 to 0.8, pools 0.9 to 0.7) and the rests between attacks are shorter (2.4/1.9/1.5 s to
+1.9/1.5/1.1). Every third attack is now a mechanic, named across the screen:
+
+- **Crossfire:** four lines out from the boss, then four more through the gaps. Dodge twice.
+- **Cataclysm** (from phase 2): a blast 10 m wide around the boss, twice a slam's damage. Get away.
+- **Shared Doom** (two players or more): a blue circle follows one player; its damage is split between
+  everyone inside. Bundle up.
+- **Chain Spark** (two players or more, from phase 2): a purple circle follows every player and only
+  hurts when two or more are inside. Spread out.
+
+Checked: 189 tests pass; in a browser every quest giver was talked to and each quest begun, an escort
+followed the player, and Crossfire was seen in a boss fight. Not checked on screen: Shared Doom and
+Chain Spark (they need two players), a full escort to the lift, and the two return visits. Every
+number is a first guess.

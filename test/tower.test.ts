@@ -1190,9 +1190,11 @@ describe("rewards for clearing rooms", () => {
     t.p.x = fight.x + fight.w / 2 + 4; t.p.y = fight.y + fight.h / 2 + 3; t.p.invulnUntil = 1e9;
     t.step(3);
     expect(t.w.escort!.room).toBe(fight.id);
-    for (let i = 0; i < 80; i++) { t.step(1); t.w.enemies.length = 0; }
+    t.w.escort!.hp = 1e6;
+    t.step(80);
     expect(Math.hypot(t.w.escort!.x - (fight.x + fight.w / 2), t.w.escort!.y - (fight.y + fight.h / 2))).toBeLessThan(1.5);
     const full = t.w.escort!.maxHp;
+    t.w.escort!.hp = full;
     const slime = (t.w as any).spawnEnemy(LEVEL_FOES[0].small, t.w.escort!.x + 0.5, t.w.escort!.y, fight.id);
     slime.sieger = true;
     t.step(60);

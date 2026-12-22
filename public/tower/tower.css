@@ -279,3 +279,13 @@ button.lootcard:hover .choose { background: #ffd062; }
 .gearbuy .lootcard .sloticon { width: 18px; height: 18px; border-width: 1px; } .gearbuy .lootcard .sloticon svg { width: 11px; height: 11px; }
 .gearbuy .lootcard .name { font-size: 19px; } .gearbuy .lootcard ul.stats { font-size: 13px; } .gearbuy .lootcard .power { font-size: 13px; padding: 4px 8px; }
 .lootcard .old b { font-size: inherit; }
+
+/* ---------- quests ---------- */
+#quest { width: min(100%, 560px); display: grid; gap: 10px; }
+#quest .face { width: 60px; height: 66px; flex: none; display: grid; place-items: end center; overflow: hidden; background: #fffaf0; border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); }
+#quest .says { font-size: 20px; line-height: 1.35; margin: 4px 0 0; }
+#quest .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+/* What the party is in the middle of, down the left side. */
+#questlog { position: absolute; left: 18px; top: 190px; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; pointer-events: none; }
+#questlog li { background: var(--parchment); border: 3px solid var(--ink); border-left: 8px solid var(--green); border-radius: 10px; box-shadow: 0 3px 0 var(--ink); padding: 1px 12px; font-weight: 700; font-size: 15px; }
+#questlog li.bad { border-left-color: var(--red); }

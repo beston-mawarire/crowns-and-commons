@@ -2789,6 +2789,13 @@ export class World {
   }
 
   /** How far a line from an enemy runs before it meets a wall. */
+  /** How far a line from a point runs before it meets a wall, up to `max`. */
+  private rayLength(x: number, y: number, a: number, max: number) {
+    let len = 0;
+    while (len < max && !touches(this.floor, this.shut, x + Math.cos(a) * (len + 0.5), y + Math.sin(a) * (len + 0.5), 0.3)) len += 0.5;
+    return Math.max(1.5, len);
+  }
+
   private lineLength(e: Enemy, max: number) {
     let len = 0;
     while (len < max && !touches(this.floor, this.shut, e.x + Math.cos(e.face) * (len + 0.5), e.y + Math.sin(e.face) * (len + 0.5), this.bodyOf(e))) len += 0.5;
@@ -2845,7 +2852,7 @@ export class World {
       if (mech === "cross") {
         const s = BOSS.cross; busy = s.gap + s.warn;
         const a0 = this.rng() * Math.PI / 2;
-        const lines = (turn: number, last: boolean) => { for (let i = 0; i < 4; i++) { const t = this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: a0 + turn + (i * Math.PI) / 2, l: s.len, w: s.width, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room }); if (last || i) this.telegraphs.push(t); else this.wind(e, t); } };
+        const lines = (turn: number, last: boolean) => { for (let i = 0; i < 4; i++) { const t = this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: a0 + turn + (i * Math.PI) / 2, l: this.rayLength(e.x, e.y, a0 + turn + (i * Math.PI) / 2, s.len), w: s.width, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room }); if (last || i) this.telegraphs.push(t); else this.wind(e, t); } };
         lines(0, false);
         const ex = e.x, ey = e.y;
         this.timers.push({ at: this.time + s.gap, run: () => { if (!this.enemies.includes(e)) return; if (Math.hypot(e.x - ex, e.y - ey) < 0.5 && e.state === "wind") lines(Math.PI / 4, true); else if (e.state === "wind") { e.state = "rest"; e.until = this.time + 0.4; } } });
