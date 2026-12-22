@@ -164,6 +164,11 @@ export const SHOP: Record<"entrance" | "peddler", Record<string, number>> = {
   entrance: { hp: 40, mp: 32, key: 80, orb: 80 },
   peddler: { hp: 48, mp: 40, key: 90, orb: 90, feather: 120, herald: 150 },
 };
+/**
+ * Potions in chests: how often a small chest or a gold chest holds a potion at all, and how often that potion
+ * is a health potion (otherwise mana). A boss's chest always has a mana potion and has a health potion this often.
+ */
+export const POTION_LOOT = { chance: 0.4, health: 0.35, bossHealth: 0.5 };
 /** Gold: per point of an enemy's cost, in a lesser chest, in a boss's purse and in a boss chest. */
 const GOLD = { perCost: [0.5, 1.1], chest: [15, 30], boss: 100, bossChest: 60 };
 /** Poison from a slime: damage a second, for this long. It never takes the last point of health. */
@@ -931,9 +936,9 @@ export class World {
     if (kind === "gold") {
       const n = gold(20 + 8 * this.floorNo);
       p.gold += n;
-      const health = p.potions < POTION.max;
-      if (health) p.potions++; else if (p.manaPots < POTION.max) p.manaPots++;
-      return void this.tell(p.id, { k: "loot", text: `${n} gold and a ${health ? "health" : "mana"} potion` });
+      const potion = this.rng() < POTION_LOOT.chance ? (this.rng() < POTION_LOOT.health ? "health" : "mana") : "";
+      if (potion === "health") p.potions = Math.min(POTION.max, p.potions + 1); else if (potion) p.manaPots = Math.min(POTION.max, p.manaPots + 1);
+      return void this.tell(p.id, { k: "loot", text: potion ? `${n} gold and a ${potion} potion` : `${n} gold` });
     }
     const alt = 15 + 5 * this.floorNo;
     if (kind === "forge") {
@@ -1186,15 +1191,17 @@ export class World {
       p.gotChest = true;
       const gold = Math.round(int(this.rng, GOLD.chest[0], GOLD.chest[1]) * (1 + p.st.fortune / 100));
       p.gold += gold;
-      const health = this.rng() < 0.5;
-      if (health) p.potions = Math.min(POTION.max, p.potions + 1); else p.manaPots = Math.min(POTION.max, p.manaPots + 1);
-      this.tell(id, { k: "loot", text: `${gold} gold and a ${health ? "health" : "mana"} potion` });
+      // Most small chests hold only gold; a potion is a find, and a health potion a rarer one.
+      const potion = this.rng() < POTION_LOOT.chance ? (this.rng() < POTION_LOOT.health ? "health" : "mana") : "";
+      if (potion === "health") p.potions = Math.min(POTION.max, p.potions + 1); else if (potion) p.manaPots = Math.min(POTION.max, p.manaPots + 1);
+      this.tell(id, { k: "loot", text: potion ? `${gold} gold and a ${potion} potion` : `${gold} gold` });
     } else if (near(f.bossChest) && !p.gotBossChest && this.roomState[f.bossChest!.room] !== 3) {
       p.gotBossChest = true;
       p.gold += GOLD.bossChest;
-      p.potions = Math.min(POTION.max, p.potions + 1);
+      const health = this.rng() < POTION_LOOT.bossHealth;
+      if (health) p.potions = Math.min(POTION.max, p.potions + 1);
       p.manaPots = Math.min(POTION.max, p.manaPots + 1);
-      this.tell(id, { k: "loot", text: `${GOLD.bossChest} gold and a potion of each kind` });
+      this.tell(id, { k: "loot", text: health ? `${GOLD.bossChest} gold and a potion of each kind` : `${GOLD.bossChest} gold and a mana potion` });
       // A herald's reward room: two picks each, and each has an even chance of being all Legendary.
       for (let i = 0; i < (this.heraldOn ? 2 : 1); i++) this.grant(p, "boss", this.heraldOn && this.rng() < HERALD.legendary ? 3 : 2, -2);
       if (this.heraldOn && p.powers.has("heraldMark")) this.grant(p, "boss", 3, -2, undefined, 1);
@@ -1237,7 +1244,7 @@ export class World {
     const gold = Math.round((boss ? GOLD.bossChest : 20 + 8 * this.floorNo) * (1 + p.st.fortune / 100));
     if (chest) { chest.opened.push(id); this.tell(id, { k: "opened", ids: this.chests.filter((c) => c.opened.includes(id)).map((c) => c.id) }); } else p.gotBossChest = true;
     if (twist.id === "dust") return;
-    if (boss) { p.gold += gold; p.potions = Math.min(POTION.max, p.potions + 1); p.manaPots = Math.min(POTION.max, p.manaPots + 1); }
+    if (boss) { p.gold += gold; if (this.rng() < POTION_LOOT.bossHealth) p.potions = Math.min(POTION.max, p.potions + 1); p.manaPots = Math.min(POTION.max, p.manaPots + 1); }
     const kind = chest ? chest.kind : "boss", at = chest ? chest.id : -2, least = chest?.best ?? 0;
     this.grant(p, kind, least, at, twist.id);
     if (boss && this.heraldOn) this.grant(p, "boss", this.rng() < HERALD.legendary ? 3 : 2, at);

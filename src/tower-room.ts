@@ -177,6 +177,8 @@ export class TowerRoom extends DurableObject<Env> {
       }
       ws.serializeAttachment({ pid: seat.id } satisfies Attachment);
       this.send(ws, { t: "welcome", id: seat.id, token: seat.token, version: versionOf(this.env) });
+      // Who is who (and which class this player is) goes first, so the browser builds the right ability bar for the floor that follows.
+      this.send(ws, this.lobbyMessage());
       if (this.world) {
         this.world.setConnected(seat.id, true);
         this.send(ws, this.world.full());

@@ -342,7 +342,9 @@ function onMessage(m: any) {
   } else if (m.t === "lobby") {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
     const mine = S.seats.find((s) => s.id === S.me);
-    if (mine) S.cls = mine.cls;
+    // The server says which class you are. If the ability bar was already built for another one
+    // (a rejoin or a reload in the middle of a run), build it again.
+    if (mine && mine.cls !== S.cls) { S.cls = mine.cls; if (S.floor) buildBar(); }
     // A run that has just ended, by death or by reaching the top, gets a screen of its own before the lobby.
     if (S.phase === "over" && S.result && !$("#game").hidden && S.result.how !== "left") openOver();
     if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; S.looks.clear(); S.chests.clear(); }

@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -948,7 +948,7 @@ describe("gold and shops", () => {
     expect(a.feather).toBe(false);
   });
 
-  it("a lesser chest gives each player gold and a potion, once", () => {
+  it("a lesser chest gives each player gold and sometimes a potion, once", () => {
     for (let seed = 1; seed < 40; seed++) {
       const w = new World(seed, 1, 0);
       if (!w.floor.chest) continue;
@@ -957,9 +957,11 @@ describe("gold and shops", () => {
       w.act("a");
       const gold = p.gold;
       expect(gold).toBeGreaterThanOrEqual(START_GOLD + 15);
-      expect(p.potions + p.manaPots).toBe(2);
+      const potions = p.potions + p.manaPots;
+      expect(potions === 1 || potions === 2).toBe(true); // the one you start with, and perhaps one from the chest
       w.act("a");
       expect(p.gold).toBe(gold);
+      expect(p.potions + p.manaPots).toBe(potions);
       return;
     }
   });
@@ -1450,6 +1452,23 @@ describe("rewards for clearing rooms", () => {
     const pace = (t.w as any).paceOf(e);
     e.st.chillUntil = 1e9;
     expect((t.w as any).paceOf(e) / pace).toBeCloseTo(0.65, 5);
+  });
+
+  it("potions are a find, not a given: a small chest holds one four times in ten, and a health potion about one time in seven", () => {
+    let health = 0, mana = 0;
+    const n = 400;
+    for (let seed = 1; seed <= n; seed++) {
+      const w = new World(seed, 1, 0), p = w.addPlayer("p0", "A", "crusader");
+      if (!w.floor.chest) continue;
+      p.potions = 0; p.manaPots = 0;
+      p.x = w.floor.chest.x + 1; p.y = w.floor.chest.y;
+      (w as any).roomState[w.floor.chest.room] = 2;
+      w.act("p0");
+      health += p.potions; mana += p.manaPots;
+    }
+    expect((health + mana) / n).toBeGreaterThan(0.3); expect((health + mana) / n).toBeLessThan(0.5);
+    expect(health / n).toBeGreaterThan(0.08); expect(health / n).toBeLessThan(0.2);
+    expect(POTION_LOOT.health).toBeLessThan(0.5);
   });
 
   it("room twists start on floor 1: about a third of its fights after the first have one, such as Spike Floor or Darkness", () => {
