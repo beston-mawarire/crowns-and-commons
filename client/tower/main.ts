@@ -3,10 +3,10 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
-import { spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
+import { spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
@@ -165,6 +165,8 @@ const S = {
   dealt: 0,
   /** The backpack: gear kept but not worn. */
   pack: [] as Item[],
+  /** When each enemy was last hit, for the white flash. */
+  hitAt: new Map<number, number>(),
   /** The beam of light where you found a Legendary. */
   beam: null as null | { x: number; y: number; t0: number; my: boolean },
   /** Coins circling a player after a kill (Orbiting Hoard): until when. */
@@ -342,7 +344,7 @@ function onMessage(m: any) {
   } else if (m.t === "floor") {
     loadFloor(m);
     // A run that has only just begun opens with the story.
-    if (m.no === 1 && Date.now() - m.ms0 < 15000 && S.loreFor !== m.ms0) { S.loreFor = m.ms0; openLore(0); }
+    if (m.no === 1 && Date.now() - m.ms0 < 15000 && S.loreFor !== m.ms0) { S.loreFor = m.ms0; openStory("run"); }
   } else if (m.t === "error") {
     $("#lost").hidden = true;
     alert(m.message);
@@ -420,15 +422,21 @@ function onSnapshot(m: any) {
     else if (ev.k === "tgx") S.tgs.delete(ev.id);
     else if (ev.k === "zone") S.zones.set(ev.id, ev);
     else if (ev.k === "pulse") { const z = S.zones.get(ev.id); if (z) z.pulse = performance.now(); }
-    else if (ev.k === "trap") S.traps.set(ev.id, ev);
-    else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); S.traps.delete(ev.id); }
+    else if (ev.k === "trap") { S.traps.set(ev.id, ev); sfx("lock", 0.45, 1.5); }
+    else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) { S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); sfx("lock", 0.6, 0.8); sfx("hit", 0.4, 0.7); } S.traps.delete(ev.id); }
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
       const own = ev.o === S.me && !ev.c ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
       if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range });
     } else if (ev.k === "pjx") {
       const i = S.shots.findIndex((s) => s.id === ev.id);
-      if (i >= 0) { S.shots.splice(i, 1); S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: performance.now(), life: 200 }); }
+      if (i >= 0) {
+        // A shot lands with a splash in its own colour: sparks thrown out, a ring and a puff.
+        const kd = S.shots[i].kd, t0 = performance.now();
+        const tone = kd === "venom" ? "143, 224, 122" : kd === "icicle" ? "169, 228, 255" : kd === "focus" ? "255, 246, 214" : "255, 226, 150";
+        S.shots.splice(i, 1);
+        S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0, life: 260 }, { kind: "sparks", x: ev.x, y: ev.y, t0, life: 320, r: kd === "focus" ? 2.2 : 1.3, n: kd === "focus" ? 16 : 10, colour: tone }, { kind: "ring", x: ev.x, y: ev.y, t0, life: 220, r: kd === "focus" ? 1.6 : 0.9, colour: `rgb(${tone})` });
+      }
     } else if (ev.k === "room") {
       const was = S.rooms[ev.id];
       S.rooms[ev.id] = ev.s;
@@ -567,6 +575,8 @@ function playEvent(ev: any, now: number) {
   };
   const name = (id: string) => S.seats.find((s) => s.id === id)?.name ?? "A friend";
   if (ev.k === "dmg") {
+    S.hitAt.set(ev.e, now);
+    if (S.hitAt.size > 400) S.hitAt.clear();
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
     if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
   } else if (ev.k === "barrel") {
@@ -690,17 +700,19 @@ const LORE = [
   "Every ten years, the tower rises from the earth.",
   "Within are many riches, and divine blessings.",
   "Adventurers from around the world enter the tower, hoping to best it and claim the bounties held in its halls.",
+  "Fifteen floors stand between the door and the top: the Goblin Keep, the Restless Crypt and the Ember Crown.",
   "This year, you are one of them.",
 ];
-let lorePage = -1;
-function openLore(page: number) {
-  lorePage = page >= LORE.length ? -1 : page;
-  $("#lore").hidden = lorePage < 0;
-  if (lorePage < 0) return;
-  $("#lore-text").textContent = LORE[lorePage];
-  $("#lore-next").textContent = lorePage === LORE.length - 1 ? "Enter the tower" : "Next";
-  // Restart the fade for each line.
-  const el = $("#lore-text"); el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
+/** Is the story page showing? */
+let storyOpen = false;
+/** The story has a page of its own. It opens when a climb begins, and from the title screen and the menu. */
+function openStory(from: "run" | "menu" | null) {
+  storyOpen = from !== null;
+  $("#lore").hidden = !storyOpen;
+  if (!storyOpen) return;
+  $("#lore-text").innerHTML = LORE.map((l, i) => `<p style="--i:${i}">${esc(l)}</p>`).join("");
+  $("#lore-next").textContent = from === "run" ? "Enter the tower" : "Back";
+  $("#lore").scrollTop = 0;
 }
 
 // ---------- how to play ----------
@@ -734,6 +746,7 @@ const GUIDE: [string, string][] = [
   ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
   ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
   ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
+  ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
@@ -953,7 +966,7 @@ function itemCard(it: Item, compare: boolean) {
   const powers = legends.filter((l) => l!.text).map((l, i) => `<p class="power${i ? " second" : ""}">${esc(l!.text!)}</p>`).join("");
   const oldPower = old ? [old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text).filter(Boolean).join(" ") : "";
   // A weapon shows its own picture; an offhand or armour shows its slot's.
-  const art = it.look ? spriteHtml(it.look, 30) : "";
+  const art = it.look ? spriteHtml(it.look, 30).replace('style="', `style="filter:hue-rotate(${weaponStyle(lookOf(it)).hue}deg);`) : "";
   return `<header><span class="sloticon${art ? " art" : ""}">${art || SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
     <ul class="stats">${rows.join("")}</ul>${powers}
@@ -1179,6 +1192,7 @@ function tryCast(k: AbilityId) {
     const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
     ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
   } else if (k === "icicle") sfx("ice", 0.4, 1.5);
+  else if (k === "venom") { sfx("swing", 0.4, 1.1); synth("blink", 0.12); }
   else if (k in SHOT) sfx("swing", 0.35, 1.5);
   else if (k === "palm") startDash(Math.cos(S.aim), Math.sin(S.aim), def.leap!, 0.2);
   else if (k === "backflip") startDash(-Math.cos(S.aim), -Math.sin(S.aim), def.leap!, 0.25);
@@ -1793,7 +1807,17 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const squash = state === 1 ? 0.8 + 0.06 * Math.sin(now / 40) : 1;
   const t = st & 16 ? 0 : now;
   const name = art.two ? frame(art.sprite, moving ? "run" : "idle", t, rb[0]) : frameOne(art.sprite, t, rb[0]);
-  sprite(ctx, name, sx, feet, scale * art.zoom, Math.cos(rb[6]) < 0, squash);
+  const flip = Math.cos(rb[6]) < 0;
+  sprite(ctx, name, sx, feet, scale * art.zoom, flip, squash);
+  // What ails it shows on its body as a light wash of colour: poison green, bleed red, burn orange, chill blue.
+  // With more than one, the colours take turns.
+  const washes = [[1, "#7be05a"], [2, "#ff3b52"], [4, "#ff9a2e"], [8, "#7fd0ff"]].filter(([bit]) => st & (bit as number));
+  if (washes.length) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, washes[Math.floor(now / 320) % washes.length][1] as string, 0.3 + 0.1 * Math.sin(now / 110));
+  // A quick one of its kind is washed yellow and trails a streak.
+  if (st & 1024) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffe14a", 0.28); label("»", sx, feet - tall - scale * 4, "#ffe14a", 1.1); }
+  // Struck: a white flash for a moment.
+  const struck = now - (S.hitAt.get(rb[0]) ?? -1e9);
+  if (struck < 110) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffffff", 0.9 * (1 - struck / 110) + 0.1);
   if (st & 16) {
     // Frozen solid.
     ctx.fillStyle = "rgba(170, 228, 255, 0.55)"; ctx.strokeStyle = "#e8f8ff"; ctx.lineWidth = scale;
@@ -1857,8 +1881,8 @@ function drawPlayer(p: Drawn, now: number) {
     const sweep = since < 160 ? (since / 160 - 0.5) * 1.8 : 0;
     const hx = sx + Math.cos(p.aim) * px * 0.35, hy = feet - px * 0.5 + Math.sin(p.aim) * px * 0.35;
     const weapon = S.looks.get(p.id) || art.weapon;
-    if (cls === "ranger") spriteTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim, 13);
-    else spriteTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4);
+    if (cls === "ranger") weaponTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim, 13, now, false);
+    else weaponTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4, now, cls === "wizard");
   }
   ctx.globalAlpha = 1;
   if (flags & 128) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.55, px * 0.22, 0, 0, 7); ctx.strokeStyle = "#7cc4ff"; ctx.lineWidth = scale * 2; ctx.setLineDash([scale * 3, scale * 2]); ctx.lineDashOffset = now / 60; ctx.stroke(); ctx.setLineDash([]); }
@@ -1894,16 +1918,35 @@ function drawHeld(p: Drawn, now: number) {
   if (chan & 2) {
     // For yourself the beam follows your aim at once; its length is the server's.
     const len = (p.row[11] || 12) * px;
-    ctx.lineJoin = "round";
-    for (const [width, colour] of [[scale * 4, "rgba(170, 140, 255, 0.5)"], [scale * 1.5, "#fff6ff"]] as const) {
-      ctx.beginPath(); ctx.moveTo(sx, sy);
-      const steps = Math.max(2, Math.floor(len / (px * 0.7)));
-      for (let i = 1; i <= steps; i++) {
-        const d = (len * i) / steps, off = i === steps ? 0 : (Math.sin(now / 23 + i * 12.9) + Math.sin(now / 37 + i * 7.1)) * px * 0.13;
-        ctx.lineTo(sx + Math.cos(p.aim) * d - Math.sin(p.aim) * off, sy + Math.sin(p.aim) * d + Math.cos(p.aim) * off);
-      }
-      ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.stroke();
+    // Lightning: sharp corners that jump to a new path many times a second, with short forks off the main bolt.
+    ctx.lineJoin = "miter"; ctx.lineCap = "butt";
+    const tickNo = Math.floor(now / 55);
+    /** The same "random" number for the same corner during one flicker of the bolt. */
+    const jit = (i: number, salt: number) => { const v = Math.sin(i * 127.1 + tickNo * 311.7 + salt * 74.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+    const steps = Math.max(3, Math.floor(len / (px * 0.45)));
+    const pts: [number, number][] = [[sx, sy]];
+    for (let i = 1; i <= steps; i++) {
+      const d = (len * i) / steps + (i === steps ? 0 : jit(i, 2) * px * 0.15);
+      // Corners swing from side to side, so the bolt zigzags instead of wobbling.
+      const off = i === steps ? 0 : (i % 2 ? 1 : -1) * (0.18 + 0.32 * Math.abs(jit(i, 1))) * px;
+      pts.push([sx + Math.cos(p.aim) * d - Math.sin(p.aim) * off, sy + Math.sin(p.aim) * d + Math.cos(p.aim) * off]);
     }
+    const forks: [number, number][][] = [];
+    for (let i = 2; i < steps; i += 3) {
+      if (jit(i, 5) < 0) continue;
+      const a = p.aim + (jit(i, 6) > 0 ? 1 : -1) * (0.5 + 0.5 * Math.abs(jit(i, 7))), l = px * (0.5 + 0.6 * Math.abs(jit(i, 8)));
+      const [fx, fy] = pts[i], mx = fx + Math.cos(a) * l * 0.5 + jit(i, 9) * px * 0.15, my = fy + Math.sin(a) * l * 0.5 + jit(i, 10) * px * 0.15;
+      forks.push([[fx, fy], [mx, my], [fx + Math.cos(a) * l, fy + Math.sin(a) * l]]);
+    }
+    for (const [width, colour] of [[scale * 5, "rgba(150, 110, 255, 0.35)"], [scale * 2.4, "rgba(200, 170, 255, 0.9)"], [scale * 1, "#ffffff"]] as const) {
+      ctx.lineWidth = width; ctx.strokeStyle = colour;
+      ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+      ctx.lineWidth = width * 0.6;
+      for (const f of forks) { ctx.beginPath(); f.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    }
+    // Where it lands, a small burst.
+    const [ex, ey] = pts[steps];
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(ex, ey, scale * (2 + Math.abs(jit(1, 3)) * 2), 0, 7); ctx.fill();
   }
   if (p.mine && S.charge) {
     const ch = Math.min(1, (now - S.charge.t0) / (focusSecs() * 1000));
@@ -2238,11 +2281,11 @@ function start() {
   $("#menu-help").onclick = () => { openMenu(false); openHelp(S.cls); };
   $("#lobby-help").onclick = () => openHelp(S.cls);
   $("#help-close").onclick = () => openHelp(null);
-  $("#lore-next").onclick = (e) => { e.stopPropagation(); openLore(lorePage + 1); };
-  $("#lore-skip").onclick = (e) => { e.stopPropagation(); openLore(-1); };
-  $("#lore").onclick = () => openLore(lorePage + 1);
-  // While the story is up, keys turn its pages and do nothing else.
-  addEventListener("keydown", (e) => { if (lorePage < 0) return; e.stopImmediatePropagation(); e.preventDefault(); if (e.repeat) return; openLore(e.key === "Escape" ? -1 : lorePage + 1); }, true);
+  $("#lore-next").onclick = () => openStory(null);
+  $("#front-story").onclick = () => openStory("menu");
+  $("#menu-story").onclick = () => { openMenu(false); openStory("menu"); };
+  // While the story page is up, Enter, Space or Escape leaves it and no other key does anything.
+  addEventListener("keydown", (e) => { if (!storyOpen) return; e.stopImmediatePropagation(); e.preventDefault(); if (!e.repeat && (e.key === "Enter" || e.key === " " || e.key === "Escape")) openStory(null); }, true);
   // Esc closes the help window from the lobby too, where the game's own keys are not listening.
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#help").hidden && S.phase !== "run") openHelp(null); });
   $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };

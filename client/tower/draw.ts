@@ -48,6 +48,119 @@ export function spriteTurned(ctx: CanvasRenderingContext2D, name: string, x: num
   ctx.restore();
 }
 
+const made = new Map<string, HTMLCanvasElement>();
+/** A sprite as a flat shape of one colour, made once and kept: laid over the sprite, it flashes or tints it. */
+function shapeOf(name: string, colour: string): HTMLCanvasElement | null {
+  const s = A[name];
+  if (!s) return null;
+  const key = `shape:${name}:${colour}`;
+  let c = made.get(key);
+  if (c) return c;
+  c = document.createElement("canvas"); c.width = s[2]; c.height = s[3];
+  const g = c.getContext("2d")!;
+  g.drawImage(atlas, s[0], s[1], s[2], s[3], 0, 0, s[2], s[3]);
+  g.globalCompositeOperation = "source-atop"; g.fillStyle = colour; g.fillRect(0, 0, s[2], s[3]);
+  made.set(key, c);
+  return c;
+}
+
+/** Lay a colour over a sprite drawn by `sprite` with the same numbers: `alpha` 1 is a solid flash, less is a tint. */
+export function spriteTint(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, scale: number, flip: boolean, squash: number, colour: string, alpha: number) {
+  const c = shapeOf(name, colour);
+  if (!c) return;
+  const w = c.width * scale, h = c.height * scale * squash;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  if (flip) ctx.scale(-1, 1);
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(c, -w / 2, -h, w, h);
+  ctx.restore();
+}
+
+/** A sprite with every colour turned `deg` degrees round the colour wheel, made once and kept. */
+function hued(name: string, deg: number): HTMLCanvasElement | null {
+  const s = A[name];
+  if (!s) return null;
+  const key = `hue:${name}:${deg}`;
+  let c = made.get(key);
+  if (c) return c;
+  c = document.createElement("canvas"); c.width = s[2]; c.height = s[3];
+  const g = c.getContext("2d")!;
+  g.drawImage(atlas, s[0], s[1], s[2], s[3], 0, 0, s[2], s[3]);
+  if (deg) {
+    const img = g.getImageData(0, 0, s[2], s[3]), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] / 255, gr = d[i + 1] / 255, b = d[i + 2] / 255, max = Math.max(r, gr, b), min = Math.min(r, gr, b), l = (max + min) / 2, span = max - min;
+      // Greys (steel, outlines) have no colour to turn.
+      if (span < 0.08) continue;
+      const sat = span / (1 - Math.abs(2 * l - 1));
+      let h = max === r ? ((gr - b) / span) % 6 : max === gr ? (b - r) / span + 2 : (r - gr) / span + 4;
+      h = (((h * 60 + deg) % 360) + 360) % 360;
+      const ch = (1 - Math.abs(2 * l - 1)) * sat, x = ch * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - ch / 2;
+      const [r2, g2, b2] = h < 60 ? [ch, x, 0] : h < 120 ? [x, ch, 0] : h < 180 ? [0, ch, x] : h < 240 ? [0, x, ch] : h < 300 ? [x, 0, ch] : [ch, 0, x];
+      d[i] = Math.round((r2 + m) * 255); d[i + 1] = Math.round((g2 + m) * 255); d[i + 2] = Math.round((b2 + m) * 255);
+    }
+    g.putImageData(img, 0, 0);
+  }
+  made.set(key, c);
+  return c;
+}
+
+/** The turns of the colour wheel a weapon's style can pick from. */
+const HUES = [0, 35, 80, 140, 190, 250, 300];
+/**
+ * What a weapon's look string ("picture|rarity|style") means: its picture, how far its colours are turned,
+ * the colour of its glow (Rare and Legendary only), and which of four crystals tops a staff.
+ * Common weapons keep the plain picture.
+ */
+export function weaponStyle(look: string): { name: string; rarity: number; hue: number; glow: string; gem: number } {
+  const [name, r = "0", st = "0"] = look.split("|");
+  const rarity = +r, style = +st;
+  const hue = rarity >= 1 ? HUES[style % HUES.length] : 0;
+  return { name, rarity, hue, glow: rarity >= 2 ? `hsl(${(40 + hue) % 360} 95% 66%)` : "", gem: rarity >= 1 ? Math.floor(style / 7) % 4 : 0 };
+}
+
+/**
+ * Draw a held weapon like `spriteTurned`, in its own style: colours turned, a glow at the business end for Rare
+ * and Legendary ones (a Legendary's pulses and throws sparks), and for a staff (`staff`) one of four crystals at its tip.
+ */
+export function weaponTurned(ctx: CanvasRenderingContext2D, look: string, x: number, y: number, scale: number, angle: number, pivot: number, now: number, staff: boolean) {
+  const st = weaponStyle(look), s = A[st.name], c = hued(st.name, st.hue);
+  if (!s || !c) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const top = (-s[3] + pivot) * scale, tip = top + 3 * scale;
+  if (st.glow) {
+    const pulse = st.rarity >= 3 ? 1 + 0.25 * Math.sin(now / 160) : 1, r = scale * (st.rarity >= 3 ? 12 : 8) * pulse;
+    const g = ctx.createRadialGradient(0, tip, 0, 0, tip, r);
+    g.addColorStop(0, st.glow); g.addColorStop(1, "transparent");
+    ctx.globalAlpha *= st.rarity >= 3 ? 0.95 : 0.7;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, tip, r, 0, 7); ctx.fill();
+    ctx.globalAlpha /= st.rarity >= 3 ? 0.95 : 0.7;
+  }
+  ctx.drawImage(c, (-s[2] / 2) * scale, top, s[2] * scale, s[3] * scale);
+  if (staff && st.gem) {
+    // A crystal of its own on the staff's head: a diamond, an orb in a ring, or a four-pointed star.
+    const u = scale * 1.3, col = st.glow || `hsl(${(40 + st.hue) % 360} 80% 62%)`;
+    ctx.fillStyle = col; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = Math.max(1, u * 0.6);
+    ctx.beginPath();
+    if (st.gem === 1) { ctx.moveTo(0, tip - 4.5 * u); ctx.lineTo(2.6 * u, tip); ctx.lineTo(0, tip + 3 * u); ctx.lineTo(-2.6 * u, tip); ctx.closePath(); }
+    else if (st.gem === 2) ctx.arc(0, tip - u, 2.6 * u, 0, 7);
+    else for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4 - Math.PI / 2, d = (i % 2 ? 1.3 : 4.2) * u; ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * d, tip - u + Math.sin(a) * d); }
+    if (st.gem === 3) ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    if (st.gem === 2) { ctx.beginPath(); ctx.ellipse(0, tip - u, 4 * u, 1.3 * u, now / 500, 0, 7); ctx.strokeStyle = "#fff6d6"; ctx.stroke(); }
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(-0.6 * u, tip - 2 * u, 1.2 * u, 1.2 * u);
+  }
+  if (st.rarity >= 3) {
+    // A Legendary throws a spark or two up its length.
+    ctx.fillStyle = "#fff6d6";
+    for (let i = 0; i < 2; i++) { const k = (now / 700 + i * 0.5) % 1; ctx.globalAlpha *= 1 - k; ctx.fillRect(Math.sin(now / 130 + i * 3) * 2.5 * scale, tip - k * 7 * scale, scale * 1.2, scale * 1.2); ctx.globalAlpha /= 1 - k || 1; }
+  }
+  ctx.restore();
+}
+
 /** The frame of a four-frame animation to show at time `ms`. */
 export const frame = (base: string, anim: "idle" | "run", ms: number, offset = 0) => `${base}_${anim}_anim_f${Math.floor(ms / 120 + offset) % 4}`;
 

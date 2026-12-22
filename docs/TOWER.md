@@ -365,3 +365,40 @@ now do (made in the browser); Icicle has a glass sound of its own.
 Checked: 193 tests pass; in a browser a piece was kept in the backpack and swapped in, a round room
 and frost barrels were seen, and a slow was seen on the player. Not checked: the new sounds by ear,
 a barrel going off on screen, and the choke-point room on screen.
+
+## Harder hits, quick enemies and a pass on feel (22 December 2026)
+
+**Sound audit, every class.** Each ability was checked for a sound on the caster's own screen.
+Missing: the Ranger's Spike Traps (now a click when set and a snap when sprung). Venom Arrow shared
+the Bow's sound and now has its own. The Crusader's and the Monk's abilities all had sounds. (The
+Wizard's were fixed in the pass before.)
+
+**Quick enemies** (`QUICK`): on every floor, one in five of the enemies that wind up an attack
+(lungers, chargers, casters; never elites, champions, bosses or touch enemies) is a quick one. Its
+warning is 60% of the usual, never under 0.4 s, and it walks 15% faster. It is washed yellow with a
+» over its head. They use their own dice, so fights on existing seeds are otherwise unchanged.
+
+**Damage** (`DMG_ALL` 1.3): every enemy and boss hit is 30% harder. One number to turn.
+
+**The story** has a page of its own: opaque, the whole text on one page, opened when a climb begins
+and from the title screen ("Read the story") and the menu. The old overlay's background was not
+being drawn, so the story sat on top of the game.
+
+**Feel.**
+- Zip Zap is drawn as a zigzag with sharp corners that jumps to a new path 18 times a second, with
+  short forks and a burst where it lands.
+- An enemy that is hit flashes white for a tenth of a second. Poisoned, bleeding, burning and chilled
+  enemies carry a light wash of green, red, orange or blue over the body; with several, the colours
+  take turns.
+- The Crusader's sword shoves what it hits back 0.3 m (`SWING_PUSH`); bosses and rifts do not move.
+- Arrows, icicles and Focus Shots land with sparks, a ring and a puff in the shot's colour.
+
+**Weapon looks.** A weapon's look is now "picture|rarity|style", where style is a number made from
+its name. Magic and better weapons have their colours turned to one of seven hues; Rare and Legendary
+ones glow at the tip (a Legendary's glow pulses and throws sparks); a staff also gets one of three
+crystals (diamond, ringed orb, star). The same item always looks the same, for everyone. Cards show
+the turned colours too.
+
+Checked: 196 tests pass; in a browser the story page, six staff styles side by side, a choke-point
+room and barrels were seen. Not checked closely on screen: the white flash and status washes (the
+shots were too crowded to tell), the lightning at full length, and any sound by ear.

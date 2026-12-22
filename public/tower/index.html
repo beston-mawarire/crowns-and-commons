@@ -23,6 +23,7 @@
         <label for="name">Your name</label>
         <input id="name" maxlength="14" autocomplete="off" placeholder="Sir Something" />
         <button id="open" class="btn gold">Open a room</button>
+        <button id="front-story" class="btn" type="button">Read the story</button>
         <form id="join">
           <input id="code" maxlength="5" autocomplete="off" placeholder="Room code" aria-label="Room code" />
           <button class="btn">Join</button>
@@ -89,6 +90,7 @@
         <p class="note">The fight carries on while this is open.</p>
         <button id="menu-resume" class="btn gold">Back to the game</button>
         <button id="menu-help" class="btn">How to play</button>
+        <button id="menu-story" class="btn">The story</button>
         <button id="menu-sound" class="btn">Sound: on</button>
         <button id="menu-leave" class="btn">Leave to the main menu</button>
         <p id="menu-seed" class="note"></p>
@@ -99,11 +101,13 @@
       </section>
     </div>
     <div id="lore" hidden>
-      <div class="lorebox" role="dialog" aria-label="The story">
-        <p id="lore-text"></p>
-        <div class="roomline"><button id="lore-skip" class="btn">Skip</button><button id="lore-next" class="btn gold">Next</button></div>
-        <p class="note">Any key or a click moves on.</p>
-      </div>
+      <article class="storypage" aria-label="The story">
+        <div class="bunting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <h1 class="title">The Tower</h1>
+        <div id="lore-text"></div>
+        <button id="lore-next" class="btn gold">Enter the tower</button>
+        <p class="note">Enter, Space or Escape moves on.</p>
+      </article>
     </div>
     <div id="help" hidden>
       <section class="card wide" role="dialog" aria-label="How to play">
