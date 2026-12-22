@@ -110,7 +110,7 @@ export class TowerRoom extends DurableObject<Env> {
     this.stopClock();
     if (!w || !d) return;
     d.phase = "over";
-    d.result = { how, floor: w.floorNo, ms: Date.now() - w.ms0, players: w.results() };
+    d.result = { how, seed: w.seed, floor: w.floorNo, ms: Date.now() - w.ms0, players: w.results() };
     d.save = undefined;
     this.world = null;
     await this.persist();
@@ -154,7 +154,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "drop") return m.slot === "weapon" || m.slot === "offhand" || m.slot === "armour" ? w.drop(pid, m.slot) : undefined;
       if (m.t === "pot") return w.potion(pid, m.k === "mp" ? "mp" : "hp");
       if (m.t === "buy") return w.buy(pid, String(m.item));
-      if (m.t === "pick") return w.pick(pid, +m.id, Math.floor(+m.i));
+      if (m.t === "pick") return w.pick(pid, +m.id, Math.floor(+m.i), !!m.sell);
       if (m.t === "sync") return w.sync(pid);
     }
     if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, s: Date.now() });
@@ -199,7 +199,8 @@ export class TowerRoom extends DurableObject<Env> {
       // On a developer's machine only (DEV_TOOLS in .dev.vars), a run may start on a later floor.
       const dev = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1";
       const firstFloor = dev && m.floor >= 1 && m.floor <= LAST_FLOOR ? Math.floor(m.floor) : 1;
-      this.world = new World(dev && m.seed > 0 ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0], firstFloor, Date.now());
+      // Anyone may name the tower's seed: the same seed builds the same floors, rooms and chests.
+      this.world = new World(m.seed > 0 && m.seed <= 0xffffffff ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0] || 1, firstFloor, Date.now());
       // Developer's machine only: every fight room gets one modifier, for looking at it.
       if (dev && typeof m.mod === "string" && m.mod in MOD_NAME) this.world.mods = this.world.floor.rooms.map((r, i) => (r.kind === "combat" && this.world!.rewards[i] !== "champion" ? (m.mod as RoomMod) : ""));
       // Developer's machine only: every fight but a fork's is already won, for walking straight to a shrine or a fork.

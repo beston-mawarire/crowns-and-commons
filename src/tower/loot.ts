@@ -280,6 +280,8 @@ export interface Item {
   stats: [StatId, number][];
   /** A Legendary's id in LEGENDS. */
   legend?: string;
+  /** A Mythic is a Legendary with a second power: the id of that second Legendary. */
+  legend2?: string;
   /** For weapons: the sprite the player holds. */
   look?: string;
 }
@@ -297,6 +299,8 @@ export function itemLines(it: Item): string[] {
   const lines = it.stats.map(([s, v]) => statLine(s, v));
   const lg = it.legend ? LEGENDS.find((l) => l.id === it.legend) : null;
   if (lg?.text) lines.push(lg.text);
+  const second = it.legend2 ? LEGENDS.find((l) => l.id === it.legend2) : null;
+  if (second?.text) lines.push(second.text);
   if (lg) lines.push(tagLine(lg.tag));
   return lines;
 }
@@ -335,7 +339,8 @@ export const tierOf = (floorNo: number) => { const inLevel = ((floorNo - 1) % 5)
 const RARITY_WEIGHTS = [[45, 38, 17, 0], [35, 38, 24, 3], [28, 36, 31, 5], [22, 34, 38, 6], [15, 32, 45, 8]];
 
 export function rollRarity(r: Rng, floorNo: number, atLeast: Rarity = 0): Rarity {
-  const w = RARITY_WEIGHTS[Math.min(4, (floorNo - 1) % 5)];
+  // Odds improve up each level's five floors, and each level starts two steps better than the one before.
+  const w = RARITY_WEIGHTS[Math.min(4, ((floorNo - 1) % 5) + 2 * Math.floor((floorNo - 1) / 5))];
   let roll = r() * 100;
   let out: Rarity = 0;
   for (let i = 0; i < 4; i++) { roll -= w[i]; if (roll <= 0) { out = i as Rarity; break; } }
@@ -399,7 +404,7 @@ export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "
 
 export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId };
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
-export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level"; cards: Card[]; gold: number; chest?: number }
+export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level"; cards: Card[]; gold: number; chest?: number; all?: boolean; title?: string }
 
 // ---------------------------------------------------------------- keys and orbs
 
@@ -408,7 +413,7 @@ export type ChaosId = "dust" | "ascend" | "bounty" | "touched" | "jackpot";
 export const CHAOS: { id: ChaosId; chance: number; name: string; text: string }[] = [
   { id: "dust", chance: 0.25, name: "Dust", text: "The chest is empty." },
   { id: "ascend", chance: 0.35, name: "Ascend", text: "Everything inside is one rarity better." },
-  { id: "bounty", chance: 0.2, name: "Bounty", text: "A second pick, Rare or better, and more gold." },
+  { id: "bounty", chance: 0.2, name: "Bounty", text: "One more piece of gear inside, and more gold." },
   { id: "touched", chance: 0.12, name: "Chaos-touched", text: "Every piece has a strong bonus and a drawback." },
   { id: "jackpot", chance: 0.08, name: "Jackpot", text: "All Legendary, with every bonus at its strongest." },
 ];
@@ -507,7 +512,7 @@ export const SLOT_WINS: { id: "none" | "some" | "double" | "health" | "mana" | "
 /** Ways a fight room can differ, shown on its door. */
 export type RoomMod =
   | "frenzy" | "swarm" | "stampede" | "vanguard" | "third" | "volatile"
-  | "nest" | "ambush" | "rush" | "spikes" | "dark" | "bounty" | "thief" | "ring" | "hold" | "portals" | "ward" | "cursed";
+  | "nest" | "ambush" | "rush" | "spikes" | "dark" | "bounty" | "thief" | "ring" | "hold" | "portals" | "ward" | "cursed" | "challenge";
 /** Each modifier's name and the one line shown when the doors lock. */
 export const MOD_NAME: Record<RoomMod, [string, string]> = {
   frenzy: ["Frenzy", "Enemies are faster. Gold is up by half."],
@@ -528,14 +533,17 @@ export const MOD_NAME: Record<RoomMod, [string, string]> = {
   portals: ["Portal Siege", "Enemies pour out of the rifts until you break them."],
   ward: ["Ward the Crystal", "Slimes go for the crystal. Keep it alive to win a chest."],
   cursed: ["Cursed Bargain", "You take more damage until the next floor. The chest is better."],
+  challenge: ["Challenge Room", "Three waves, each led by an elite. Win for a rich chest."],
 };
 /** The first floor each modifier can appear on, so new kinds of room keep turning up as the run goes on. */
 export const MOD_FROM: Record<RoomMod, number> = {
   frenzy: 2, swarm: 2, stampede: 2, vanguard: 2, third: 2, volatile: 2, nest: 2, ambush: 2,
-  rush: 3, spikes: 3, dark: 3, bounty: 3, cursed: 3, thief: 4, ring: 4, hold: 4, portals: 4, ward: 5,
+  rush: 3, spikes: 3, dark: 3, bounty: 3, cursed: 3, thief: 4, ring: 4, hold: 4, portals: 4, ward: 5, challenge: 3,
 };
 /** Modifiers that bring their own chest, so they only go in rooms with no chest promised. */
-const OWN_CHEST: RoomMod[] = ["rush", "ward", "cursed"];
+const OWN_CHEST: RoomMod[] = ["rush", "ward", "cursed", "challenge"];
+/** Modifiers that must be a choice, so they only go in a room off the main path. */
+const BY_CHOICE: RoomMod[] = ["cursed", "challenge"];
 
 /** Timed Rush: seconds on the clock for each wave the room has. */
 export const RUSH_PER_WAVE = 30;
@@ -602,14 +610,14 @@ export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorS
     for (let i = 0; i < fights; i++) {
       if (plan[i].champion || fork?.includes(i) || r() >= 0.5) continue;
       // A Cursed Bargain must be a choice, so it only goes in a room off the main path.
-      const fits = mods.filter((m) => (!OWN_CHEST.includes(m) || !plan[i].reward) && (m !== "cursed" || shape.optional?.[i]));
+      const fits = mods.filter((m) => (!OWN_CHEST.includes(m) || !plan[i].reward) && (!BY_CHOICE.includes(m) || shape.optional?.[i]));
       if (!fits.length) continue;
       const mod = fits[int(r, 0, fits.length - 1)];
       mods.splice(mods.indexOf(mod), 1);
       plan[i].mod = mod;
       // A third wave always earns a chest, and a curse buys a good one.
       if (mod === "third" && !plan[i].reward) plan[i].reward = "mystery";
-      if (mod === "cursed") plan[i].reward = "gear";
+      if (mod === "cursed" || mod === "challenge") plan[i].reward = "gear";
     }
   }
   return plan;
@@ -655,6 +663,42 @@ export function shopStock(r: Rng, cls: ClassId, floorNo: number, peddler: boolea
 export function gearCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity, forceLegendary: boolean): Card[] {
   const lucky = forceLegendary ? int(r, 0, 2) : -1;
   return SLOTS.map((slot, i) => ({ kind: "gear" as const, item: makeItem(r, cls, slot, i === lucky ? 3 : rollRarity(r, floorNo, atLeast), floorNo) }));
+}
+
+/** How many pieces of gear a chest holds: an ordinary chest usually one, a champion's, a boss's or a secret chest two or three. */
+export function lootCount(r: Rng, rich: boolean): number {
+  const roll = r();
+  return rich ? (roll < 0.7 ? 2 : 3) : roll < 0.6 ? 1 : roll < 0.93 ? 2 : 3;
+}
+/** On Level 3, a Legendary has this chance of being a Mythic. */
+export const MYTHIC_CHANCE = 0.15;
+/** Turn a Legendary into a Mythic: it gains the power and numbers of a second Legendary for the same slot. */
+export function makeMythic(r: Rng, cls: ClassId, it: Item): Item {
+  const options = LEGENDS.filter((l) => l.slot === it.slot && l.id !== it.legend && (!l.cls || l.cls.includes(cls)) && l.power !== LEGENDS.find((x) => x.id === it.legend)?.power);
+  if (!it.legend || !options.length) return it;
+  const lg = pick(r, options);
+  const stats = it.stats.map((x) => [...x] as [StatId, number]);
+  for (const [k, v] of lg.stats ?? []) { const same = stats.find((x) => x[0] === k); if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([k, v]); }
+  return { ...it, name: `Mythic ${it.name}`, stats, legend2: lg.id };
+}
+/**
+ * The gear in a chest: `count` pieces for different slots, each rolled by itself. You may take all of it.
+ * On Level 3 a Legendary may come out as a Mythic.
+ */
+export function lootCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity, forceLegendary: boolean, count: number): Card[] {
+  const slots = [...SLOTS];
+  const chosen: Slot[] = [];
+  while (chosen.length < Math.min(3, Math.max(1, count))) chosen.push(slots.splice(int(r, 0, slots.length - 1), 1)[0]);
+  const lucky = forceLegendary ? int(r, 0, chosen.length - 1) : -1;
+  return chosen.map((slot, i) => {
+    let item = makeItem(r, cls, slot, i === lucky ? 3 : rollRarity(r, floorNo, atLeast), floorNo);
+    if (item.rarity === 3 && floorNo > 10 && r() < MYTHIC_CHANCE) item = makeMythic(r, cls, item);
+    return { kind: "gear" as const, item };
+  });
+}
+/** A vault's offer: three Mythics, one for each slot. You choose one. */
+export function vaultCards(r: Rng, cls: ClassId, floorNo: number): Card[] {
+  return SLOTS.map((slot) => ({ kind: "gear" as const, item: makeMythic(r, cls, makeItem(r, cls, slot, 3, floorNo)) }));
 }
 
 /** Three different Lesser Blessings to choose from. */

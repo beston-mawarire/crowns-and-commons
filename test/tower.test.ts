@@ -1,9 +1,9 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
-import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
+import { lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -910,8 +910,8 @@ describe("rewards for clearing rooms", () => {
     for (let seed = 1; seed <= 40; seed++) for (let floor = 1; floor <= 5; floor++) {
       const w = new World(seed, floor, 0);
       const rooms = w.floor.rooms.filter((r) => r.kind === "combat");
-      // A fork's rooms and a Cursed Bargain may promise gear too: those are extra, and cost something.
-      const gear = rooms.filter((r) => (w.rewards[r.id] === "gear" || w.rewards[r.id] === "champion") && !w.floor.fork?.includes(r.id) && w.mods[r.id] !== "cursed");
+      // A fork's rooms, a Cursed Bargain and a Challenge Room may promise gear too: those are extra, and cost something.
+      const gear = rooms.filter((r) => (w.rewards[r.id] === "gear" || w.rewards[r.id] === "champion") && !w.floor.fork?.includes(r.id) && w.mods[r.id] !== "cursed" && w.mods[r.id] !== "challenge");
       expect(gear.length).toBe(1);
       expect(w.rewards[gear[0].id]).toBe(floor >= 2 && floor <= 4 ? "champion" : "gear");
       fights += rooms.length; withChest += rooms.filter((r) => w.rewards[r.id]).length;
@@ -924,7 +924,7 @@ describe("rewards for clearing rooms", () => {
     expect(withChest / fights).toBeLessThan(0.65);
   });
 
-  it("a cleared room with a reward leaves a chest; each player opens it for their own three pieces, one per slot", () => {
+  it("a cleared room with a reward leaves a chest; each player opens it for their own one to three pieces, all for different slots", () => {
     const t = inFight(2, 7, ["ranger", "wizard"]);
     t.w.rewards[t.room.id] = "gear";
     clear(t);
@@ -938,12 +938,126 @@ describe("rewards for clearing rooms", () => {
       t.w.act(p.id);
       expect(p.pending.length).toBe(1);
       expect(p.pending[0].chest).toBe(chest.id);
-      expect(p.pending[0].cards.map((c) => (c.kind === "gear" ? c.item.slot : ""))).toEqual(SLOTS);
+      const slots = p.pending[0].cards.map((c) => (c.kind === "gear" ? c.item.slot : ""));
+      expect(slots.length).toBeGreaterThanOrEqual(1); expect(slots.length).toBeLessThanOrEqual(3);
+      expect(new Set(slots).size).toBe(slots.length);
+      expect(p.pending[0].all).toBe(true);
       t.w.act(p.id); // once each
       expect(p.pending.length).toBe(1);
     }
     const [a, b] = [...t.w.players.values()];
     expect(JSON.stringify(a.pending[0].cards)).not.toBe(JSON.stringify(b.pending[0].cards));
+  });
+
+  it("what a chest holds is all yours: wear a piece, scrap a piece, or scrap the lot; an ordinary chest usually holds one", () => {
+    const t = inFight(1);
+    const sizes = [0, 0, 0, 0];
+    for (let i = 0; i < 400; i++) { (t.w as any).grant(t.p, "gear", 0, 1); sizes[t.p.pending.at(-1)!.cards.length]++; }
+    expect(sizes[1]).toBeGreaterThan(sizes[2]); expect(sizes[2]).toBeGreaterThan(sizes[3]); expect(sizes[3]).toBeGreaterThan(0);
+    t.p.pending.length = 0;
+    (t.w as any).grant(t.p, "boss", 2, -2, undefined, 3);
+    const loot = t.p.pending[0];
+    expect(loot.cards.length).toBe(3);
+    const [first, second, third] = loot.cards.map((c) => (c.kind === "gear" ? c.item : null)!);
+    const gold = t.p.gold;
+    t.w.pick("p0", loot.id, 0);
+    expect(t.p.gear[first.slot]).toBe(first);
+    expect(t.p.gold).toBe(gold);
+    expect(t.p.pending[0].cards.length).toBe(2);
+    t.w.pick("p0", loot.id, 0, true);
+    expect(t.p.gear[second.slot]).toBeUndefined();
+    expect(t.p.gold).toBeGreaterThan(gold);
+    const after = t.p.gold;
+    t.w.pick("p0", loot.id, -1);
+    expect(t.p.gear[third.slot]).toBeUndefined();
+    expect(t.p.gold).toBeGreaterThan(after);
+    expect(t.p.pending.length).toBe(0);
+  });
+
+  it("a Challenge Room is only ever off the main path: three waves, each led by an elite, and a rich Rare-or-better chest", () => {
+    for (let seed = 1; seed < 200; seed++) for (const no of [3, 4, 7]) {
+      const plan = planFloor(rng32(seed), 4, no, { optional: [false, true, false, false] });
+      plan.forEach((x, i) => { if (x.mod === "challenge") { expect(i).toBe(1); expect(x.reward).toBe("gear"); } });
+    }
+    const t = modRoom("challenge");
+    t.w.rewards[t.room.id] = "gear"; // as the floor plan promises for this modifier
+    expect((t.w as any).waves.get(t.room.id).total).toBe(3);
+    let elites = 0;
+    for (let i = 0; i < 4000 && t.w.locked.size; i++) {
+      t.step(1);
+      for (const e of [...t.w.enemies]) { if ((e as any).elite?.length) elites++; (t.w as any).killEnemy(e, t.p); }
+      t.p.hp = t.p.maxHp;
+    }
+    expect(elites).toBe(3);
+    const chest = t.w.chests.at(-1)!;
+    expect(chest.rich).toBe(true); expect(chest.best).toBe(2);
+    t.p.x = chest.x + 1; t.p.y = chest.y;
+    t.w.act("p0");
+    const loot = t.p.pending.at(-1)!;
+    expect(loot.cards.length).toBeGreaterThanOrEqual(2);
+    for (const c of loot.cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a hidden room is sealed behind a cracked wall until someone breaks it with F; its chest pays everyone gold and two Rare-or-better pieces", () => {
+    let seed = 1, floorNo = 2;
+    while (!makeFloor(seed, floorNo).hidden) seed++;
+    expect(makeFloor(seed, 1).hidden).toBeNull();
+    const w = new World(seed, floorNo, 0);
+    const p = w.addPlayer("p0", "A", "ranger");
+    const f = w.floor, h = f.hidden!;
+    expect(f.rooms[h.room].links.length).toBe(1);
+    expect(w.roomState[h.room]).toBe(3);
+    p.x = h.x; p.y = h.y; w.act("p0");
+    expect(p.pending.length).toBe(0);
+    const door = doorsInto(f, h.room).find((d) => roomAt(f, d.x, d.y) !== h.room) ?? doorsInto(f, h.room)[0];
+    p.x = door.x; p.y = door.y; w.act("p0");
+    expect(w.roomState[h.room]).toBe(2);
+    p.x = h.x + 1; p.y = h.y;
+    const gold = p.gold;
+    w.act("p0");
+    expect(p.gold).toBeGreaterThan(gold);
+    expect(p.pending[0].cards.length).toBe(2);
+    for (const c of p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
+    w.act("p0");
+    expect(p.pending.length).toBe(1);
+    const again = World.load(JSON.parse(JSON.stringify(w.save())));
+    expect(again.roomState[h.room]).toBe(2);
+    const found = Array.from({ length: 400 }, (_, i) => makeFloor(i + 1, 3)).filter((x) => x.hidden).length / 400;
+    expect(found).toBeGreaterThan(0.2); expect(found).toBeLessThan(0.45);
+  });
+
+  it("par time: a floor finished under par pays everyone gold; a slow floor pays nothing; the same seed builds the same tower", () => {
+    const quick = inFight(1, 5);
+    expect(parFor(quick.w.floor)).toBe(PAR.base + PAR.fight * quick.w.floor.rooms.filter((r) => r.kind === "combat").length);
+    const gold = quick.p.gold;
+    (quick.w as any).time = 30; (quick.w as any).nextFloor();
+    expect(quick.p.gold).toBe(gold + PAR.gold + PAR.goldPerFloor);
+    expect(quick.w.pars).toBe(1);
+    expect(quick.w.full().lastPar).toMatchObject({ won: 1, secs: 30 });
+    const before = quick.p.gold;
+    (quick.w as any).time += 10000; (quick.w as any).nextFloor();
+    expect(quick.p.gold).toBe(before);
+    expect(quick.w.pars).toBe(1);
+    expect(quick.w.results()[0].pars).toBe(1);
+    const a = new World(99, 1, 0), b = new World(99, 1, 0);
+    expect(JSON.stringify(a.floor.rooms)).toBe(JSON.stringify(b.floor.rooms));
+    expect(a.rewards).toEqual(b.rewards);
+  });
+
+  it("Mythics: only on Level 3, a Legendary with a second power; the vault after a herald there offers three to choose from", () => {
+    const low = Array.from({ length: 300 }, (_, i) => lootCards(rng32(i + 1), "ranger", 8, 3, false, 3)).flat();
+    expect(low.some((c) => c.kind === "gear" && c.item.legend2)).toBe(false);
+    const high = Array.from({ length: 300 }, (_, i) => lootCards(rng32(i + 1), "ranger", 13, 3, false, 3)).flat().flatMap((c) => (c.kind === "gear" ? [c.item] : []));
+    const mythics = high.filter((it) => it.legend2);
+    expect(mythics.length / high.length).toBeGreaterThan(0.08); expect(mythics.length / high.length).toBeLessThan(0.25);
+    for (const it of mythics) { expect(it.name.startsWith("Mythic ")).toBe(true); expect(it.legend2).not.toBe(it.legend); expect(LEGENDS.find((l) => l.id === it.legend2)!.slot).toBe(it.slot); }
+    const t = inFight(1, 7, ["ranger"], 13);
+    t.p.gear.weapon = mythics.find((it) => it.slot === "weapon" && LEGENDS.find((l) => l.id === it.legend)!.power && LEGENDS.find((l) => l.id === it.legend2)!.power)!;
+    (t.w as any).recalc(t.p);
+    expect(t.p.powers.size).toBe(2);
+    const vault = vaultCards(rng32(4), "monk", 15);
+    expect(vault.length).toBe(3);
+    expect(vault.every((c) => c.kind === "gear" && !!c.item.legend2)).toBe(true);
   });
 
   it("a room with no reward leaves no chest", () => {
@@ -1777,7 +1891,7 @@ describe("keys, orbs and gear for friends", () => {
       const items = t.p.pending.flatMap((x) => x.cards).flatMap((c) => (c.kind === "gear" ? [c.item] : []));
       if (said.id === "dust") { expect(t.p.pending.length).toBe(0); expect(t.p.gold).toBe(gold); }
       if (said.id === "ascend") for (const it of items) expect(it.rarity).toBeGreaterThanOrEqual(1);
-      if (said.id === "bounty") { expect(t.p.pending.length).toBe(2); expect(t.p.gold).toBeGreaterThan(gold); for (const c of t.p.pending[1].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2); }
+      if (said.id === "bounty") { expect(t.p.pending.length).toBe(1); expect(t.p.pending[0].cards.length).toBeGreaterThanOrEqual(2); expect(t.p.gold).toBeGreaterThan(gold); }
       if (said.id === "touched") for (const it of items) { expect(it.name.startsWith("Chaos ")).toBe(true); expect(it.stats.some((x) => x[1] < 0)).toBe(true); }
       if (said.id === "jackpot") for (const it of items) expect(it.rarity).toBe(3);
       // The chest cannot be opened again the ordinary way.

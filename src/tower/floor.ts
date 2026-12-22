@@ -13,7 +13,7 @@ export const GRID = 5;
 export const MAP_W = CELL_W * GRID;
 export const MAP_H = CELL_H * GRID;
 
-export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine" | "slots";
+export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine" | "slots" | "hidden";
 
 export interface Room {
   id: number;
@@ -70,12 +70,16 @@ export interface Floor {
   slots: { x: number; y: number; room: number } | null;
   /** Two dead-end fight rooms off the same room: walking into one seals the other. */
   fork: [number, number] | null;
+  /** A hidden room behind a cracked wall, with a chest in the middle. On some floors from the second up. */
+  hidden: { x: number; y: number; room: number } | null;
 }
 
 /** How often a floor that can have a shrine has one, and how often a floor from the second up has a fork. */
 const SHRINE_CHANCE = 0.6;
 const FORK_CHANCE = 0.5;
 const SLOTS_CHANCE = 0.4;
+/** How often a floor from the second up hides a room behind a cracked wall. */
+export const HIDDEN_CHANCE = 0.35;
 
 const idx = (x: number, y: number) => x + y * MAP_W;
 
@@ -202,6 +206,19 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
     if (pairs.length) { const [a, b] = pick(r, pairs); a.links.push(b.id); b.links.push(a.id); }
   }
 
+  // A hidden room behind a cracked wall, off the entrance or a fight. It has its own dice, so it never changes the rest of the floor.
+  const hr = rng32(mix(seed, 8181, no));
+  if (no >= 2 && hr() < HIDDEN_CHANCE) {
+    const hosts = rooms.filter((a) => (a.kind === "entrance" || a.kind === "combat") && !fork?.includes(a.id) && a.links.length < 4);
+    const spots = hosts.flatMap((a) => DIRS.map(([dx, dy]) => [a, a.gx + dx, a.gy + dy] as [Room, number, number])).filter(([, gx, gy]) => gx >= 0 && gy >= 0 && gx < GRID && gy < GRID && !cells.has(gx + gy * GRID));
+    if (spots.length) {
+      const [a, gx, gy] = pick(hr, spots);
+      const room = add(gx, gy);
+      room.kind = "hidden"; room.depth = a.depth + 1;
+      a.links.push(room.id); room.links.push(a.id);
+    }
+  }
+
   const solid = new Uint8Array(MAP_W * MAP_H).fill(1);
   const door = new Int16Array(MAP_W * MAP_H).fill(-1);
   const region = new Int16Array(MAP_W * MAP_H).fill(-1);
@@ -267,6 +284,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   const bossRoom = rooms.find((room) => room.kind === "boss");
   const shrineRoom = rooms.find((room) => room.kind === "shrine");
   const slotsRoom = rooms.find((room) => room.kind === "slots");
+  const hiddenRoom = rooms.find((room) => room.kind === "hidden");
   const lift = mid(liftRoom);
   return {
     seed, no, solid, door, region, rooms, corridors, pillars,
@@ -280,6 +298,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
     shrine: shrineRoom ? { ...mid(shrineRoom), room: shrineRoom.id } : null,
     slots: slotsRoom ? { ...mid(slotsRoom), room: slotsRoom.id } : null,
     fork,
+    hidden: hiddenRoom ? { ...mid(hiddenRoom), room: hiddenRoom.id } : null,
   };
 }
 
