@@ -309,7 +309,7 @@ export function itemLines(it: Item): string[] {
 export function tagLine(tag: TagId): string {
   const t = TAGS[tag];
   const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
-  return `${tag}: wear two for ${brief(t.two)}, three for ${brief(t.three)}`;
+  return `Part of the ${tag} set. With 2 ${tag} pieces on: ${brief(t.two)}. With all 3: ${brief(t.three)}.`;
 }
 /**
  * The level of the tower a Legendary first turns up on, so later levels still have something new to show.
@@ -508,14 +508,15 @@ export const REELS = ["coin", "health", "mana", "blessing", "sigil", "skull", "c
 export const slotPrice = (floorNo: number) => dearer(20, floorNo);
 /** What a spin can come to. Chances add up to 1; gold is in spins' worth. */
 export const SLOT_WINS: { id: "none" | "some" | "double" | "health" | "mana" | "blessing" | "jackpot" | "sigil"; chance: number; gold?: number; reel?: number }[] = [
-  { id: "none", chance: 0.3 },
-  { id: "some", chance: 0.25, gold: 0.75 },
-  { id: "double", chance: 0.15, gold: 2, reel: 0 },
-  { id: "health", chance: 0.1, reel: 1 },
-  { id: "mana", chance: 0.08, reel: 2 },
-  { id: "blessing", chance: 0.075, reel: 3 },
-  { id: "jackpot", chance: 0.03, gold: 8, reel: 6 },
-  { id: "sigil", chance: 0.015, reel: 4 },
+  // Three of a kind comes up a little over one spin in four.
+  { id: "none", chance: 0.5 },
+  { id: "some", chance: 0.22, gold: 0.75 },
+  { id: "double", chance: 0.1, gold: 2, reel: 0 },
+  { id: "health", chance: 0.06, reel: 1 },
+  { id: "mana", chance: 0.05, reel: 2 },
+  { id: "blessing", chance: 0.045, reel: 3 },
+  { id: "jackpot", chance: 0.017, gold: 8, reel: 6 },
+  { id: "sigil", chance: 0.008, reel: 4 },
 ];
 
 /** Ways a fight room can differ, shown on its door. */
@@ -581,8 +582,8 @@ export const HOLD_ZONE = { r: 3.2, secs: 20 };
 export const WARD_SECS = 30;
 
 /** What makes an elite different. */
-export type EliteTrait = "swift" | "shielded" | "molten" | "splitting";
-export const ELITE_TRAITS: EliteTrait[] = ["swift", "shielded", "molten", "splitting"];
+export type EliteTrait = "swift" | "shielded" | "molten" | "splitting" | "stunning" | "snaring" | "hexing" | "rending";
+export const ELITE_TRAITS: EliteTrait[] = ["swift", "shielded", "molten", "splitting", "stunning", "snaring", "hexing", "rending"];
 
 export interface FightPlan { reward: RewardKind | ""; mod: RoomMod | ""; champion: boolean }
 

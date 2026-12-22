@@ -1,10 +1,10 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1481,6 +1481,85 @@ describe("rewards for clearing rooms", () => {
     expect(e.hp).toBeLessThan(1000);
   });
 
+  it("stuns, roots, silences and bleeds: each does what it says, a stun cannot follow a stun, and the palm cleans them off", () => {
+    const t = inFight(1, 7, ["wizard"], 6);
+    alone(t.w);
+    const w = t.w as any, p = t.p;
+    p.hp = p.maxHp = 500; p.mana = 100;
+    // Root: no walking, no rolling; abilities still work.
+    w.ail(p, "root", 2);
+    expect(w.speedOf(p)).toBe(0);
+    t.w.roll("p0"); expect(p.rollUntil).toBe(0);
+    t.w.cast("p0", "blink", 0, p.x + 3, p.y, 0); expect(p.mana).toBeLessThan(100);
+    p.rootUntil = 0;
+    // Silence: the basic attack works, nothing else does, and a held spell is cut short.
+    p.mana = 100; p.ready = {};
+    w.ail(p, "silence", 2);
+    t.w.cast("p0", "eruption", 0, p.x + 3, p.y, 0); expect(p.mana).toBe(100);
+    t.w.channel("p0", "flame", true); expect(p.chan).toBeNull();
+    const e = dummy(t.w, p, t.room.id, 3);
+    t.w.cast("p0", "icicle", 0, e.x, e.y, 0);
+    t.step(8); expect(e.hp).toBeLessThan(1000);
+    p.silenceUntil = 0;
+    // Stun: nothing at all, and no second stun straight after.
+    w.ail(p, "stun", 1);
+    const until = p.stunUntil;
+    expect(w.speedOf(p)).toBe(0);
+    p.ready = {}; const hp = e.hp;
+    t.w.cast("p0", "icicle", 0, e.x, e.y, 0); t.step(8); expect(e.hp).toBe(hp);
+    t.step(20);
+    w.ail(p, "stun", 1); expect(p.stunUntil).toBe(until);
+    // Bleed: damage each second for its length.
+    const before = p.hp;
+    w.ail(p, "bleed", 3);
+    t.step(Math.ceil(3.6 / TICK));
+    expect(before - p.hp).toBeGreaterThanOrEqual(3 * Math.floor(w.scaleDmg(AIL.bleedDmg)));
+    expect(before - p.hp).toBeLessThanOrEqual(4 * Math.ceil(w.scaleDmg(AIL.bleedDmg)));
+  });
+
+  it("who does what: chargers stun, crypt and crown lungers bleed, necromancers silence, cultists root; elite traits do the same for longer; bosses roar, chain and hex", () => {
+    for (const [type, ail] of [["orc", "stun"], ["hollow", "stun"], ["chort", "stun"], ["skelet", "bleed"], ["wogol", "bleed"], ["necromancer", "silence"], ["cultist", "root"]] as const) expect(ENEMIES[type].ail).toBe(ail);
+    expect(ENEMIES.goblin.ail).toBeUndefined();
+    const t = inFight(1, 7, ["crusader"], 1);
+    alone(t.w);
+    const w = t.w as any;
+    const orc = w.spawnEnemy("orc", t.room.x + 4, t.room.y + 4, t.room.id);
+    expect(w.ailOf(orc)).toEqual({ ail: "stun", ailSecs: AIL.stun[0] });
+    const elite = w.spawnEnemy("goblin", t.room.x + 4, t.room.y + 4, t.room.id, ["hexing"]);
+    expect(w.ailOf(elite)).toEqual({ ail: "silence", ailSecs: AIL.silence[1] });
+    // A blast that lands leaves its mark; one that is dodged does not.
+    alone(t.w);
+    const land = (roll: boolean) => {
+      t.p.hp = t.p.maxHp; t.p.rootUntil = 0; t.p.rollUntil = roll ? 1e9 : 0;
+      t.w.telegraphs.push(w.newTelegraph({ shape: "circle", x: t.p.x, y: t.p.y, r: 2, dur: 0.05, dmg: 5, src: 0, room: t.room.id, ail: "root", ailSecs: 2 }));
+      t.step(3);
+      return t.p.rootUntil > w.time;
+    };
+    expect(land(true)).toBe(false);
+    expect(land(false)).toBe(true);
+    // Bosses: every boss can roar and chain; only the casters hex.
+    const seen = new Set<string>();
+    for (const seed of [3, 11]) {
+      const bw = new World(seed, 5, 0), bp = bw.addPlayer("p0", "A", "crusader"), br = bw.floor.rooms[bw.floor.boss!.room];
+      bp.x = br.x + br.w / 2; bp.y = br.y + br.h / 2 + 6;
+      let ms = 0;
+      const b = { w: bw, p: bp, step: (n = 1) => { for (let i = 0; i < n; i++) bw.step((ms += 50)); }, boss: null as any };
+      b.step(40); b.boss = bw.enemies.find((e) => e.boss)!;
+      b.p.invulnUntil = 1e9; b.boss.boss!.phase = 3;
+      // It never sticks in a wind-up: no wind-up lasts five seconds.
+      let wound = 0, longest = 0;
+      for (let i = 0; i < 3000; i++) { b.step(1); wound = b.boss.state === "wind" ? wound + 1 : 0; longest = Math.max(longest, wound); for (const tg of b.w.telegraphs) if ((tg as any).ail) seen.add((tg as any).ail); }
+      expect(longest).toBeLessThan(100);
+    }
+    expect(seen.has("stun")).toBe(true); expect(seen.has("root")).toBe(true); expect(seen.has("bleed")).toBe(true);
+  });
+
+  it("the slot machine: three of a kind comes up on fewer than three spins in ten, and the chances add up to one", () => {
+    expect(SLOT_WINS.reduce((a, x) => a + x.chance, 0)).toBeCloseTo(1, 6);
+    expect(SLOT_WINS.filter((x) => x.reel !== undefined).reduce((a, x) => a + x.chance, 0)).toBeLessThan(0.3);
+    expect(SLOT_WINS[0].chance).toBeGreaterThanOrEqual(0.5);
+  });
+
   it("some enemies slow you: a shaman's blast, a frost zombie's touch and a magma blob's touch", () => {
     for (const type of ["shaman", "frostzombie", "magma"] as EnemyType[]) expect(ENEMIES[type].slow).toBe(true);
     const t = inFight(1, 7, ["crusader"], 6);
@@ -1566,7 +1645,7 @@ describe("rewards for clearing rooms", () => {
   });
 
   it("items read in plain words", () => {
-    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage", "Storm: wear two for +6% movement speed, three for +15% movement speed"]);
+    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage", "Part of the Storm set. With 2 Storm pieces on: +6% movement speed. With all 3: +15% movement speed."]);
   });
 });
 
@@ -2331,7 +2410,7 @@ describe("Legendaries", () => {
       const it = makeItem(r, cls, SLOTS[i % 3], 3, 1);
       const lg = LEGENDS.find((l) => l.id === it.legend)!;
       expect(!lg.cls || lg.cls.includes(cls)).toBe(true);
-      expect(itemLines(it).at(-1)!.startsWith(lg.tag)).toBe(true);
+      expect(itemLines(it).at(-1)!.startsWith(`Part of the ${lg.tag} set.`)).toBe(true);
     }
   });
 

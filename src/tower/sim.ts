@@ -184,6 +184,14 @@ export const DMG_ALL = 1.3;
  * are quick. Their warning is `warn` of the usual (never under `least` seconds) and they move `speed` times as fast.
  */
 export const QUICK = { chance: 0.2, warn: 0.6, least: 0.4, speed: 1.15 };
+/** What an enemy's attack can leave on a player, besides the damage. */
+export type Ail = "stun" | "root" | "silence" | "bleed";
+/**
+ * How long each lasts from an ordinary enemy, an elite and a boss, in seconds. A stun stops everything; a root
+ * stops walking and rolling; a silence stops every ability but the basic attack; a bleed takes `bleedDmg`
+ * (growing with the floor) each second. After a stun you cannot be stunned again for `stunSafe` seconds.
+ */
+export const AIL = { stun: [0.7, 0.9, 1.2], root: [1.5, 1.8, 2.2], silence: [2, 2.5, 3], bleed: [3, 4, 5], bleedDmg: 2, stunSafe: 3 };
 /** A Crusader's sword shoves what it hits back this far, in metres. */
 export const SWING_PUSH = 0.3;
 /** Growth per player (index = players - 1). */
@@ -216,11 +224,11 @@ export const LEVEL_FOES: { lunge: EnemyType; charge: EnemyType; cast: EnemyType;
  * Enemy numbers on floor 1. `cost` is what it takes from a room's budget. `touch` enemies show no warning:
  * they hurt by running into you. `boss` enemies are built from attack parts (see BOSS).
  */
-export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge"; blinks?: boolean; slow?: boolean; prop?: boolean }> = {
+export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge"; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
   /** Chaser: runs at you and lunges. */
   goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2, ai: "lunge" },
   /** Charger: lines you up and dashes. */
-  orc: { hp: 60, speed: 2.7, r: 0.45, cost: 3, dmg: 14, warn: 0.8, rest: 3.5, ai: "charge" },
+  orc: { hp: 60, speed: 2.7, r: 0.45, cost: 3, dmg: 14, warn: 0.8, rest: 3.5, ai: "charge", ail: "stun" },
   /** Caster: keeps away and drops a blast where you stand. */
   shaman: { hp: 40, speed: 2.5, r: 0.4, cost: 3, dmg: 12, warn: 1.0, rest: 3.5, slow: true },
   /** Slow blob that hurts and poisons by touch. */
@@ -235,11 +243,11 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   hexer: { hp: 800, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true, blinks: true },
   // Level 2, the Restless Crypt. Health and damage still grow with the floor, so these start near Level 1's numbers.
   /** Skeleton: a quicker lunge with less warning. */
-  skelet: { hp: 26, speed: 4.1, r: 0.4, cost: 1, dmg: 9, warn: 0.7, rest: 1.1, ai: "lunge" },
+  skelet: { hp: 26, speed: 4.1, r: 0.4, cost: 1, dmg: 9, warn: 0.7, rest: 1.1, ai: "lunge", ail: "bleed" },
   /** Hollow: a pumpkin-headed charger. */
-  hollow: { hp: 65, speed: 2.9, r: 0.45, cost: 3, dmg: 15, warn: 0.75, rest: 3.2, ai: "charge" },
+  hollow: { hp: 65, speed: 2.9, r: 0.45, cost: 3, dmg: 15, warn: 0.75, rest: 3.2, ai: "charge", ail: "stun" },
   /** Necromancer: a caster whose blast comes a little sooner. */
-  necromancer: { hp: 40, speed: 2.5, r: 0.4, cost: 3, dmg: 13, warn: 0.95, rest: 3.2 },
+  necromancer: { hp: 40, speed: 2.5, r: 0.4, cost: 3, dmg: 13, warn: 0.95, rest: 3.2, ail: "silence" },
   /** Frost zombie: slow, very tough, hurts by touch. */
   frostzombie: { hp: 55, speed: 2.3, r: 0.42, cost: 1.5, dmg: 7, warn: 0, rest: 1.4, touch: true, slow: true },
   /** Tiny zombie: fast and frail, in numbers. */
@@ -250,11 +258,11 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   lich: { hp: 850, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true, blinks: true },
   // Level 3, the Ember Crown.
   /** Wogol: the fastest lunge in the tower. */
-  wogol: { hp: 32, speed: 4.2, r: 0.4, cost: 1, dmg: 9, warn: 0.65, rest: 1.0, ai: "lunge" },
+  wogol: { hp: 32, speed: 4.2, r: 0.4, cost: 1, dmg: 9, warn: 0.65, rest: 1.0, ai: "lunge", ail: "bleed" },
   /** Chort: a heavy charger. */
-  chort: { hp: 70, speed: 3.0, r: 0.45, cost: 3, dmg: 16, warn: 0.7, rest: 3.0, ai: "charge" },
+  chort: { hp: 70, speed: 3.0, r: 0.45, cost: 3, dmg: 16, warn: 0.7, rest: 3.0, ai: "charge", ail: "stun" },
   /** Cultist: a caster with the shortest warning. */
-  cultist: { hp: 42, speed: 2.6, r: 0.4, cost: 3, dmg: 13, warn: 0.85, rest: 3.0 },
+  cultist: { hp: 42, speed: 2.6, r: 0.4, cost: 3, dmg: 13, warn: 0.85, rest: 3.0, ail: "root" },
   /** Magma blob: hurts by touch. */
   magma: { hp: 45, speed: 2.6, r: 0.42, cost: 1.5, dmg: 6, warn: 0, rest: 1.3, touch: true, slow: true },
   /** Emberling: tiny, quick, hurts by touch. */
@@ -363,6 +371,10 @@ const BOSS = {
   pools: { base: 3, r: 2.8, warn: 0.7, dmg: 8, tick: 5, dur: 6 },
   /** Every this-many attacks, the boss uses a mechanic the party must answer together. */
   mechEvery: 3,
+  /** Stunning Roar, Grasping Chains and Silencing Hex: light damage, and a stun, a root or a silence for those caught. */
+  roarHit: { r: 6.5, warn: 0.9, dmg: 8 },
+  chains: { r: 2.4, warn: 0.8, dmg: 8 },
+  hex: { r: 9, half: Math.PI / 3, warn: 0.9, dmg: 8 },
   /** Crossfire: four lines out from the boss, then four more between them. Stand in a gap, then move. */
   cross: { len: 16, width: 2.6, warn: 0.85, gap: 0.75, dmg: 16 },
   /** Cataclysm (from phase 2): a huge blast around the boss. Run out of it or roll through the moment it lands. It hits very hard. */
@@ -443,6 +455,8 @@ export interface Player {
   slowUntil: number; slowBy: number;
   /** The backpack: gear kept but not worn. */
   bag: Item[];
+  /** Stunned, rooted, silenced or bleeding until these times; when the next bleed tick lands; and when a new stun can land. */
+  stunUntil: number; rootUntil: number; silenceUntil: number; bleedUntil: number; bleedNext: number; stunSafe: number;
   /** A Monk who passed the test of faith: abilities hit harder for the rest of the run. */
   faith?: boolean;
   /** Has this player opened this floor's hidden chest? */
@@ -576,6 +590,8 @@ interface Telegraph {
   dash?: number;
   open?: number;
   pool?: boolean;
+  /** What a hit leaves on a player, and for how many seconds. */
+  ail?: Ail; ailSecs?: number;
   /** Moves with this player until it lands. */
   follow?: string;
   /** Its damage is split between everyone inside: stand together. */
@@ -728,7 +744,7 @@ export class World {
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
       gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
-      chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
@@ -788,7 +804,7 @@ export class World {
   private get level() { return Math.floor((this.floorNo - 1) / 5) + 1; }
   /** The enemies of the level this floor is on. */
   private get foes() { return LEVEL_FOES[Math.min(LEVEL_FOES.length, this.level) - 1]; }
-  private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1); }
+  private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
@@ -1059,7 +1075,7 @@ export class World {
   /** Dodge roll. The browser moves the player; the server only starts the clock on it. */
   roll(id: string) {
     const p = this.players.get(id);
-    if (!p || p.state !== "alive" || this.time < p.rollReady - 0.1) return;
+    if (!p || p.state !== "alive" || this.time < p.rollReady - 0.1 || this.time < p.stunUntil || this.time < p.rootUntil) return;
     // A giant cannot roll.
     if (p.powers.has("giant") && this.time < p.avatarUntil) return;
     if (p.powers.has("charge:roll")) {
@@ -1339,6 +1355,8 @@ export class World {
     const p = this.players.get(id);
     const def = ABILITY[k];
     if (!p || p.state !== "alive" || !def || !CLASSES[p.cls].kit.includes(k) || def.how === "hold") return;
+    // Stunned: nothing. Silenced: only the basic attack.
+    if (this.time < p.stunUntil || (this.time < p.silenceUntil && k !== CLASSES[p.cls].kit[0])) return;
     if (!Number.isFinite(aim) || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
     // Martyr's Vow pays for Mend in health, so it needs no mana.
     if (!this.isReady(p, k) || (p.mana < def.mana && !(k === "mend" && p.powers.has("martyr")))) return;
@@ -1521,7 +1539,7 @@ export class World {
           if (p.state !== "alive") return;
           const twin = p.powers.has("twinPurge");
           for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) <= PALM.cure * this.W(p) * (twin ? POWER.twinPurge.reach : 1) && o.poisonUntil > this.time) {
-            o.poisonUntil = 0; this.events.push({ k: "cure", id: o.id });
+            o.poisonUntil = 0; o.bleedUntil = 0; o.rootUntil = 0; o.slowUntil = 0; o.silenceUntil = 0; this.events.push({ k: "cure", id: o.id });
             if (twin) { o.taken = POWER.twinPurge.taken; o.takenUntil = this.time + POWER.twinPurge.secs; }
             // Purge Blast: the poison goes to the nearest enemy, three times as strong.
             if (p.powers.has("purgeBlast")) for (const e of this.nearest(p.x, p.y, POWER.purgeBlast.reach, 1)) { for (let i = 0; i < POWER.purgeBlast.stacks; i++) e.st.poison.push({ dps: SLIMED.dps * POWER.purgeBlast.mult, until: this.time + SLIMED.time }); e.st.by = p.id; }
@@ -1647,6 +1665,7 @@ export class World {
     if (!p) return;
     if (!on) return this.stopChannel(p);
     const def = ABILITY[k];
+    if (this.time < p.stunUntil || this.time < p.silenceUntil) return;
     if (p.state !== "alive" || !def || def.how !== "hold" || !CLASSES[p.cls].kit.includes(k) || !this.isReady(p, k) || p.mana < 3) return;
     this.stopChannel(p);
     p.chan = { k, since: this.time, next: this.time };
@@ -2040,7 +2059,7 @@ export class World {
     p.stats.downs++;
     for (const o of this.players.values()) if (o !== p && o.state === "alive" && o.powers.has("avenge")) { o.avengeUntil = this.time + POWER.avenge.secs; this.events.push({ k: "rage", id: o.id }); }
     // Second chances, in order: a Phoenix Feather, the Monk's own revive, the free revive for playing alone.
-    const getUp = (share: number, why: string) => { p.hp = Math.round(p.maxHp * share); p.invulnUntil = this.time + 2; p.poisonUntil = 0; this.events.push({ k: "up", id: p.id, why }); };
+    const getUp = (share: number, why: string) => { p.hp = Math.round(p.maxHp * share); p.invulnUntil = this.time + 2; p.poisonUntil = 0; p.bleedUntil = 0; p.stunUntil = 0; p.rootUntil = 0; p.silenceUntil = 0; this.events.push({ k: "up", id: p.id, why }); };
     if (p.feather) { p.feather = false; getUp(FEATHER_HP, "feather"); return true; }
     if (p.selfRevive) {
       p.selfRevive = false; getUp(RESURRECT.selfHp, "monk");
@@ -2115,6 +2134,13 @@ export class World {
           const n = Math.floor(Math.min(SLIMED.dps, p.hp - 1));
           if (n > 0) { p.hp -= n; p.stats.taken += n; this.events.push({ k: "hurt", id: p.id, n, p: 1 }); }
         }
+        if (this.time < p.bleedUntil && this.time >= p.bleedNext) {
+          p.bleedNext = this.time + 1;
+          const n = Math.floor(Math.min(this.scaleDmg(AIL.bleedDmg), p.hp - 1));
+          if (n > 0) { p.hp -= n; p.stats.taken += n; this.events.push({ k: "hurt", id: p.id, n, p: 1 }); }
+        }
+        // A stun or a silence cuts a held spell short.
+        if (p.chan && (this.time < p.stunUntil || this.time < p.silenceUntil)) this.stopChannel(p);
         if (p.chan) this.stepChannel(p);
       } else p.chan = null;
       if (p.state === "downed") {
@@ -2380,6 +2406,23 @@ export class World {
     }
     this.waves.set(room.id, w);
     this.spawnWave(room, w);
+  }
+
+  /** What this enemy's attacks leave on a player: its kind's own effect, or an elite's or champion's trait, which lasts longer. */
+  private ailOf(e: Enemy): { ail?: Ail; ailSecs?: number } {
+    const trait = e.elite?.includes("stunning") ? "stun" : e.elite?.includes("snaring") ? "root" : e.elite?.includes("hexing") ? "silence" : e.elite?.includes("rending") ? "bleed" : undefined;
+    const ail = trait ?? ENEMIES[e.type].ail;
+    return ail ? { ail, ailSecs: AIL[ail][trait ? 1 : 0] } : {};
+  }
+
+  /** Leave a stun, root, silence or bleed on a player. A stun cannot follow a stun for a few seconds. */
+  private ail(p: Player, kind: Ail, secs: number) {
+    if (p.state !== "alive") return;
+    if (kind === "stun") { if (this.time < p.stunSafe) return; p.stunUntil = this.time + secs; p.stunSafe = this.time + secs + AIL.stunSafe; }
+    else if (kind === "root") p.rootUntil = Math.max(p.rootUntil, this.time + secs);
+    else if (kind === "silence") p.silenceUntil = Math.max(p.silenceUntil, this.time + secs);
+    else { p.bleedUntil = Math.max(p.bleedUntil, this.time + secs + 0.3); if (this.time >= p.bleedNext) p.bleedNext = this.time + 1; }
+    this.events.push({ k: "ail", id: p.id, a: kind, s: secs });
   }
 
   /** Slow a player. A stronger slow replaces a weaker one; the same slow is refreshed. */
@@ -2816,15 +2859,15 @@ export class World {
         this.touch(e);
       } else if (def.ai === "lunge") {
         if (dist <= LUNGE.start && canAttack) {
-          this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
+          this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
         } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
       } else if (def.ai === "charge") {
         if (dist <= CHARGE.start && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
-          this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
+          this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
         } else if (dist > 2.5) this.walk(e, ...this.steer(e, t.x, t.y));
       } else {
         if (canAttack && dist <= BLAST.far + 3) {
-          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: BLAST.r, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
+          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: BLAST.r, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
         } else if (dist < BLAST.near) this.walk(e, -dx / (dist || 1), -dy / (dist || 1));
         else if (dist > BLAST.far) this.walk(e, ...this.steer(e, t.x, t.y));
       }
@@ -2969,7 +3012,8 @@ export class World {
     b.count = (b.count ?? 0) + 1;
     if (b.count % BOSS.mechEvery === 0) {
       // A mechanic: something the party has to answer by moving, bundling up or spreading out.
-      const mechs = ["cross"];
+      const mechs = ["cross", "roar", "chains"];
+      if (ENEMIES[e.type].blinks) mechs.push("hex");
       if (b.phase >= 2) mechs.push("nova");
       if (crowd.length >= 2) { mechs.push("stack"); if (b.phase >= 2) mechs.push("spread"); }
       const fresh = mechs.filter((m) => m !== b.lastMech);
@@ -2986,6 +3030,18 @@ export class World {
         const ex = e.x, ey = e.y;
         this.timers.push({ at: this.time + s.gap, run: () => { if (!this.enemies.includes(e)) return; if (Math.hypot(e.x - ex, e.y - ey) < 0.5 && e.state === "wind") lines(Math.PI / 4, true); else if (e.state === "wind") { e.state = "rest"; e.until = this.time + 0.4; } } });
         e.state = "wind"; e.until = this.time + busy;
+      } else if (mech === "roar") {
+        // Stunning Roar: a quick ring around the boss. Be out of it or be stunned.
+        const s = BOSS.roarHit; busy = s.warn;
+        this.wind(e, this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, ail: "stun", ailSecs: AIL.stun[2] }));
+      } else if (mech === "chains") {
+        // Grasping Chains: a small circle under every player. Step out or be rooted where you stand.
+        const s = BOSS.chains; busy = s.warn;
+        for (const p of crowd) this.wind(e, this.newTelegraph({ shape: "circle", x: p.x, y: p.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, ail: "root", ailSecs: AIL.root[2] }));
+      } else if (mech === "hex") {
+        // Silencing Hex (caster bosses): a wide cone. Caught in it, only your basic attack works for a while.
+        const s = BOSS.hex; busy = s.warn;
+        this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: s.r, half: s.half, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, ail: "silence", ailSecs: AIL.silence[2] }));
       } else if (mech === "nova") {
         const s = BOSS.nova; busy = s.warn + s.open;
         this.wind(e, this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, open: s.open }));
@@ -3012,7 +3068,7 @@ export class World {
       this.wind(e, this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, open: s.open }));
     } else if (part === "sweep") {
       const s = BOSS.sweep; busy = s.warn;
-      this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: s.r, half: s.half, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room }));
+      this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: s.r, half: s.half, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, ail: "bleed", ailSecs: AIL.bleed[2] }));
     } else if (part === "charge") {
       const s = BOSS.charge; busy = s.warn + s.time;
       this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, s.len), w: s.width, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, dash: s.time }));
@@ -3080,7 +3136,9 @@ export class World {
           const along = dx * Math.cos(t.a) + dy * Math.sin(t.a), across = Math.abs(-dx * Math.sin(t.a) + dy * Math.cos(t.a));
           hit = along >= -0.2 && along <= t.l && across <= t.w / 2;
         }
-        if (hit && this.hurt(p, t.dmg, t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null) && e && !e.boss && ENEMIES[e.type].slow) this.slow(p, SLOWED.by, SLOWED.secs);
+        const landed = hit && this.hurt(p, t.dmg, t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null);
+        if (landed && e && !e.boss && ENEMIES[e.type].slow) this.slow(p, SLOWED.by, SLOWED.secs);
+        if (landed && t.ail) this.ail(p, t.ail, t.ailSecs ?? 1);
       }
       // An enemy's blast sets off barrels too.
       if (t.shape === "circle") for (const o of [...this.enemies]) if (this.isProp(o) && o.room === t.room && Math.hypot(o.x - t.x, o.y - t.y) <= t.r) this.popBarrel(o, null);
@@ -3278,7 +3336,7 @@ export class World {
       q: this.escort ? [round2(this.escort.x), round2(this.escort.y), round2(this.escort.hp / this.escort.maxHp), this.escort.room >= 0 ? 1 : 0] : undefined,
       p: [...this.players.values()].map((p) => [
         p.id, round2(p.x), round2(p.y), round2(p.aim), Math.ceil(p.hp), p.maxHp, ST[p.state],
-        (t < p.rollUntil - ROLL_GRACE ? 1 : 0) | (t < p.avatarUntil ? 2 : 0) | (t < p.armourUntil ? 4 : 0) | (p.conn ? 8 : 0) | (p.moving ? 16 : 0) | (t < p.poisonUntil ? 32 : 0) | (t < p.takenUntil ? 64 : 0) | (t < p.slowUntil ? 128 : 0),
+        (t < p.rollUntil - ROLL_GRACE ? 1 : 0) | (t < p.avatarUntil ? 2 : 0) | (t < p.armourUntil ? 4 : 0) | (p.conn ? 8 : 0) | (p.moving ? 16 : 0) | (t < p.poisonUntil ? 32 : 0) | (t < p.takenUntil ? 64 : 0) | (t < p.slowUntil ? 128 : 0) | (t < p.stunUntil ? 256 : 0) | (t < p.rootUntil ? 512 : 0) | (t < p.silenceUntil ? 1024 : 0) | (t < p.bleedUntil ? 2048 : 0),
         p.state === "downed" ? round2(p.revive / DOWN.revive) : 0, p.state === "downed" ? Math.ceil(p.bleedLeft) : 0,
         p.chan ? (p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
       ]),
