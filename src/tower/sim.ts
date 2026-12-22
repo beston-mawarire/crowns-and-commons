@@ -12,7 +12,7 @@
 import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView } from "./quests";
-import { type Card, lookOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { type Card, type StatId, lookOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -130,8 +130,8 @@ const BLEED = { time: 4, active: 3 };
 export const FOCUS = { min: 4, max: 9, speed: 40, range: 16, r: 0.5, charge: 1.5 };
 
 // Wizard
-/** Icicle: 8 damage; chills (20% slower) for 2 s; five stacks freeze for 2 s, then 4 s of immunity. */
-const ICICLE = { dmg: 8, speed: 16, range: 11, r: 0.25, slow: 0.8, chill: 2, stacks: 5, freeze: 2, immune: 4, bossStacks: 10, bossStagger: 1 };
+/** Icicle: 8 damage; chills (35% slower) for 2 s; five stacks freeze for 2 s, then 4 s of immunity. */
+const ICICLE = { dmg: 8, speed: 16, range: 11, r: 0.25, slow: 0.65, chill: 2, stacks: 5, freeze: 2, immune: 4, bossStacks: 10, bossStagger: 1 };
 /** Flame Thrower: 25 damage a second in a 5 m, 60 degree cone; burn is 60% over 3 s. */
 export const FLAME = { range: 5, half: Math.PI / 6, dps: 25, burn: 0.6, burnTime: 3 };
 /** Zip Zap: 30 damage a second to the first enemy in 12 m, +15% a second held up to 3 s; shock is +15% damage taken for 4 s. */
@@ -991,7 +991,8 @@ export class World {
     this.recalc(p);
     this.tell(id, { k: "pending", list: p.pending });
   }
-  private armourOf(p: Player) { return CLASSES[p.cls].armour * (this.time < p.armourUntil ? AEGIS.armour : 1); }
+  /** A player's armour: the class's own plus what their gear gives, and more for a while after Aegis. */
+  private armourOf(p: Player) { return Math.max(0, CLASSES[p.cls].armour + p.st.armour) * (this.time < p.armourUntil ? AEGIS.armour : 1); }
   /** Can enemies see and hurt this player? */
   private inPlay(p: Player) { return p.state === "alive" && p.conn; }
   private isReady(p: Player, k: AbilityId) { return this.time >= (p.ready[k] ?? 0) - 0.08 && (this.maxCharges(p, k) < 2 || this.chargeOf(p, k).n > 0); }
@@ -1903,6 +1904,9 @@ export class World {
       if (seen.every((at) => this.time - at <= POWER.harmony.secs)) power *= POWER.harmony.mult;
     }
     if (this.time < by.avengeUntil) power *= POWER.avenge.mult;
+    // Gear that raises one kind of damage: plain hits are physical, the coloured ones are bleed, poison, fire, cold and lightning.
+    const kind = ([["phys"], [], ["poison"], ["bleed"], ["fire"], ["cold"], ["shock"]] as StatId[][])[tint][0];
+    if (kind) power *= 1 + by.st[kind] / 100;
     if (!dot && by.rollBuff) {
       // The first attack after a roll: everything it hits in the same instant gets the bonus.
       if (by.rollBuff === 1) { by.rollBuff = 2; by.rollBuffAt = this.time; }
@@ -2267,7 +2271,7 @@ export class World {
         }
         if (pay && pay !== "boss") {
           const room = f.rooms[id];
-          const chest = { id: this.nextId++, room: id, x: room.x + room.w / 2, y: room.y + room.h / 2, kind: pay, opened: [] as string[], best, rich: ms?.m === "challenge" };
+          const chest = { id: this.nextId++, room: id, x: room.focus.x, y: room.focus.y, kind: pay, opened: [] as string[], best, rich: ms?.m === "challenge" };
           this.chests.push(chest);
           this.events.push({ k: "chest", id: chest.id, x: chest.x, y: chest.y, kd: pay });
         }
@@ -2310,7 +2314,7 @@ export class World {
     for (const [id, st] of this.modState) {
       if (st.done) continue;
       const room = this.floor.rooms[id];
-      const cx = room.x + room.w / 2, cy = room.y + room.h / 2;
+      const cx = room.focus.x, cy = room.focus.y;
       const due = this.time >= (st.tick ?? 0);
       if (st.m === "ring" && due) {
         st.tick = this.time + RING_BURN.every;
@@ -2360,7 +2364,7 @@ export class World {
       const crowd = [...this.players.values()].filter((p) => p.state !== "ghost");
       for (let left = int(br, BARREL.count[0], BARREL.count[1]), tries = 0; left > 0 && tries < 40; tries++) {
         const at = { x: room.x + 1.5 + br() * (room.w - 3), y: room.y + 1.5 + br() * (room.h - 3) };
-        if (touches(this.floor, this.shut, at.x, at.y, 0.6) || Math.hypot(at.x - (room.x + room.w / 2), at.y - (room.y + room.h / 2)) < 2.5) continue;
+        if (touches(this.floor, this.shut, at.x, at.y, 0.6) || Math.hypot(at.x - room.focus.x, at.y - room.focus.y) < 2.5) continue;
         if (placed.some((o) => Math.hypot(o.x - at.x, o.y - at.y) < 2) || crowd.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < 4) || room.doors.some((d) => Math.hypot(d.x - at.x, d.y - at.y) < 3)) continue;
         placed.push(at); left--;
         // Made with the barrels' own dice, so a room's fight goes the same with or without them.
@@ -2385,7 +2389,7 @@ export class World {
       // One portal, one boss.
       const type = pick(this.rng, this.foes.bosses);
       this.waves.set(room.id, { left: 0, size: 1, started: this.time, pending: 1 });
-      this.telegraphs.push(this.newTelegraph({ shape: "portal", x: room.x + room.w / 2, y: room.y + room.h / 2, r: 1.6, dur: PORTAL * 1.5, spawn: type, room: room.id }));
+      this.telegraphs.push(this.newTelegraph({ shape: "portal", x: room.focus.x, y: room.focus.y, r: 1.6, dur: PORTAL * 1.5, spawn: type, room: room.id }));
       return;
     }
     const w: { left: number; size: number; started: number; pending: number; poor?: boolean; total?: number } = { left: this.wavesFor() + (this.mods[room.id] === "third" ? 1 : 0), size: 0, started: this.time, pending: 0 };
@@ -2575,7 +2579,7 @@ export class World {
     if (!esc || !q || q.done) return;
     const E = QUEST.escort;
     let tx = esc.x, ty = esc.y, keep = 0.2;
-    if (esc.room >= 0) { const room = this.floor.rooms[esc.room]; tx = room.x + room.w / 2; ty = room.y + room.h / 2; }
+    if (esc.room >= 0) { const room = this.floor.rooms[esc.room]; tx = room.focus.x; ty = room.focus.y; }
     else {
       const lead = [...this.players.values()].filter((p) => p.state === "alive").sort((a, b) => Math.hypot(a.x - esc.x, a.y - esc.y) - Math.hypot(b.x - esc.x, b.y - esc.y))[0];
       if (!lead) return;
@@ -2657,7 +2661,7 @@ export class World {
   /** A free spot in the room, not next to a player; near a point, if one is given. */
   private spawnPoint(room: Room, nearX?: number, nearY?: number, within = 99) {
     const players = [...this.players.values()].filter((p) => p.state !== "ghost");
-    let best = { x: room.x + room.w / 2, y: room.y + room.h / 2 }, bestD = -1;
+    let best = { x: room.focus.x, y: room.focus.y }, bestD = -1;
     for (let tries = 0; tries < 14; tries++) {
       let x = room.x + 1.5 + this.rng() * (room.w - 3), y = room.y + 1.5 + this.rng() * (room.h - 3);
       if (nearX !== undefined && nearY !== undefined) {
@@ -3283,6 +3287,8 @@ export class World {
     this.drops = [];
     this.offers = f.shrine ? shrineOffers(rng32(mix(this.seed, 5151, this.floorNo)), this.floorNo) : [];
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
+    // A doughnut room has a block in its middle: twists that need an open middle are left out of it.
+    for (const room of f.rooms) if (room.hole && ["ring", "hold", "ward", "portals", "spikes"].includes(this.mods[room.id])) this.mods[room.id] = "";
     this.hiddenShut = f.hidden && !cleared.includes(f.hidden.room) ? f.hidden.room : -1;
     if (this.hiddenShut >= 0) this.roomState[this.hiddenShut] = 3;
     // The floor's clock starts on the server's next tick (0 until then, so a run picked up from a save starts it afresh).
@@ -3359,6 +3365,7 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
+      arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.floorNo)),
       hid: p.gotHidden ? 1 : 0, chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,
       mm: this.manaOf(p), spd: round2(this.fastOf(p)), sh: Math.round(p.shield), chi: p.powers.has("chi") ? p.chi : -1, ch: CLASSES[p.cls].kit.map((k) => (this.maxCharges(p, k) > 1 ? this.chargeOf(p, k).n : -1)), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
       cd: CLASSES[p.cls].kit.map((k) => round2(Math.max(0, (this.maxCharges(p, k) > 1 && this.chargeOf(p, k).n < 1 ? this.chargeOf(p, k).at : p.ready[k] ?? 0) - this.time))), roll: round2(Math.max(0, (p.powers.has("charge:roll") && p.rollCharge.n < 1 ? p.rollCharge.at : p.rollReady) - this.time)), ev,

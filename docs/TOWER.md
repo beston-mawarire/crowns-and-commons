@@ -451,3 +451,32 @@ with their name, until the next floor brings them back. They were not drawn at a
 
 Checked: 200 tests pass; the "You died" screen was seen in a browser. Not checked on screen: a ghost
 (it needs two players) and the win screen.
+
+## Armour, kinds of damage, doughnut rooms, a stronger chill (22 December 2026)
+
+**Icicle.** A chilled enemy now moves 35% slower (was 20%) for 2 s, so the Wizard slows things down
+for the whole party.
+
+**Armour** is now a gear stat (flat). Each class keeps its own (Crusader 40, Monk 20, Ranger 10,
+Wizard 5) and gear adds to it: every piece of body armour carries armour (12/20/28 by tier for a
+Crusader), a Crusader's shield carries 6/10/14, and the "Sturdy" affix adds 8/14/20 on body armour
+or an offhand. Other classes get a share of those numbers (`ARMOUR_SHARE`: Monk 60%, Ranger 45%,
+Wizard 30%). The formula is unchanged: a hit is cut by armour / (armour + 100 + 15 x floor), so a
+Crusader on floor 1 stops about a quarter and gear moves that a few points. Shield Bash, which hits
+for part of your armour, grows with it. The gear window shows your armour and the share it stops.
+
+**Kinds of damage.** Six new gear stats, each raising one kind: physical (every plain hit: swords,
+staffs, arrows, fists), bleed, poison, cold, fire and lightning. They roll on weapons and offhands
+and only for classes that deal that kind: Wizard cold, fire, lightning; Ranger physical, poison,
+bleed; Crusader and Monk physical. They work off the colour each hit already carried, so every
+source of that kind counts, Legendary effects included.
+
+**Doughnut rooms.** About one fight room in seven has one big block in its middle, so the fight goes
+round it. Each room now has a `focus`, its middle for play (chest, crystal, escort's seat); in a
+doughnut it is in the lane below the block. Twists that need an open middle (ring, circle, crystal,
+portals, spikes) are left out of doughnut rooms. Touching blocks are now painted as one mass of
+stone, which also tidies round rooms and choke walls. Shape odds: plain 35%, grid 12%, ring 12%,
+round 13%, choke 13%, doughnut 15%.
+
+Checked: 203 tests pass; a doughnut room was seen in a browser. Not checked on screen: an item with
+the new stats on a card, and the armour line with gear on.

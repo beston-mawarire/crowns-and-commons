@@ -15,10 +15,15 @@ export const SLOTS: Slot[] = ["weapon", "offhand", "armour"];
 export type Rarity = 0 | 1 | 2 | 3;
 export const RARITY = ["Common", "Magic", "Rare", "Legendary"];
 
-/** Everything gear and Lesser Blessings can change about a player. All are percentages except `mana` (flat) and `regen` (% of full health a second). */
-export type StatId = "basic" | "ability" | "speed" | "hp" | "mana" | "regen" | "flow" | "haste" | "ease" | "fortune" | "reach";
+/**
+ * Everything gear and Lesser Blessings can change about a player. All are percentages except `mana` and `armour`
+ * (flat) and `regen` (% of full health a second). The last six raise one kind of damage: physical (swords, staffs,
+ * arrows, fists), bleed, poison, cold, fire and lightning.
+ */
+export type StatId = "basic" | "ability" | "speed" | "hp" | "mana" | "regen" | "flow" | "haste" | "ease" | "fortune" | "reach"
+  | "armour" | "phys" | "bleed" | "poison" | "cold" | "fire" | "shock";
 export type Stats = Record<StatId, number>;
-export const noStats = (): Stats => ({ basic: 0, ability: 0, speed: 0, hp: 0, mana: 0, regen: 0, flow: 0, haste: 0, ease: 0, fortune: 0, reach: 0 });
+export const noStats = (): Stats => ({ basic: 0, ability: 0, speed: 0, hp: 0, mana: 0, regen: 0, flow: 0, haste: 0, ease: 0, fortune: 0, reach: 0, armour: 0, phys: 0, bleed: 0, poison: 0, cold: 0, fire: 0, shock: 0 });
 /** Cooldown recovery from all sources stops here. */
 export const EASE_CAP = 40;
 
@@ -39,12 +44,28 @@ export function statLine(stat: StatId, v: number): string {
     case "ease": return `Cooldowns recover ${n}% faster`;
     case "fortune": return `${signed}% gold found`;
     case "reach": return `${signed}% melee reach and shot range`;
+    case "armour": return `${signed} armour`;
+    case "phys": return `${signed}% physical damage`;
+    case "bleed": return `${signed}% bleed damage`;
+    case "poison": return `${signed}% poison damage`;
+    case "cold": return `${signed}% cold damage`;
+    case "fire": return `${signed}% fire damage`;
+    case "shock": return `${signed}% lightning damage`;
   }
 }
 
 
 /** Rolled bonuses: the words they add to an item's name, their value at tiers 1 to 3, and the slots they can appear on. */
-const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string; tiers: [number, number, number]; slots: Slot[] }> = {
+const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string; tiers: [number, number, number]; slots: Slot[]; cls?: ClassId[] }> = {
+  // Armour: worth more on a Crusader's plate than on a Wizard's robe (see ARMOUR_SHARE).
+  armour: { prefix: "Sturdy", tiers: [8, 14, 20], slots: ["armour", "offhand"] },
+  // One kind of damage each, and only for the classes that deal it.
+  phys: { prefix: "Brutal", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["crusader", "monk", "ranger"] },
+  bleed: { prefix: "Serrated", tiers: [12, 20, 30], slots: ["weapon", "offhand"], cls: ["ranger"] },
+  poison: { prefix: "Venomous", tiers: [12, 20, 30], slots: ["weapon", "offhand"], cls: ["ranger"] },
+  cold: { prefix: "Frozen", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["wizard"] },
+  fire: { prefix: "Burning", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["wizard"] },
+  shock: { prefix: "Charged", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["wizard"] },
   basic: { prefix: "Sharp", tiers: [8, 14, 20], slots: ["weapon"] },
   ability: { prefix: "Arcane", tiers: [8, 14, 20], slots: ["weapon", "offhand"] },
   speed: { prefix: "Swift", tiers: [5, 9, 13], slots: ["weapon"] },
@@ -56,6 +77,14 @@ const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string
   ease: { suffix: "of Ease", tiers: [5, 8, 12], slots: ["offhand", "weapon"] },
   fortune: { suffix: "of Fortune", tiers: [10, 18, 26], slots: ["weapon", "offhand", "armour"] },
 };
+
+/**
+ * How much armour each class gets from gear, as a share of the Crusader's: plate, then a monk's wraps, a
+ * ranger's leathers and a wizard's robe.
+ */
+export const ARMOUR_SHARE: Record<ClassId, number> = { crusader: 1, monk: 0.6, ranger: 0.45, wizard: 0.3 };
+/** The armour every piece of body armour gives a Crusader, at tiers 1 to 3 (other classes get their share), and a Crusader's shield. */
+export const ARMOUR_BASE = { armour: [12, 20, 28], shield: [6, 10, 14] };
 
 /** What every item of a slot gives before anything is rolled, at tiers 1 to 3. */
 const BASE_STAT: Record<Slot, [StatId, [number, number, number]]> = {
@@ -359,12 +388,16 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   const vary = (v: number) => Math.round(v * (0.88 + r() * 0.24) * 10) / 10;
   const [baseStat, baseTiers] = BASE_STAT[slot];
   const stats: [StatId, number][] = [[baseStat, baseTiers[tier]]];
-  const options = (Object.keys(AFFIX) as (keyof typeof AFFIX)[]).filter((s) => AFFIX[s].slots.includes(slot));
+  // Body armour always carries armour; so does a Crusader's shield. How much depends on who wears it.
+  const worth = (v: number) => Math.max(1, Math.round(v * ARMOUR_SHARE[cls]));
+  if (slot === "armour") stats.push(["armour", worth(ARMOUR_BASE.armour[tier])]);
+  else if (slot === "offhand" && cls === "crusader") stats.push(["armour", ARMOUR_BASE.shield[tier]]);
+  const options = (Object.keys(AFFIX) as (keyof typeof AFFIX)[]).filter((s) => AFFIX[s].slots.includes(slot) && (!AFFIX[s].cls || AFFIX[s].cls!.includes(cls)));
   const count = rarity === 0 ? 0 : rarity === 1 ? int(r, 1, 2) : rarity === 2 ? 3 : 2;
   const chosen: (keyof typeof AFFIX)[] = [];
   while (chosen.length < count && options.length) chosen.push(options.splice(int(r, 0, options.length - 1), 1)[0]);
   for (const s of chosen) {
-    const v = vary(AFFIX[s].tiers[tier]);
+    const v = s === "armour" ? worth(vary(AFFIX[s].tiers[tier])) : vary(AFFIX[s].tiers[tier]);
     const same = stats.find((x) => x[0] === s);
     if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([s, v]);
   }

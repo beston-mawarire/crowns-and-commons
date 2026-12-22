@@ -190,7 +190,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -767,7 +767,7 @@ const HOW: Record<AbilityId, [string, string]> = {
   backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood. Your next 3 arrows hit harder."],
   traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Enemies that step on one bleed, three times as fast while they move."],
   focus: ["Charge", "Hold the key to charge for up to 1.5 seconds, then let go to fire. A full charge does more than double. It goes through everything in its line."],
-  icicle: ["Shot", "Click to throw an icicle toward your cursor. It chills; five hits on one enemy freeze it. Each hit gives 4 mana."],
+  icicle: ["Shot", "Click to throw an icicle toward your cursor. Each hit slows the enemy by a third for 2 seconds, so the whole party can catch it or get away; five hits on one enemy freeze it. Each hit gives 4 mana."],
   flame: ["Hold", "Hold the key for a cone of fire toward your cursor. Enemies keep burning. It drains mana while held; let go to stop."],
   zap: ["Hold", "Hold the key for a beam toward your cursor. It hits only the first enemy in its line and grows stronger the longer you hold it. Shocked enemies take more damage from everyone."],
   blink: ["Dash", "You vanish and appear up to 6 metres toward your cursor. It passes over enemies and gaps, not walls."],
@@ -782,6 +782,8 @@ const GUIDE: [string, string][] = [
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
+  ["Armour", "Armour makes every enemy hit do a little less. Each class has some of its own, most for the Crusader and least for the Wizard. Body armour adds more, and so does a Crusader's shield; the same piece is worth more on a Crusader. Your gear window (I) shows your armour and how much it stops."],
+  ["Kinds of damage", "Some gear raises one kind of damage: physical (swords, staffs, arrows, fists), bleed, poison, cold, fire or lightning. You are only offered the kinds your class deals: a Wizard finds cold, fire and lightning; a Ranger physical, poison and bleed; a Crusader and a Monk physical."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
@@ -1140,7 +1142,9 @@ function openBag(open: boolean) {
 function renderBag() {
   const slots: Slot[] = ["weapon", "offhand", "armour"];
   const st = S.st;
-  const totals = st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k]).map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "";
+  // Armour first, with what it does: the class's own and the gear's together, and the share of each hit it stops on this floor.
+  const guard = S.you?.arm !== undefined ? `<li><b>${S.you.arm} armour</b>: enemy hits do ${S.you.cut}% less on this floor</li>` : "";
+  const totals = guard + (st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k] && k !== "armour").map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "");
   $("#bag").innerHTML = `<h2>Your gear</h2><div class="cards">${slots.map((sl) => {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
@@ -1552,7 +1556,7 @@ function drawFight(f: Floor, sNow: number, now: number) {
   const fight = S.fight;
   if (!fight) return;
   const room = f.rooms[fight.room], px = tilePx();
-  const [cx, cy] = toScreen(room.x + room.w / 2, room.y + room.h / 2);
+  const [cx, cy] = toScreen(room.focus.x, room.focus.y);
   if (fight.m === "ring") {
     const safe = ringRadius(room, (sNow - fight.ms0) / 1000) * px;
     const [x0, y0] = toScreen(room.x, room.y);

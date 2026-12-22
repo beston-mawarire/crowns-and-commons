@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
@@ -59,6 +59,7 @@ function dummy(w: World, p: { x: number; y: number }, room: number, dist = 1.2, 
 describe("floors", () => {
   it("fight rooms come in shapes: plain, a grid or ring of pillars, round, or with choke points; the middle and the doorways stay clear and every open tile can be reached", () => {
     const counts = new Map<number, number>();
+    let holes = 0;
     for (let seed = 1; seed <= 150; seed++) {
       const f = makeFloor(seed, 1 + (seed % 5));
       const seen = reachable(f);
@@ -66,7 +67,10 @@ describe("floors", () => {
         if (r.kind !== "combat") continue;
         const mine = f.pillars.filter((p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
         counts.set(mine.length, (counts.get(mine.length) ?? 0) + 1);
-        expect(blocked(f, new Set(), r.x + r.w / 2, r.y + r.h / 2)).toBe(false);
+        expect(blocked(f, new Set(), r.focus.x, r.focus.y)).toBe(false);
+        // A doughnut has a block where its middle would be; every other room's middle is open.
+        expect(blocked(f, new Set(), r.x + r.w / 2, r.y + r.h / 2)).toBe(!!r.hole);
+        if (r.hole) holes++;
         for (const d of r.doors) expect(blocked(f, new Set(), d.x, d.y), `seed ${seed} door`).toBe(false);
         for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (!f.solid[x + y * MAP_W]) expect(seen.has(x + y * MAP_W), `seed ${seed} tile ${x},${y}`).toBe(true);
       }
@@ -75,13 +79,14 @@ describe("floors", () => {
     const total = [...counts.values()].reduce((a, b) => a + b, 0), shaped = [...counts].filter(([n]) => n > 4).reduce((a, [, c]) => a + c, 0);
     expect(shaped / total).toBeGreaterThan(0.3); expect(shaped / total).toBeLessThan(0.7);
     expect(counts.size).toBeGreaterThan(5);
+    expect(holes).toBeGreaterThan(20);
   });
 
   it("every room can be walked to from the entrance, on 200 seeds", () => {
     for (let seed = 1; seed <= 200; seed++) {
       const f = makeFloor(seed, 1 + (seed % 5));
       const seen = reachable(f);
-      for (const r of f.rooms) expect(seen.has(Math.floor(r.x + r.w / 2) + Math.floor(r.y + r.h / 2) * MAP_W), `seed ${seed} room ${r.id}`).toBe(true);
+      for (const r of f.rooms) expect(seen.has(Math.floor(r.focus.x) + Math.floor(r.focus.y) * MAP_W), `seed ${seed} room ${r.id}`).toBe(true);
     }
   });
 
@@ -1262,6 +1267,51 @@ describe("rewards for clearing rooms", () => {
     expect(vault.every((c) => c.kind === "gear" && !!c.item.legend2)).toBe(true);
   });
 
+  it("armour: body armour always carries it, worth most on a Crusader; it adds to the class's own and cuts damage a little more", () => {
+    const of = (cls: ClassId) => makeItem(rng32(3), cls, "armour", 0, 1).stats.find((x) => x[0] === "armour")![1];
+    expect(of("crusader")).toBe(ARMOUR_BASE.armour[0]);
+    expect(of("crusader")).toBeGreaterThan(of("monk")); expect(of("monk")).toBeGreaterThan(of("ranger")); expect(of("ranger")).toBeGreaterThan(of("wizard")); expect(of("wizard")).toBeGreaterThan(0);
+    expect(makeItem(rng32(3), "crusader", "offhand", 0, 1).stats.some((x) => x[0] === "armour")).toBe(true);
+    expect(makeItem(rng32(3), "wizard", "offhand", 0, 1).stats.some((x) => x[0] === "armour")).toBe(false);
+    const hit = (armour: number) => {
+      const t = inFight(1, 7, ["monk"]);
+      alone(t.w);
+      (t.w as any).rng = () => 0.99;
+      if (armour) { t.p.gear.armour = { slot: "armour", rarity: 0, name: "x", stats: [["armour", armour]] }; (t.w as any).recalc(t.p); }
+      const before = t.p.hp;
+      (t.w as any).hurt(t.p, 40, t.p.x + 1, t.p.y, null);
+      return before - t.p.hp;
+    };
+    const bare = hit(0), clad = hit(30);
+    expect(clad).toBeLessThan(bare);
+    expect(clad).toBeGreaterThan(bare * 0.75); // a little, not a lot
+  });
+
+  it("kinds of damage: gear raises physical, bleed, poison, cold, fire or lightning damage, and each class is only offered its own kinds", () => {
+    const kinds = (cls: ClassId) => { const seen = new Set<string>(); for (let i = 1; i < 400; i++) for (const [k] of makeItem(rng32(i), cls, "weapon", 2, 4).stats) seen.add(k); return seen; };
+    const wiz = kinds("wizard"), cru = kinds("crusader"), ran = kinds("ranger");
+    for (const k of ["cold", "fire", "shock"]) { expect(wiz.has(k)).toBe(true); expect(cru.has(k)).toBe(false); }
+    expect(wiz.has("phys")).toBe(false); expect(cru.has("phys")).toBe(true);
+    expect(ran.has("poison")).toBe(true); expect(ran.has("bleed")).toBe(true);
+    const t = inFight(1, 7, ["wizard"]);
+    alone(t.w);
+    (t.w as any).rng = () => 0.99;
+    const deal = (tint: number) => { const e = dummy(t.w, t.p, t.room.id, 3); (t.w as any).hitEnemy(e, 100, t.p, tint, true); return 1000 - e.hp; };
+    const plain = deal(5);
+    t.p.gear.weapon = { slot: "weapon", rarity: 1, name: "x", stats: [["cold", 20]] }; (t.w as any).recalc(t.p);
+    expect(deal(5)).toBe(Math.round(plain * 1.2));
+    expect(deal(4)).toBe(plain); // fire is not cold
+  });
+
+  it("the icicle slows what it chills by about a third", () => {
+    const t = inFight(1, 7, ["wizard"]);
+    alone(t.w);
+    const e = dummy(t.w, t.p, t.room.id, 3);
+    const pace = (t.w as any).paceOf(e);
+    e.st.chillUntil = 1e9;
+    expect((t.w as any).paceOf(e) / pace).toBeCloseTo(0.65, 5);
+  });
+
   it("room twists start on floor 1: about a third of its fights after the first have one, such as Spike Floor or Darkness", () => {
     let twisted = 0, rooms = 0;
     const seen = new Set<string>();
@@ -1668,7 +1718,8 @@ describe("rewards for clearing rooms", () => {
 function modRoom(mod: RoomMod, players = 1, floorNo = 2, classes: ClassId[] = [], seed = 7) {
   const w = new World(seed, floorNo, 0);
   for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, classes[i] ?? "crusader");
-  const room = w.floor.rooms.find((r) => r.kind === "combat")!;
+  // A room with an open middle: a doughnut cannot hold a ring, a circle or a crystal.
+  const room = w.floor.rooms.find((r) => r.kind === "combat" && !r.hole)!;
   w.mods = w.mods.map(() => "");
   w.rewards[room.id] = ""; w.mods[room.id] = mod;
   let ms = 0;
@@ -1704,7 +1755,7 @@ describe("forks and shrines", () => {
       }
       if (f.shrine) { shrines++; expect(floor === 2 || floor === 4).toBe(true); expect(f.rooms[f.shrine.room].kind).toBe("shrine"); }
       const seen = reachable(f);
-      for (const r of f.rooms) expect(seen.has(Math.floor(r.x + r.w / 2) + Math.floor(r.y + r.h / 2) * MAP_W)).toBe(true);
+      for (const r of f.rooms) expect(seen.has(Math.floor(r.focus.x) + Math.floor(r.focus.y) * MAP_W)).toBe(true);
     }
     expect(forks).toBeGreaterThan(60);
     expect(shrines).toBeGreaterThan(60);

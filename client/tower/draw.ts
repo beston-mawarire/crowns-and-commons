@@ -215,10 +215,17 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
     }
   }
   // Pillars are blocks of stone: give them a lit top, so they do not read as pits.
+  // Blocks that stand against each other (a wall, a round corner, a doughnut's middle) join into one mass of stone.
   for (const p of f.pillars) {
-    g.fillStyle = "#8f7566"; g.fillRect(p.x * T, p.y * T - 4, 2 * T, T);
-    g.fillStyle = "#aa8d7a"; g.fillRect(p.x * T + 2, p.y * T - 2, 2 * T - 4, T - 6);
-    g.fillStyle = "#222222"; g.fillRect(p.x * T, p.y * T - 5, 2 * T, 1); g.fillRect(p.x * T - 1, p.y * T - 4, 1, T + 4); g.fillRect(p.x * T + 2 * T, p.y * T - 4, 1, T + 4);
+    const above = pillarAt(p.x, p.y - 1), below = pillarAt(p.x, p.y + 2), left = pillarAt(p.x - 1, p.y), right = pillarAt(p.x + 2, p.y);
+    // With a block below, the top runs on down over this block's second row instead of showing a face.
+    const tall = below ? 2 * T : T;
+    g.fillStyle = "#8f7566"; g.fillRect(p.x * T, p.y * T - 4, 2 * T, tall);
+    g.fillStyle = "#aa8d7a"; g.fillRect(p.x * T + (left ? 0 : 2), p.y * T - (above ? 4 : 2), 2 * T - (left ? 0 : 2) - (right ? 0 : 2), tall - (above ? 0 : 2) - (below ? 0 : 4));
+    g.fillStyle = "#222222";
+    if (!above) g.fillRect(p.x * T, p.y * T - 5, 2 * T, 1);
+    if (!left) g.fillRect(p.x * T - 1, p.y * T - 4, 1, tall + 4);
+    if (!right) g.fillRect(p.x * T + 2 * T, p.y * T - 4, 1, tall + 4);
   }
   const EDGE = ["#222222", "#aa8d7a", "#aa8d7a", "#d3bfa9"];
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
