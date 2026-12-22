@@ -149,3 +149,22 @@ kbd { font: 700 13px "Baloo 2", sans-serif; background: #fffaf0; border: 2px sol
 .buy em { font-style: normal; font-size: 24px; }
 .buy:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 700px) { #classes { grid-template-columns: repeat(2, 1fr); } }
+
+/* Rewards and gear */
+.panel { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); margin: 0; cursor: default; max-height: 86vh; overflow: auto; }
+.panel h2 { font: 900 40px/1 "Grenze Gotisch", serif; margin: 0; color: var(--red); }
+.panel h3 { font: 700 18px "Baloo 2", sans-serif; margin: 4px 0 -8px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.lootcard { --rc: #6b5d50; font: inherit; color: inherit; text-align: left; display: grid; align-content: start; gap: 4px; padding: 12px 14px; background: #fffaf0; border: 3px solid var(--ink); border-top: 12px solid var(--rc); border-radius: 12px; line-height: 1.25; }
+button.lootcard { cursor: pointer; box-shadow: 0 4px 0 var(--ink); transition: transform 0.06s; }
+button.lootcard:hover { transform: translateY(-3px); }
+button.lootcard:focus-visible { outline: 4px solid var(--blue); outline-offset: 2px; }
+.lootcard.r1 { --rc: #2f5fc4; } .lootcard.r2 { --rc: #e0a20f; } .lootcard.r3 { --rc: #d9541f; background: #fff3dc; }
+.lootcard b { font-size: 19px; }
+.lootcard .kind { font-size: 13px; text-transform: capitalize; opacity: 0.8; }
+.lootcard ul, .totals { margin: 4px 0; padding-left: 18px; font-size: 15px; }
+.lootcard .old { font-size: 13px; border-top: 2px dashed var(--parchment-deep); padding-top: 6px; opacity: 0.85; }
+.totals { columns: 2; }
+#reward { position: absolute; right: 16px; bottom: 16px; animation: nudge 1.2s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { #reward { animation: none; } }

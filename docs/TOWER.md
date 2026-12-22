@@ -2,16 +2,17 @@
 
 A co-op action game for one to four players, keyboard and mouse. This build is step 3 of the
 plan in the design document: all four classes, the five floors of the Goblin Keep, a shop at the
-entrance, a peddler on floor 3, and a generated boss on floor 5. There is no gear yet; that is
-step 4.
+entrance, a peddler on floor 3, and a generated boss on floor 5. It also has the first part of
+step 4: every fight room pays a reward, with gear, Sigils and thirteen plain Legendaries.
 
 ## How a run goes
 
 1. Open a room, send friends the link, and each pick a class. Anyone in the room can start.
 2. Everyone starts with 60 gold. The gatekeeper's stall in the first room sells potions.
-3. Each floor is six to nine rooms joined by corridors. Rooms you have not seen are dark.
+3. Each floor is six or seven rooms joined by corridors. Rooms you have not seen are dark.
 4. Step into a fight room and its doors shut. Friends still outside are pulled in to the door.
-5. Enemies arrive through portals, in two waves. The doors open when the last one falls.
+5. Enemies arrive through portals, in two waves. The doors open when the last one falls, the
+   open doorways glow, and every player is paid what the door promised.
 6. Find the lift. It leaves when everyone still standing is on it.
 7. Floor 3 has a peddler. Floor 5 has the boss; the reward room and the last lift are behind it.
 8. The run is won when the lift leaves floor 5, and lost when everyone is down at once.
@@ -28,6 +29,8 @@ step 4.
 | Space | Dodge roll: 3 s |
 | 1, 2 | Health potion, mana potion |
 | F | Open a chest, trade with a shopkeeper |
+| C | Choose a waiting reward |
+| I | Your gear and Sigils |
 | Tab | Map |
 | M | Sound on or off |
 | Esc | Menu: sound, leave to the main menu, end the run for everyone |
@@ -44,13 +47,30 @@ step 4.
 What each ability does is shown when you hover over it in the game, and is written next to its
 numbers at the top of `src/tower/sim.ts`.
 
+## Rewards and gear
+
+- **Every fight room pays.** A badge on the doorway and on the map shows what: a sword for gear,
+  a blue diamond for a Sigil, a coin for gold and a potion, a question mark for a mystery.
+- **Each player has their own reward.** Gear and Sigils are a choice of three cards, or gold
+  instead. Press C to choose, any time you are not in a fight. Nothing pauses and nothing is timed.
+- **Gear** has three slots: weapon, offhand, armour. Common gear has its slot's base bonus, Magic
+  adds one or two rolled bonuses, Rare three. A piece you replace is sold for a little gold.
+- **Sigils** last the run and need no slot. You hold six at most.
+- **Legendaries.** Level 1 has thirteen plain ones: a big number or one simple rule. Everyone is
+  offered one on their first gear reward of floor 2.
+- **No floor goes without gear**, the first fight of a run always pays gear, a lesser chest holds
+  a gear choice of Magic or better, and a boss pays a choice of Rare or better.
+- **Cooldown recovery** from all sources stops at 40%.
+
+The items, Sigils and chances live in `src/tower/loot.ts`.
+
 ## Rules
 
 - **Warnings.** Goblins, orcs, shamans and bosses show a red shape on the floor that fills up and
   then lands. Be outside it when it is full. Nothing can hit you during a roll.
 - **Touch.** Slimes and sluglings show no warning: they hurt by running into you, then back off
   for a moment. A slime's touch also poisons for 4 seconds. The Monk's palm cures poison.
-- **Mana** comes back at 2 a second, plus 4 for each basic attack that lands. Held spells drain
+- **Mana** comes back at 1.2 a second, plus 4 for each basic attack that lands. Held spells drain
   it every second and stop when it runs out.
 - **Ailments on enemies.** Poison stacks and slows. Bleed is tripled while the enemy moves or
   attacks. Burn lasts 3 seconds. The fifth chill freezes for 2 seconds. Shock makes an enemy
@@ -69,8 +89,7 @@ numbers at the top of `src/tower/sim.ts`.
   the free revive for playing alone.
 - **More players** means more enemies with a little more health each, and a boss with much more.
   Enemy damage never grows with the party.
-- **Each floor** gives enemies 8% more health and 5% more damage, and bigger waves. (The design's
-  18% and 12% come back with gear in step 4: until then players do not grow stronger as they climb.)
+- **Each floor** gives enemies 12% more health and 7% more damage, and bigger waves.
 - **Dropping out.** A player whose connection drops stands frozen and untouchable for two minutes
   and can come back with the same link.
 - **Leaving.** The Esc menu does not pause the fight. Leaving to the main menu gives up your

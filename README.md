@@ -66,6 +66,7 @@ src/room.ts        Trade and Treachery's Durable Object: WebSockets, storage, on
 src/tower-room.ts  Tower Raid's Durable Object: steps the fight 20 times a second during a run
 src/tower/         Tower Raid's rules, shared by the server, the browser and the tests
   floor.ts         floor generation and wall collision
+  loot.ts          gear, Sigils, Legendaries and what a cleared room pays
   sim.ts           the fight: classes, abilities, enemies, bosses, warnings, doors, shops, the lift
   rng.ts           seeded random numbers
 src/game/

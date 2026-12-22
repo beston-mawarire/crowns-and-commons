@@ -3,6 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
+import { itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type Slot, type Stats } from "../../src/tower/loot";
 import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
@@ -110,7 +111,16 @@ const S = {
   fx: [] as Fx[],
   boss: null as null | { id: number; name: string },
   swings: new Map<string, number>(),
-  you: null as null | { e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; cd: number[]; roll: number; at: number },
+  /** What each room pays, your gear and Sigils, and rewards waiting for you to choose. */
+  rewards: [] as (RewardKind | "")[],
+  gear: {} as Partial<Record<Slot, Item>>,
+  sigils: [] as string[],
+  st: null as Stats | null,
+  pending: [] as Pending[],
+  picking: false,
+  bag: false,
+  clearedAt: new Map<number, number>(),
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -193,7 +203,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>C</kbd>", "Choose a waiting reward"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -238,7 +248,7 @@ function onMessage(m: any) {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
     const mine = S.seats.find((s) => s.id === S.me);
     if (mine) S.cls = mine.cls;
-    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); }
+    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; }
   } else if (m.t === "floor") {
     loadFloor(m);
   } else if (m.t === "error") {
@@ -252,7 +262,7 @@ function loadFloor(m: any) {
   S.floor = makeFloor(m.seed, m.no);
   S.map = paintFloor(S.floor);
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
-  S.rooms = m.rooms;
+  S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.clearedAt.clear();
   S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
   S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
   S.snaps = []; S.tgs.clear(); S.zones.clear(); S.traps.clear(); S.shots = []; S.fx = [];
@@ -271,6 +281,7 @@ function loadFloor(m: any) {
   S.held.clear(); S.chan = null; S.charge = null;
   buildBar();
   openShop(false);
+  send({ t: "sync" });
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
   banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
@@ -307,7 +318,7 @@ function onSnapshot(m: any) {
       S.rooms[ev.id] = ev.s;
       if (ev.s === 1 || ev.s === 2) S.seen.add(ev.id);
       if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); toast("The doors slam shut!"); }
-      else if (S.locked.delete(ev.id)) { sfx("open", 0.8); toast(was === 3 ? "The way on is open" : "Room cleared"); }
+      else if (S.locked.delete(ev.id)) { sfx("open", 0.8); S.clearedAt.set(ev.id, performance.now()); toast(was === 3 ? "The way on is open" : "Room cleared"); }
     } else if (ev.k === "boss") { S.boss = { id: ev.id, name: ev.name }; banner(ev.name); sfx("smite", 0.7, 0.5); }
     else snap.ev.push(ev);
   }
@@ -319,6 +330,12 @@ function onSnapshot(m: any) {
       if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
       else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
+      else if (ev.k === "gear") { S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; if (S.bag) renderBag(); }
+      else if (ev.k === "pending") {
+        S.pending = ev.list;
+        if (ev.fresh) { sfx("loot", 0.8, 0.9); toast("A reward is waiting. Press C to choose."); }
+        if (S.picking) renderPick();
+      }
     }
     if (!S.epoch) {
       // Coming back to a run under way: start from where the server has us.
@@ -447,7 +464,7 @@ const KEY_SLOT: Record<string, number> = { q: 2, e: 3, r: 4 };
 addEventListener("keydown", (e) => {
   if ($("#game").hidden || e.repeat) return;
   const k = e.key.toLowerCase();
-  if (k === "escape") { e.preventDefault(); if (S.shop) return openShop(false); return openMenu(!S.menu); }
+  if (k === "escape") { e.preventDefault(); if (S.picking) return openPick(false); if (S.bag) return openBag(false); if (S.shop) return openShop(false); return openMenu(!S.menu); }
   if (S.menu) return;
   if (k === "tab") { e.preventDefault(); S.bigMap = true; return; }
   if (k === " ") { e.preventDefault(); tryRoll(); return; }
@@ -456,6 +473,8 @@ addEventListener("keydown", (e) => {
   else if (k === "1") send({ t: "pot", k: "hp" });
   else if (k === "2") send({ t: "pot", k: "mp" });
   else if (k === "f") interact();
+  else if (k === "c") openPick(!S.picking);
+  else if (k === "i") openBag(!S.bag);
   else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
 });
 addEventListener("keyup", (e) => {
@@ -541,6 +560,60 @@ function interact() {
   send({ t: "act" });
 }
 
+// ---------- rewards and gear ----------
+
+const RARITY_COLOUR = ["#6b5d50", "#2f5fc4", "#a8770a", "#d9541f"];
+
+function itemCard(it: Item, compare: boolean) {
+  const old = compare ? S.gear[it.slot] : undefined;
+  return `<b style="color:${RARITY_COLOUR[it.rarity]}">${esc(it.name)}</b><small class="kind">${RARITY[it.rarity]} ${it.slot}</small>
+    <ul>${itemLines(it).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    ${compare ? `<small class="old">${old ? `Replaces <b>${esc(old.name)}</b>: ${itemLines(old).map(esc).join("; ")}` : "Nothing worn in this slot yet"}</small>` : ""}`;
+}
+
+/** The reward panel: three cards, or the gold. The fight does not wait for it, so it only opens between fights. */
+function openPick(open: boolean) {
+  if (open && fighting()) return void toast("Finish the fight first");
+  if (open && !S.pending.length) return void toast("No reward is waiting");
+  S.picking = open;
+  $("#pick").hidden = !open;
+  if (open) { openBag(false); openShop(false); renderPick(); }
+}
+
+function renderPick() {
+  const r = S.pending[0];
+  if (!r) return openPick(false);
+  $("#pick").innerHTML = `<h2>${r.what === "gear" ? "Choose your gear" : "Choose a Sigil"}</h2>
+    <p class="note">${r.what === "gear" ? "Pick one. It replaces what you wear in that slot." : `A Sigil lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`}${S.pending.length > 1 ? ` ${S.pending.length - 1} more waiting after this.` : ""}</p>
+    <div class="cards">${r.cards.map((c, i) => {
+      if (c.kind === "gear") return `<button class="lootcard r${c.item.rarity}" data-i="${i}">${itemCard(c.item, true)}</button>`;
+      const sg = SIGILS.find((x) => x.id === c.id)!;
+      return `<button class="lootcard r1" data-i="${i}"><b>${sg.name}</b><ul><li>${statLine(sg.stat, sg.v)}</li></ul></button>`;
+    }).join("")}</div>
+    <div class="roomline"><button class="btn" data-i="-1">Take ${r.gold} gold instead</button><button class="btn" id="pick-later">Decide later</button></div>`;
+  for (const b of document.querySelectorAll<HTMLElement>("#pick [data-i]")) b.onclick = () => { send({ t: "pick", id: r.id, i: +b.dataset.i! }); sfx("loot", 0.7, 1.2); };
+  $("#pick-later").onclick = () => openPick(false);
+}
+
+/** What you wear and hold. */
+function openBag(open: boolean) {
+  S.bag = open;
+  $("#bag").hidden = !open;
+  if (open) { openPick(false); renderBag(); }
+}
+
+function renderBag() {
+  const slots: Slot[] = ["weapon", "offhand", "armour"];
+  const st = S.st;
+  const totals = st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k]).map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "";
+  $("#bag").innerHTML = `<h2>Your gear</h2><div class="cards">${slots.map((sl) => {
+    const it = S.gear[sl];
+    return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
+  }).join("")}</div>
+  <h3>Sigils, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Sigil of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
+  ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
+}
+
 // ---------- your abilities ----------
 
 /** Seconds until an ability is ready, by the server's last word minus the time since. */
@@ -598,7 +671,7 @@ function tryCast(k: AbilityId) {
   if (!alive() || !S.you || S.menu || S.charge) return;
   const basic = k === kit()[0];
   if (basic) {
-    if (S.chan || now - S.lastBasic < def.cd * 1000 + 20) return;
+    if (S.chan || now - S.lastBasic < (S.you.bcd || def.cd) * 1000 + 20) return;
     S.lastBasic = now;
   } else {
     if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 400) return;
@@ -688,7 +761,7 @@ function loop(now: number) {
     } else {
       const [dx, dy] = S.menu ? [0, 0] : moveKeys();
       // Half speed while holding a spell or drawing a charged shot; a crawl when downed.
-      const v = CLASSES[S.cls].speed * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
+      const v = CLASSES[S.cls].speed * (S.you?.spd || 1) * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
     }
@@ -699,6 +772,7 @@ function loop(now: number) {
     // The server ends a held spell when the mana is gone.
     if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
     if (S.shop && !nearShop()) openShop(false);
+    if (S.picking && fighting()) openPick(false);
   }
   if (now - lastInput > 1000 / INPUT_HZ && S.epoch) {
     lastInput = now;
@@ -787,6 +861,7 @@ function draw(now: number, dt: number) {
     ctx.fillStyle = "#f2b33d"; ctx.fillRect(ax + 3 * scale, ay + 3 * scale, 2 * scale, 2 * scale); ctx.fillRect(ax + px - 5 * scale, ay + px - 5 * scale, 2 * scale, 2 * scale);
   }
 
+  drawExits(f, now);
   drawElevator(f, b.el, now);
   drawProps(f, now);
   drawZones(sNow, now);
@@ -815,6 +890,49 @@ function draw(now: number, dt: number) {
 
   drawMinimap(f, players);
   updateHud(now, meRow, players, b);
+}
+
+/** Open doorways of a cleared room glow, brightest where nobody has been yet; and each door shows what the room behind it pays. */
+function drawExits(f: Floor, now: number) {
+  const px = tilePx();
+  for (const room of f.rooms) {
+    if (S.rooms[room.id] !== 2 || !S.seen.has(room.id)) continue;
+    const fresh = now - (S.clearedAt.get(room.id) ?? -1e9) < 4000;
+    for (const [dx, dy] of S.doorTiles.get(room.id) ?? []) {
+      const unseen = !S.seen.has(f.region[dx + dy * MAP_W]);
+      if (!unseen && !fresh) continue;
+      if (S.locked.has(f.door[dx + dy * MAP_W])) continue;
+      const [ax, ay] = toScreen(dx, dy);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+      const g = ctx.createRadialGradient(ax + px / 2, ay + px / 2, 0, ax + px / 2, ay + px / 2, px * 1.6);
+      g.addColorStop(0, `rgba(255, 224, 120, ${0.55 + 0.3 * pulse})`); g.addColorStop(1, "rgba(255, 224, 120, 0)");
+      ctx.fillStyle = g; ctx.fillRect(ax - px * 1.2, ay - px * 1.2, px * 3.4, px * 3.4);
+    }
+    for (const d of room.doors) {
+      const kind = S.rewards[d.to];
+      if (!kind || S.rooms[d.to] !== 0) continue;
+      // The door itself is two tiles out from this spot, away from the room's middle.
+      const side = Number.isInteger(d.y);
+      const wx = d.x + (side ? 0 : d.x > room.x + room.w / 2 ? 1.2 : -1.2), wy = d.y + (side ? (d.y > room.y + room.h / 2 ? 1.2 : -1.2) : 0);
+      const [bx, by] = toScreen(wx, wy - 0.2 + 0.08 * Math.sin(now / 300));
+      rewardIcon(kind, bx, by, px * 0.62);
+    }
+  }
+}
+
+/** A round parchment badge with a picture of a reward: sword for gear, diamond for a Sigil, coin, question mark, skull. */
+function rewardIcon(kind: RewardKind, x: number, y: number, r: number) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = "#f4e9d0"; ctx.fill(); ctx.lineWidth = Math.max(2, r * 0.14); ctx.strokeStyle = "#3b2a4a"; ctx.stroke();
+  const z = r / 9;
+  if (kind === "gear") spriteTurned(ctx, "weapon_regular_sword", x - r * 0.35, y + r * 0.35, z * 0.75, Math.PI / 4, 0);
+  else if (kind === "gold") sprite(ctx, "coin_anim_f0", x, y + r * 0.45, z * 1.4);
+  else if (kind === "boss") sprite(ctx, "skull", x, y + r * 0.7, z * 0.85);
+  else if (kind === "sigil") {
+    ctx.beginPath(); ctx.moveTo(x, y - r * 0.6); ctx.lineTo(x + r * 0.45, y); ctx.lineTo(x, y + r * 0.6); ctx.lineTo(x - r * 0.45, y); ctx.closePath();
+    ctx.fillStyle = "#3a6fd8"; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.1); ctx.stroke();
+  } else {
+    ctx.font = `700 ${Math.round(r * 1.3)}px "Baloo 2", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#7a2f6a"; ctx.fillText("?", x, y + r * 0.08);
+  }
 }
 
 function drawElevator(f: Floor, held: number, now: number) {
@@ -1189,8 +1307,12 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     ctx.fillStyle = S.rooms[r.id] === 1 ? "#d94b3d" : show && mark ? mark[1] : seen ? "#8c7b62" : "rgba(59, 42, 74, 0.15)";
     ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#3b2a4a"; ctx.strokeRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
-    ctx.fillStyle = show ? "#fff6d6" : "#3b2a4a";
-    ctx.fillText(show ? mark?.[0] ?? "" : "?", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
+    const pays = S.rewards[r.id];
+    if (pays && pays !== "boss" && S.rooms[r.id] === 0) rewardIcon(pays, ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u, Math.max(7 * dpr, Math.min(r.w, r.h) * u * 0.42));
+    else {
+      ctx.fillStyle = show ? "#fff6d6" : "#3b2a4a";
+      ctx.fillText(show ? mark?.[0] ?? "" : "?", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
+    }
   }
   for (const p of players) {
     if (p.row[6] === 2) continue;
@@ -1222,8 +1344,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   const c = CLASSES[S.cls], you = S.you;
   $("#hp").style.width = `${(me[4] / me[5]) * 100}%`;
   $("#hptext").textContent = `${me[4]} / ${me[5]}`;
-  $("#mana").style.width = `${(you.mana / c.mana) * 100}%`;
-  $("#manatext").textContent = `${you.mana} / ${c.mana}`;
+  $("#mana").style.width = `${(you.mana / (you.mm || c.mana)) * 100}%`;
+  $("#manatext").textContent = `${you.mana} / ${you.mm || c.mana}`;
+  const badge = $("#reward");
+  badge.hidden = !S.pending.length || S.picking;
+  badge.textContent = S.pending.length > 1 ? `${S.pending.length} rewards waiting: press C` : "A reward is waiting: press C";
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
@@ -1299,6 +1424,7 @@ function start() {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };
   $("#leave").onclick = leaveRoom;
+  $("#reward").onclick = () => openPick(true);
   $("#menu-resume").onclick = () => openMenu(false);
   $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };
   $("#menu-leave").onclick = leaveRoom;

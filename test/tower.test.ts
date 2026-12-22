@@ -1,6 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
+import { itemLines, SLOTS, type Item } from "../src/tower/loot";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
@@ -889,5 +890,143 @@ describe("gold and shops", () => {
       expect(p.gold).toBe(gold);
       return;
     }
+  });
+});
+
+describe("rewards for clearing rooms", () => {
+  /** Kill everything until the room opens. */
+  function clear(t: ReturnType<typeof inFight>) {
+    for (let guard = 0; guard < 4000 && t.w.locked.size; guard++) {
+      for (const e of [...t.w.enemies]) (t.w as any).killEnemy(e, t.p);
+      for (const p of t.w.players.values()) p.hp = p.maxHp;
+      t.step(1);
+    }
+  }
+
+  it("every fight room has a reward decided before anyone walks in, and the first fight of the run pays gear", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const w = new World(seed, 1, 0);
+      const fights = w.floor.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
+      expect(w.rewards[fights[0].id]).toBe("gear");
+      for (const r of w.floor.rooms) expect(!!w.rewards[r.id]).toBe(r.kind === "combat");
+    }
+    expect(new World(3, 5, 0).rewards.filter((x) => x === "boss").length).toBe(1);
+  });
+
+  it("no floor goes without a gear reward", () => {
+    for (let seed = 1; seed <= 40; seed++) for (let floor = 1; floor <= 4; floor++) expect(new World(seed, floor, 0).rewards).toContain("gear");
+  });
+
+  it("clearing a gear room gives every player their own three pieces to choose from, one per slot", () => {
+    const t = inFight(2, 7, ["ranger", "wizard"]);
+    t.w.rewards[t.room.id] = "gear";
+    clear(t);
+    for (const p of t.w.players.values()) {
+      expect(p.pending.length).toBe(1);
+      expect(p.pending[0].cards.map((c) => (c.kind === "gear" ? c.item.slot : ""))).toEqual(SLOTS);
+    }
+    const [a, b] = [...t.w.players.values()];
+    expect(JSON.stringify(a.pending[0].cards)).not.toBe(JSON.stringify(b.pending[0].cards));
+  });
+
+  it("choosing a piece of gear wears it, and its bonuses apply", () => {
+    const { w, p, room } = inFight(1);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    p.pending.push({ id: 900, what: "gear", gold: 20, cards: [{ kind: "gear", item: { slot: "weapon", rarity: 1, name: "Sharp Arming Sword", stats: [["basic", 50]] } }] });
+    w.pick("p0", 900, 0);
+    expect(p.gear.weapon!.name).toBe("Sharp Arming Sword");
+    expect(p.pending.length).toBe(0);
+    const e = dummy(w, p, room.id, 1.2, "goblin");
+    w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(1000 - e.hp).toBe(Math.round(14 * 1.5 * 1.2));
+  });
+
+  it("taking the gold instead pays the gold, and a replaced piece is sold for scrap", () => {
+    const { w, p } = inFight(1);
+    const item = (name: string): Item => ({ slot: "armour", rarity: 2, name, stats: [["hp", 20]] });
+    p.pending.push({ id: 1, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("A") }] }, { id: 2, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("B") }] }, { id: 3, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("C") }] });
+    const gold = p.gold;
+    w.pick("p0", 1, -1);
+    expect(p.gold).toBe(gold + 20);
+    w.pick("p0", 2, 0);
+    expect(p.maxHp).toBe(180);
+    expect(p.hp).toBe(180);
+    w.pick("p0", 3, 0);
+    expect(p.gear.armour!.name).toBe("C");
+    expect(p.gold).toBe(gold + 20 + 17);
+  });
+
+  it("gear changes health, mana, speed and cooldowns", () => {
+    const { w, p, say } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    p.gear = { armour: { slot: "armour", rarity: 2, name: "x", stats: [["haste", 50], ["mana", 40]] }, weapon: { slot: "weapon", rarity: 2, name: "y", stats: [["speed", 100], ["ease", 100]] } };
+    (w as any).recalc(p);
+    expect((w as any).manaOf(p)).toBe(170);
+    expect(p.st.ease).toBe(40); // capped
+    w.cast("p0", "icicle", 0, 0, 0, 0);
+    expect(p.ready.icicle! - w.time).toBeCloseTo(0.25);
+    w.cast("p0", "blink", 0, 0, 0, 0);
+    expect(p.ready.blink! - w.time).toBeCloseTo(7 / 1.4);
+    expect((w as any).speedOf(p)).toBeCloseTo(4.6 * 1.5);
+    void say;
+  });
+
+  it("a Sigil lasts the run, and nobody holds more than six", () => {
+    const { w, p } = inFight(1);
+    for (let i = 0; i < 8; i++) { p.pending.push({ id: 50 + i, what: "sigil", gold: 20, cards: [{ kind: "sigil", id: "vigor" }] }); w.pick("p0", 50 + i, 0); }
+    expect(p.sigils.length).toBe(6);
+    expect(p.maxHp).toBe(Math.round(150 * 1.72));
+    (w as any).grant(p, "sigil");
+    expect(p.pending.length).toBe(0); // paid in gold instead
+  });
+
+  it("every player is offered a Legendary by their first gear reward on floor 2, and not on floor 1", () => {
+    const one = inFight(1);
+    for (let i = 0; i < 20; i++) (one.w as any).grant(one.p, "gear");
+    expect(one.p.pending.some((x) => x.cards.some((c) => c.kind === "gear" && c.item.rarity === 3))).toBe(false);
+    const two = inFight(1, 7, [], 2);
+    (two.w as any).grant(two.p, "gear");
+    expect(two.p.pending[0].cards.filter((c) => c.kind === "gear" && c.item.rarity === 3).length).toBe(1);
+  });
+
+  it("Last Stand saves you once per room", () => {
+    const { w, p } = inFight(2);
+    p.gear = { armour: { slot: "armour", rarity: 3, name: "Last Stand", stats: [], legend: "stand" } };
+    (w as any).recalc(p);
+    (w as any).hurt(p, 9999, p.x + 1, p.y);
+    expect(p.hp).toBe(1);
+    expect(p.state).toBe("alive");
+    (w as any).time += 3;
+    (w as any).hurt(p, 9999, p.x + 1, p.y);
+    expect(p.state).toBe("downed");
+  });
+
+  it("Powderkeg Plate: an enemy you kill hurts the ones next to it, and blasts do not set each other off", () => {
+    const { w, p, room } = inFight(1);
+    alone(w);
+    p.gear = { armour: { slot: "armour", rarity: 3, name: "Powderkeg Plate", stats: [], legend: "boom" } };
+    (w as any).recalc(p);
+    const a = dummy(w, p, room.id, 1.2, "goblin", 5), b = dummy(w, p, room.id, 2.2, "goblin", 6), c = dummy(w, p, room.id, 3.5, "goblin", 1000);
+    a.maxHp = 100; b.maxHp = 100;
+    w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(w.enemies.includes(a)).toBe(false);
+    expect(w.enemies.includes(b)).toBe(false); // killed by the blast
+    expect(c.hp).toBe(1000 - 24); // one blast only: b's death did not blast again
+  });
+
+  it("a saved run keeps gear, Sigils and waiting rewards", () => {
+    const { w, p } = inFight(1);
+    p.gear = { weapon: { slot: "weapon", rarity: 1, name: "Sharp Arming Sword", stats: [["basic", 10]] } };
+    p.sigils = ["haste"];
+    (w as any).grant(p, "gear");
+    const again = World.load(JSON.parse(JSON.stringify(w.save()))).players.get("p0")!;
+    expect(again.gear.weapon!.name).toBe("Sharp Arming Sword");
+    expect(again.st.haste).toBe(6);
+    expect(again.pending.length).toBe(1);
+  });
+
+  it("items read in plain words", () => {
+    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage"]);
   });
 });

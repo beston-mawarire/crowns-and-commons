@@ -11,6 +11,7 @@
 
 import { blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
+import { EASE_CAP, gearCards, LEGENDS, noStats, rewardBag, scrapGold, SIGIL_MAX, SIGILS, sigilCards, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -34,10 +35,10 @@ export type AbilityId =
  * percentages are taken from. `kit` is the abilities on left mouse, right mouse, Q, E and R.
  */
 export const CLASSES: Record<ClassId, { name: string; role: string; hp: number; mana: number; armour: number; speed: number; power: number; threat: number; block: number; kit: AbilityId[] }> = {
-  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 40, speed: 4.8, power: 14, threat: 2, block: 0.25, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
-  monk: { name: "Monk", role: "Melee healer", hp: 110, mana: 100, armour: 20, speed: 5.0, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
-  ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.4, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus"] },
-  wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 5.0, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption"] },
+  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 40, speed: 4.4, power: 14, threat: 2, block: 0.25, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
+  monk: { name: "Monk", role: "Melee healer", hp: 110, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
+  ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.0, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus"] },
+  wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 4.6, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption"] },
 };
 
 /**
@@ -80,7 +81,7 @@ const SCREEN_DELAY_MS = 100;
 const MAX_LEAD_MS = 200;
 
 /** Mana regained per second, and per basic attack that lands. */
-const MANA_REGEN = 2;
+const MANA_REGEN = 1.2;
 const MANA_PER_HIT = 4;
 /** Enemy hitboxes are this much larger against player attacks. */
 const GENEROUS = 0.3;
@@ -168,11 +169,11 @@ const HOLD = 120;
 // ---------------------------------------------------------------- enemies
 
 /**
- * Growth per floor. The design's figures are 18% health and 12% damage, which assume gear found on the
- * way up. Until gear is in the game (step 4) players do not grow, so enemies grow more gently.
+ * Growth per floor. The design's figures are 18% health and 12% damage, for a player with a full set of
+ * gear, Legendaries and six Sigils. Level 1 hands out the plainer half of that, so enemies grow by less.
  */
-export const HP_PER_FLOOR = 1.08;
-export const DMG_PER_FLOOR = 1.05;
+export const HP_PER_FLOOR = 1.12;
+export const DMG_PER_FLOOR = 1.07;
 /** Growth per player (index = players - 1). */
 const COUNT_BY_PLAYERS = [1, 1.35, 1.7, 2.0];
 const HP_BY_PLAYERS = [1, 1.15, 1.3, 1.45];
@@ -194,13 +195,13 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   /** Slow blob that hurts and poisons by touch. */
   slime: { hp: 34, speed: 2.6, r: 0.42, cost: 1, dmg: 5, warn: 0, rest: 1.4, touch: true },
   /** Small, quick, weak; comes in numbers and hurts by touch. */
-  slugling: { hp: 14, speed: 4.1, r: 0.3, cost: 0.5, dmg: 3, warn: 0, rest: 1.4, touch: true },
+  slugling: { hp: 14, speed: 3.8, r: 0.3, cost: 0.5, dmg: 3, warn: 0, rest: 1.4, touch: true },
   /** Boss body, Brute: slow, tough, hurts to touch. */
-  ogre: { hp: 1100, speed: 2.3, r: 1.0, cost: 0, dmg: 9, warn: 0.8, rest: 1, touch: true, boss: true },
+  ogre: { hp: 1100, speed: 2.6, r: 1.0, cost: 0, dmg: 9, warn: 0.8, rest: 1, touch: true, boss: true },
   /** Boss body, Skirmisher: fast and always on you. */
-  warlord: { hp: 900, speed: 3.6, r: 0.8, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
+  warlord: { hp: 900, speed: 3.9, r: 0.8, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   /** Boss body, Caster: keeps away and teleports. */
-  hexer: { hp: 800, speed: 2.6, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true },
+  hexer: { hp: 800, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true },
 };
 const LUNGE = { start: 1.5, reach: 2.2, half: (35 * Math.PI) / 180, hop: 0.9 };
 const CHARGE = { start: 8, len: 9, width: 1.2, time: 0.25 };
@@ -238,12 +239,12 @@ const BOSS = {
   /** Seconds the boss roars, untouchable, when a phase begins. */
   roar: 1.5,
   phaseSpeed: 1.15,
-  slam: { r: 3.4, warn: 0.9, dmg: 18, open: 3 },
-  sweep: { r: 4.2, half: Math.PI / 2, warn: 0.8, dmg: 15 },
-  charge: { len: 14, width: 2, warn: 0.8, dmg: 20, time: 0.35 },
-  circles: { r: 2.1, warn: 1.0, dmg: 15 },
+  slam: { r: 5, warn: 1.1, dmg: 18, open: 3 },
+  sweep: { r: 6, half: Math.PI / 2, warn: 0.9, dmg: 15 },
+  charge: { len: 18, width: 3, warn: 0.8, dmg: 20, time: 0.4 },
+  circles: { r: 3.2, warn: 1.1, dmg: 15 },
   summon: { base: 2, warn: 1.0 },
-  pools: { base: 3, r: 1.9, warn: 0.9, dmg: 8, tick: 5, dur: 6 },
+  pools: { base: 3, r: 2.8, warn: 0.9, dmg: 8, tick: 5, dur: 6 },
   /** The caster body keeps this far away and teleports this often. */
   hexer: { near: 4, far: 8, blink: 6 },
 };
@@ -293,6 +294,17 @@ export interface Player {
   gold: number;
   gotChest: boolean;
   gotBossChest: boolean;
+  /** What the player wears, the Sigils they hold, and what those add up to. */
+  gear: Partial<Record<Slot, Item>>;
+  sigils: string[];
+  st: Stats;
+  powers: Set<PowerId>;
+  /** Rewards earned and not yet chosen. */
+  pending: Pending[];
+  /** Has a Legendary been offered to this player yet? */
+  sawLegend: boolean;
+  /** Last Stand has been used in this room. */
+  standUsed: boolean;
   /** Monk combo: which hit comes next, and when the last one was. */
   combo: number;
   comboAt: number;
@@ -384,7 +396,7 @@ export interface Save {
   floor: number;
   ms0: number;
   cleared: number[];
-  players: { id: string; name: string; cls: ClassId; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -427,6 +439,9 @@ export class World {
   private elevatorHeld = 0;
   private nowMs = 0;
   private sealed = -1;
+  private booming = false;
+  /** What each room pays when cleared ("" for rooms that pay nothing). */
+  rewards: (RewardKind | "")[] = [];
 
   constructor(public seed: number, floorNo = 1, public ms0 = 0) {
     this.floorNo = floorNo;
@@ -444,7 +459,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      gotChest: false, gotBossChest: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
@@ -497,7 +512,95 @@ export class World {
 
   private get solo() { return this.players.size === 1; }
   private get level() { return Math.floor((this.floorNo - 1) / 5) + 1; }
-  private speedOf(p: Player) { return CLASSES[p.cls].speed * (p.state === "downed" ? DOWN.crawl : 1); }
+  private speedOf(p: Player) { return CLASSES[p.cls].speed * (1 + p.st.haste / 100) * (p.state === "downed" ? DOWN.crawl : 1); }
+  private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
+  /** Multipliers from gear and Sigils on basic attacks, on abilities, and on reach. */
+  private B(p: Player) { return 1 + p.st.basic / 100; }
+  private A(p: Player) { return 1 + p.st.ability / 100; }
+  private R(p: Player) { return 1 + p.st.reach / 100; }
+  /** An ability's cooldown for this player: attack speed shortens the basic attack, cooldown recovery the rest. */
+  private cdOf(p: Player, k: AbilityId) { return ABILITY[k].cd / (1 + (k === CLASSES[p.cls].kit[0] ? p.st.speed : p.st.ease) / 100); }
+
+  /** Add up gear and Sigils. Called whenever either changes; the player's browser is told. */
+  private recalc(p: Player) {
+    const st = noStats();
+    p.powers = new Set();
+    for (const it of Object.values(p.gear)) {
+      if (!it) continue;
+      for (const [k, v] of it.stats) st[k] += v;
+      const power = it.legend ? LEGENDS.find((l) => l.id === it.legend)?.power : undefined;
+      if (power) p.powers.add(power);
+    }
+    for (const id of p.sigils) { const sg = SIGILS.find((x) => x.id === id); if (sg) st[sg.stat] += sg.v; }
+    st.ease = Math.min(EASE_CAP, st.ease);
+    p.st = st;
+    const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100));
+    if (max > p.maxHp && p.state === "alive") p.hp += max - p.maxHp;
+    p.maxHp = max;
+    p.hp = Math.min(p.hp, max);
+    p.mana = Math.min(p.mana, this.manaOf(p));
+    this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st });
+  }
+
+  /** Tell a player's browser everything about their gear and waiting rewards (after joining or coming back). */
+  sync(id: string) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.tell(id, { k: "gear", gear: p.gear, sigils: p.sigils, st: p.st });
+    this.tell(id, { k: "pending", list: p.pending });
+  }
+
+  /** Pay a player a reward of some kind. Gear and Sigils wait for the player to choose; gold is paid at once. */
+  private grant(p: Player, kind: RewardKind, atLeast: Rarity = 0): void {
+    const gold = (n: number) => Math.round(n * (1 + p.st.fortune / 100));
+    if (kind === "mystery") {
+      const roll = this.rng();
+      if (roll < 0.5) return this.grant(p, "gear", 1);
+      if (roll < 0.8) return this.grant(p, "sigil");
+      const n = gold(2 * (20 + 8 * this.floorNo));
+      p.gold += n;
+      return void this.tell(p.id, { k: "loot", text: `a heap of ${n} gold` });
+    }
+    if (kind === "sigil" && p.sigils.length + p.pending.filter((x) => x.what === "sigil").length >= SIGIL_MAX) kind = "gold";
+    if (kind === "gold") {
+      const n = gold(20 + 8 * this.floorNo);
+      p.gold += n;
+      const health = p.potions < POTION.max;
+      if (health) p.potions++; else if (p.manaPots < POTION.max) p.manaPots++;
+      return void this.tell(p.id, { k: "loot", text: `${n} gold and a ${health ? "health" : "mana"} potion` });
+    }
+    const alt = 15 + 5 * this.floorNo;
+    if (kind === "sigil") p.pending.push({ id: this.nextId++, what: "sigil", cards: sigilCards(this.rng), gold: alt });
+    else {
+      // Everyone is offered one Legendary by the end of floor 2; a boss is generous too.
+      const force = (this.floorNo >= 2 && !p.sawLegend) || (kind === "boss" && this.rng() < 0.3);
+      const cards = gearCards(this.rng, p.cls, this.floorNo, kind === "boss" ? 2 : atLeast, force);
+      if (cards.some((c) => c.kind === "gear" && c.item.rarity === 3)) p.sawLegend = true;
+      p.pending.push({ id: this.nextId++, what: "gear", cards, gold: alt });
+    }
+    this.tell(p.id, { k: "pending", list: p.pending, fresh: 1 });
+  }
+
+  /** A player chooses from a waiting reward: card `i`, or the gold if `i` is -1. */
+  pick(id: string, rewardId: number, i: number) {
+    const p = this.players.get(id);
+    const at = p ? p.pending.findIndex((x) => x.id === rewardId) : -1;
+    if (!p || at < 0) return;
+    const reward = p.pending[at];
+    const card = reward.cards[i];
+    if (i !== -1 && !card) return;
+    p.pending.splice(at, 1);
+    if (!card) p.gold += reward.gold;
+    else if (card.kind === "sigil") { if (p.sigils.length < SIGIL_MAX) p.sigils.push(card.id); else p.gold += reward.gold; }
+    else {
+      // The piece it replaces is sold for scrap.
+      const old = p.gear[card.item.slot];
+      if (old) p.gold += scrapGold(old);
+      p.gear[card.item.slot] = card.item;
+    }
+    this.recalc(p);
+    this.tell(id, { k: "pending", list: p.pending });
+  }
   private armourOf(p: Player) { return CLASSES[p.cls].armour * (this.time < p.armourUntil ? AEGIS.armour : 1); }
   /** Can enemies see and hurt this player? */
   private inPlay(p: Player) { return p.state === "alive" && p.conn; }
@@ -541,7 +644,7 @@ export class World {
     const p = this.players.get(id);
     if (!p || p.state !== "alive") return;
     if (kind === "mp") {
-      const max = CLASSES[p.cls].mana;
+      const max = this.manaOf(p);
       if (p.manaPots < 1 || p.mana >= max) return;
       p.manaPots--;
       p.mana = Math.min(max, p.mana + max * POTION.mana);
@@ -566,6 +669,7 @@ export class World {
       const health = this.rng() < 0.5;
       if (health) p.potions = Math.min(POTION.max, p.potions + 1); else p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: `${gold} gold and a ${health ? "health" : "mana"} potion` });
+      this.grant(p, "gear", 1);
     } else if (near(f.bossChest) && !p.gotBossChest && this.roomState[f.bossChest!.room] !== 3) {
       p.gotBossChest = true;
       p.gold += GOLD.bossChest;
@@ -629,7 +733,8 @@ export class World {
       return d < 0.8 + ENEMIES[e.type].r || angDiff(Math.atan2(ey - p.y, ex - p.x), aim) <= half + 0.15;
     };
     const say = (extra: object = {}) => this.events.push({ k: "cast", id, a: k, ang: round2(aim), x: round2(p.x), y: round2(p.y), ...extra });
-    const basicLanded = () => { p.mana = Math.min(c.mana, p.mana + MANA_PER_HIT); };
+    const basicLanded = () => { p.mana = Math.min(this.manaOf(p), p.mana + MANA_PER_HIT); };
+    const B = this.B(p), A = this.A(p), R = this.R(p);
     p.aim = aim;
 
     switch (k) {
@@ -644,22 +749,22 @@ export class World {
         if (!best) return;
         this.spend(p, k);
         say({ x: round2(best.x), y: round2(best.y) });
-        this.hitEnemy(best, c.power * SMITE.mult, p);
+        this.hitEnemy(best, c.power * SMITE.mult * A, p);
         return;
       }
       case "swing": {
         this.spend(p, k); say();
         const half = this.time < p.avatarUntil ? SWING.avatarHalf : SWING.half;
         let landed = false;
-        for (const e of [...this.enemies]) if (inArc(e, SWING.range, half)) { this.hitEnemy(e, c.power, p); landed = true; }
+        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R, half)) { this.hitEnemy(e, c.power * B, p); landed = true; }
         if (landed) basicLanded();
         return;
       }
       case "bash": {
         this.spend(p, k); say();
-        const dmg = c.power * BASH.weapon + this.armourOf(p) * BASH.armour;
+        const dmg = (c.power * BASH.weapon + this.armourOf(p) * BASH.armour) * A;
         for (const e of [...this.enemies]) {
-          if (!inArc(e, BASH.range, BASH.half)) continue;
+          if (!inArc(e, BASH.range * R, BASH.half)) continue;
           this.push(e, p.x, p.y, BASH.push);
           this.stun(e, BASH.stun);
           e.taunt = p.id; e.tauntUntil = this.time + BASH.taunt;
@@ -687,9 +792,9 @@ export class World {
         say({ n: step });
         let landed = false;
         for (const e of [...this.enemies]) {
-          if (!inArc(e, STAFF.range, STAFF.half)) continue;
+          if (!inArc(e, STAFF.range * R, STAFF.half)) continue;
           if (step === 2) this.push(e, p.x, p.y, STAFF.push);
-          this.hitEnemy(e, STAFF.hits[step], p);
+          this.hitEnemy(e, STAFF.hits[step] * B, p);
           landed = true;
         }
         if (landed) basicLanded();
@@ -698,7 +803,7 @@ export class World {
       case "sanctuary": {
         this.spend(p, k); say();
         const z = this.addZone("sanctuary", p.x, p.y, SANCTUARY.r, SANCTUARY.pulses + 0.2, p);
-        z.next = this.time + 1; z.left = SANCTUARY.pulses; z.dmg = c.power * SANCTUARY.dmg;
+        z.next = this.time + 1; z.left = SANCTUARY.pulses; z.dmg = c.power * SANCTUARY.dmg * A;
         return;
       }
       case "mend": {
@@ -723,7 +828,7 @@ export class World {
           for (const e of [...this.enemies]) {
             if (Math.hypot(e.x - p.x, e.y - p.y) > PALM.hit + ENEMIES[e.type].r) continue;
             this.push(e, p.x, p.y, PALM.push);
-            this.hitEnemy(e, c.power * PALM.dmg, p);
+            this.hitEnemy(e, c.power * PALM.dmg * A, p);
           }
           this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: PALM.hit, c: 0 });
         } });
@@ -752,14 +857,14 @@ export class World {
         this.spend(p, k); say();
         const sharp = p.sharp > 0;
         if (sharp) p.sharp--;
-        this.fire(p, k, aim, ARROW.speed, ARROW.range, ARROW.r, c.power * (sharp ? BACKFLIP.bonus : 1), false, rtMs);
+        this.fire(p, k, aim, ARROW.speed, ARROW.range * R, ARROW.r, c.power * (sharp ? BACKFLIP.bonus : 1) * (k === "shot" ? B : A), false, rtMs);
         return;
       }
       case "backflip": {
         this.spend(p, k); say();
         this.allowLeap(p, def.leap!, 0.25);
         const z = this.addZone("caltrops", p.x, p.y, BACKFLIP.r, BACKFLIP.dur, p);
-        z.dmg = (c.power * BACKFLIP.bleed) / BLEED.time;
+        z.dmg = (c.power * BACKFLIP.bleed * A) / BLEED.time;
         p.sharp = BACKFLIP.arrows;
         return;
       }
@@ -780,12 +885,12 @@ export class World {
         this.spend(p, k);
         const ch = Math.min(1, Math.max(0, +charge || 0));
         say({ n: round2(ch) });
-        this.fire(p, k, aim, FOCUS.speed, FOCUS.range, FOCUS.r, c.power * (FOCUS.min + (FOCUS.max - FOCUS.min) * ch), true, rtMs);
+        this.fire(p, k, aim, FOCUS.speed, FOCUS.range, FOCUS.r, c.power * (FOCUS.min + (FOCUS.max - FOCUS.min) * ch) * A, true, rtMs);
         return;
       }
       case "icicle": {
         this.spend(p, k); say();
-        this.fire(p, k, aim, ICICLE.speed, ICICLE.range, ICICLE.r, ICICLE.dmg, false, rtMs);
+        this.fire(p, k, aim, ICICLE.speed, ICICLE.range * R, ICICLE.r, ICICLE.dmg * B, false, rtMs);
         return;
       }
       case "blink": {
@@ -799,9 +904,9 @@ export class World {
         const d = Math.hypot(tx - p.x, ty - p.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
         const x = p.x + (tx - p.x) * cut, y = p.y + (ty - p.y) * cut;
         this.spend(p, k); say({ x: round2(x), y: round2(y) });
-        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= ERUPTION.r + ENEMIES[e.type].r) { this.burn(e, p); this.hitEnemy(e, c.power * ERUPTION.burst, p, 4); }
+        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= ERUPTION.r + ENEMIES[e.type].r) { this.burn(e, p); this.hitEnemy(e, c.power * ERUPTION.burst * A, p, 4); }
         const z = this.addZone("lava", x, y, ERUPTION.r, ERUPTION.dur, p);
-        z.dmg = (c.power * ERUPTION.lava) / 2;
+        z.dmg = (c.power * ERUPTION.lava * A) / 2;
         this.events.push({ k: "burst", x: round2(x), y: round2(y), r: ERUPTION.r, c: 4 });
         return;
       }
@@ -821,14 +926,14 @@ export class World {
 
   private stopChannel(p: Player) {
     if (!p.chan) return;
-    p.ready[p.chan.k] = this.time + ABILITY[p.chan.k].cd;
+    p.ready[p.chan.k] = this.time + this.cdOf(p, p.chan.k);
     p.chan = null; p.beam = 0;
   }
 
   private spend(p: Player, k: AbilityId) {
     this.stopChannel(p);
     p.mana -= ABILITY[k].mana;
-    p.ready[k] = this.time + ABILITY[k].cd;
+    p.ready[k] = this.time + this.cdOf(p, k);
   }
 
   /** Launch an arrow or spell. It starts as far along as the player's own screen already shows it. */
@@ -872,11 +977,11 @@ export class World {
   private shotHits(s: Projectile, e: Enemy, by: Player) {
     const c = CLASSES[by.cls];
     if (s.kind === "venom") {
-      e.st.poison.push({ dps: (c.power * VENOM.total) / VENOM.time, until: this.time + VENOM.time });
+      e.st.poison.push({ dps: (c.power * VENOM.total * this.A(by)) / VENOM.time, until: this.time + VENOM.time });
       if (e.st.poison.length > VENOM.stacks) e.st.poison.shift();
       e.st.by = by.id;
     } else if (s.kind === "icicle") this.chill(e);
-    if (s.kind === "shot" || s.kind === "icicle") by.mana = Math.min(c.mana, by.mana + MANA_PER_HIT);
+    if (s.kind === "shot" || s.kind === "icicle") by.mana = Math.min(this.manaOf(by), by.mana + MANA_PER_HIT);
     this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0);
   }
 
@@ -911,7 +1016,7 @@ export class World {
   }
 
   private burn(e: Enemy, by: Player) {
-    const dps = (CLASSES[by.cls].power * FLAME.burn) / FLAME.burnTime;
+    const dps = (CLASSES[by.cls].power * FLAME.burn * this.A(by)) / FLAME.burnTime;
     if (this.time > e.st.burnUntil || dps >= e.st.burnDps) e.st.burnDps = dps;
     e.st.burnUntil = this.time + FLAME.burnTime; e.st.by = by.id;
   }
@@ -934,7 +1039,8 @@ export class World {
     if (!this.enemies.includes(e)) return;
     if (e.boss && this.time < e.boss.roarUntil) return;
     const crit = !dot && this.rng() < CRIT.chance;
-    const dmg = Math.max(1, Math.round(base * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
+    const power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
+    const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);
     by.stats.dmg += dmg;
@@ -954,8 +1060,16 @@ export class World {
     for (const p of this.players.values()) {
       if (p.state === "ghost") continue;
       const gold = e.boss ? GOLD.boss : Math.floor(ENEMIES[e.type].cost * (GOLD.perCost[0] + this.rng() * (GOLD.perCost[1] - GOLD.perCost[0])) * share + this.rng());
-      if (gold > 0) p.gold += gold;
-      if (e.boss) this.tell(p.id, { k: "loot", text: `${gold} gold from the boss's purse` });
+      const got = Math.round(gold * (1 + p.st.fortune / 100));
+      if (got > 0) p.gold += got;
+      if (e.boss) { this.tell(p.id, { k: "loot", text: `${got} gold from the boss's purse` }); this.grant(p, "boss"); }
+    }
+    if (by?.powers.has("boom") && !e.boss && !this.booming) {
+      // Powderkeg Plate. One blast never sets off another.
+      this.booming = true;
+      for (const o of [...this.enemies]) if (Math.hypot(o.x - e.x, o.y - e.y) <= 2.5 + ENEMIES[o.type].r) this.hitEnemy(o, e.maxHp * 0.2, by, 4, true);
+      this.booming = false;
+      this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: 2.5, c: 4 });
     }
     if (e.boss) {
       // The boss's helpers fall with it.
@@ -987,6 +1101,11 @@ export class World {
     p.stats.taken += dmg;
     this.events.push({ k: "hurt", id: p.id, n: dmg, b: blockedHit ? 1 : 0 });
     if (p.hp > 0) return true;
+    if (p.powers.has("lastStand") && !p.standUsed) {
+      p.standUsed = true; p.hp = 1; p.invulnUntil = this.time + 2;
+      this.events.push({ k: "up", id: p.id, why: "stand" });
+      return true;
+    }
     p.hp = 0;
     this.stopChannel(p);
     p.stats.downs++;
@@ -1036,7 +1155,8 @@ export class World {
         continue;
       }
       if (p.state === "alive") {
-        p.mana = Math.min(CLASSES[p.cls].mana, p.mana + MANA_REGEN * TICK);
+        p.mana = Math.min(this.manaOf(p), p.mana + MANA_REGEN * (1 + p.st.flow / 100) * TICK);
+        if (p.st.regen > 0) p.hp = Math.min(p.maxHp, p.hp + ((p.maxHp * p.st.regen) / 100) * TICK);
         if (this.time < p.poisonUntil && this.time >= p.poisonNext) {
           p.poisonNext = this.time + 1;
           const n = Math.floor(Math.min(SLIMED.dps, p.hp - 1));
@@ -1082,7 +1202,7 @@ export class World {
       if (!first) return;
       const held = Math.min(ZAP.rampMax, this.time - ch.since);
       first.st.shockUntil = this.time + ZAP.shockTime;
-      this.hitEnemy(first, (ZAP.dps / TICKS_PER_SEC) * (1 + ZAP.ramp * held), p, 6, true);
+      this.hitEnemy(first, (ZAP.dps / TICKS_PER_SEC) * (1 + ZAP.ramp * held) * this.A(p), p, 6, true);
     } else if (ch.k === "flame") {
       if (this.time < ch.next) return;
       ch.next += 1 / TICKS_PER_SEC;
@@ -1091,7 +1211,7 @@ export class World {
         if (d > FLAME.range + ENEMIES[e.type].r || (d > 0.8 && angDiff(Math.atan2(e.y - p.y, e.x - p.x), p.aim) > FLAME.half + 0.1)) continue;
         if (!clearLine(this.floor, this.shut, p.x, p.y, e.x, e.y)) continue;
         this.burn(e, p);
-        this.hitEnemy(e, FLAME.dps / TICKS_PER_SEC, p, 4, true);
+        this.hitEnemy(e, (FLAME.dps / TICKS_PER_SEC) * this.A(p), p, 4, true);
       }
     }
   }
@@ -1118,6 +1238,9 @@ export class World {
         this.waves.delete(id);
         this.locked.delete(id);
         this.setRoom(id, 2);
+        // Every player still in the run is paid what the door promised. (A boss pays when it dies.)
+        const pay = this.rewards[id];
+        if (pay && pay !== "boss") for (const p of this.players.values()) if (p.state !== "ghost") this.grant(p, pay);
         // A dead boss opens the reward room behind it.
         if (f.rooms[id].kind === "boss" && this.sealed >= 0) { this.setRoom(this.sealed, 0); this.sealed = -1; }
         this.refreshShut();
@@ -1147,6 +1270,7 @@ export class World {
     this.locked.add(room.id);
     this.refreshShut();
     this.setRoom(room.id, 1);
+    for (const p of this.players.values()) p.standUsed = false;
     // Everyone else arrives at the door nearest to the player who walked in.
     let at = room.doors[0];
     for (const d of room.doors) if (Math.hypot(d.x - first.x, d.y - first.y) < Math.hypot(at.x - first.x, at.y - first.y)) at = d;
@@ -1592,8 +1716,8 @@ export class World {
       const owner = this.players.get(t.owner);
       const e = this.enemies.find((o) => Math.hypot(o.x - t.x, o.y - t.y) <= TRAPS.r + ENEMIES[o.type].r);
       if (!e || !owner) continue;
-      this.bleed(e, (CLASSES[owner.cls].power * TRAPS.bleed) / BLEED.time, owner);
-      this.hitEnemy(e, CLASSES[owner.cls].power * 0.5, owner, 3);
+      this.bleed(e, (CLASSES[owner.cls].power * TRAPS.bleed * this.A(owner)) / BLEED.time, owner);
+      this.hitEnemy(e, CLASSES[owner.cls].power * 0.5 * this.A(owner), owner, 3);
       this.removeTrap(t);
     }
   }
@@ -1624,6 +1748,11 @@ export class World {
     this.sealed = f.boss && f.bossChest && !cleared.includes(f.boss.room) ? f.bossChest.room : -1;
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
     this.rng = rng32(mix(this.seed, 977, this.floorNo, cleared.length));
+    // Fights nearest the entrance come first, so the first room of the run always pays gear.
+    const fights = f.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
+    const bag = rewardBag(rng32(mix(this.seed, 4242, this.floorNo)), fights.length, this.floorNo);
+    this.rewards = f.rooms.map((r) => (r.kind === "boss" ? "boss" : ""));
+    fights.forEach((r, i) => (this.rewards[r.id] = bag[i]));
     this.enemies = []; this.telegraphs = []; this.zones = []; this.traps = []; this.shots = []; this.timers = [];
     this.locked.clear(); this.waves.clear(); this.fields.clear(); this.history = [];
     this.refreshShut();
@@ -1636,7 +1765,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState,
+      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards,
       tg: this.telegraphs.map((t) => this.telegraphEvent(t)),
       zones: this.zones.map((z) => this.zoneEvent(z)),
       traps: this.traps.map((t) => ({ id: t.id, x: round2(t.x), y: round2(t.y) })),
@@ -1677,6 +1806,7 @@ export class World {
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
       chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp,
+      mm: this.manaOf(p), spd: round2(1 + p.st.haste / 100), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
       cd: CLASSES[p.cls].kit.map((k) => round2(Math.max(0, (p.ready[k] ?? 0) - this.time))), roll: round2(Math.max(0, p.rollReady - this.time)), ev,
     };
   }
@@ -1692,7 +1822,7 @@ export class World {
       seed: this.seed, floor: this.floorNo, ms0: this.ms0,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
-        id: p.id, name: p.name, cls: p.cls, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
+        id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
         soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, stats: p.stats,
       })),
     };
@@ -1704,6 +1834,8 @@ export class World {
     w.loadFloor(s.cleared);
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
+      p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
+      w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;
       p.potions = sp.potions; p.manaPots = sp.manaPots ?? 0; p.feather = !!sp.feather; p.gold = sp.gold ?? START_GOLD;
       p.soloRevive = sp.soloRevive; p.selfRevive = !!sp.selfRevive; p.ressLevel = sp.ressLevel ?? 0;

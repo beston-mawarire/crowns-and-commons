@@ -68,10 +68,9 @@ export interface Floor {
 
 const idx = (x: number, y: number) => x + y * MAP_W;
 
-/** Rooms on a floor: more as you climb within a level. */
-function roomCount(r: Rng, no: number): number {
-  const inLevel = ((no - 1) % 5) + 1;
-  return 6 + int(r, 0, 1) + (inLevel >= 2 ? 1 : 0) + (inLevel >= 4 ? 1 : 0);
+/** Rooms on a floor: six or seven, so three or four of them are fights and each one counts. */
+function roomCount(r: Rng, _no: number): number {
+  return 6 + int(r, 0, 1);
 }
 
 /** Build floor number `no` of the run with this seed. Always succeeds. */
@@ -155,7 +154,8 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
     if (!at) return null;
     at.kind = "peddler";
   }
-  if (leaves.length) pick(r, leaves).kind = "chest";
+  // A chest room only where it leaves at least three fights on the floor.
+  if (leaves.length && rooms.filter((room) => room.kind === "combat").length > 3) pick(r, leaves).kind = "chest";
 
   // Three floors in ten get one extra corridor that makes a loop.
   if (r() < 0.3) {
