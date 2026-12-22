@@ -57,7 +57,7 @@ const LEVEL_LIGHT = ["rgba(255, 224, 150, 0.30)", "rgba(150, 200, 255, 0.26)", "
  * Walls are drawn from the tiles themselves: a brick face above every floor edge, a cap on top of it,
  * and a light edge down the sides.
  */
-export function paintFloor(f: Floor): HTMLCanvasElement {
+export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = MAP_W * T;
   c.height = MAP_H * T;
@@ -116,5 +116,7 @@ export function paintFloor(f: Floor): HTMLCanvasElement {
       }
     }
   }
+  // Later levels wash the same stone in their own colour: cold blue for the crypt, ember red for the crown.
+  if (wash) { g.globalCompositeOperation = "source-atop"; g.fillStyle = wash; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = "source-over"; }
   return c;
 }

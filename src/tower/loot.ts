@@ -307,6 +307,18 @@ export function tagLine(tag: TagId): string {
   const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
   return `${tag}: wear two for ${brief(t.two)}, three for ${brief(t.three)}`;
 }
+/**
+ * The level of the tower a Legendary first turns up on, so later levels still have something new to show.
+ * Level 1: big numbers and simple rules. Level 2: powers that change how an ability works, and arrows and
+ * icicles that bounce, jump, split and return. Level 3: the fifteen strangest.
+ */
+export function legendLevel(id: string): number {
+  const i = LEGENDS.findIndex((l) => l.id === id);
+  const wild = LEGENDS.findIndex((l) => l.id === "tauntingoath"), second = LEGENDS.findIndex((l) => l.id === "midastouch");
+  if (i >= wild && i < wild + 15) return 3;
+  if (i >= second || ["pinball", "chainshot", "splinter", "boomerang", "shardstorm", "hailstone", "ricochet"].includes(id)) return 2;
+  return 1;
+}
 /** The tag of a piece of gear, if it is a Legendary. */
 export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
 /** The bonuses a set of worn gear earns from matching tags. */
@@ -348,7 +360,9 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   const base = BASE_NAME[cls][slot];
   let name = base, legend: string | undefined;
   if (rarity === 3) {
-    const lg = pick(r, LEGENDS.filter((l) => l.slot === slot && (!l.cls || l.cls.includes(cls))));
+    // New kinds of Legendary keep turning up as the tower goes on: see legendLevel.
+    const level = Math.floor((floorNo - 1) / 5) + 1;
+    const lg = pick(r, LEGENDS.filter((l) => l.slot === slot && (!l.cls || l.cls.includes(cls)) && legendLevel(l.id) <= level));
     legend = lg.id; name = lg.name;
     for (const [k, v] of lg.stats ?? []) { const same = stats.find((x) => x[0] === k); if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([k, v]); }
   } else if (rarity === 2) name = `${pick(r, RARE_WORDS[0])}${pick(r, RARE_WORDS[1])}, ${base}`;

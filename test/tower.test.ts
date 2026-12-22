@@ -1,9 +1,9 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -132,7 +132,8 @@ describe("fight rooms", () => {
 
 describe("enemy attacks", () => {
   it("every enemy attack that is not a touch shows a warning for at least 0.8 seconds on Level 1", () => {
-    for (const def of Object.values(ENEMIES)) if (!def.touch && (def.dmg > 0 || def.boss)) expect(def.warn).toBeGreaterThanOrEqual(0.8);
+    const first = new Set<string>([...Object.values(LEVEL_FOES[0]).flat(), "imp", "rift"]);
+    for (const [name, def] of Object.entries(ENEMIES)) if (first.has(name) && !def.touch && (def.dmg > 0 || def.boss)) expect(def.warn).toBeGreaterThanOrEqual(0.8);
   });
 
   it("a player standing in a warning when it ends is hurt; one who stepped out is not", () => {
@@ -2429,5 +2430,61 @@ describe("Legendaries", () => {
     const tints = new Set((t.w.events as any[]).filter((ev) => ev.k === "dmg").map((ev) => ev.c));
     expect(tints.has(4) && tints.has(6)).toBe(true);
     expect(80 - t.p.mana).toBeGreaterThan((8 + 6) * 0.4);
+  });
+});
+
+describe("the three levels", () => {
+  it("the tower is fifteen floors: a boss on floors 5, 10 and 15, and the run is won only at the top", () => {
+    expect(LAST_FLOOR).toBe(15);
+    for (const floor of [5, 10, 15]) expect(makeFloor(3, floor).boss).toBeTruthy();
+    for (const floor of [4, 6, 9, 11, 14]) expect(makeFloor(3, floor).boss).toBeFalsy();
+    const w = new World(3, 5, 0);
+    w.addPlayer("p0", "P", "crusader");
+    (w as any).nextFloor();
+    expect(w.over).toBeFalsy();
+    expect(w.floorNo).toBe(6);
+    const top = new World(3, 15, 0);
+    top.addPlayer("p0", "P", "crusader");
+    (top as any).nextFloor();
+    expect(top.over).toBe("won");
+  });
+
+  it("each level sends its own enemies and its own bosses, and later ones warn for less time but never under 0.65 seconds", () => {
+    for (const [i, floor] of [[0, 2], [1, 7], [2, 12]] as const) {
+      const t = inFight(1, 7, ["crusader"], floor);
+      // Its own enemies, plus the imp and the rift that some room modifiers bring on any level.
+      const allowed = new Set<string>([...Object.values(LEVEL_FOES[i]).flat(), "imp", "rift"]);
+      const seen = new Set<string>();
+      for (let n = 0; n < 4000 && t.w.locked.size; n++) { for (const e of [...t.w.enemies]) { seen.add(e.type); (t.w as any).killEnemy(e, t.p); } t.p.hp = t.p.maxHp; t.step(1); }
+      expect(seen.size).toBeGreaterThan(0);
+      for (const type of seen) expect(allowed.has(type), type).toBe(true);
+    }
+    for (const [i, floor] of [[0, 5], [1, 10], [2, 15]] as const) for (let seed = 1; seed <= 6; seed++) {
+      const w = new World(seed, floor, 0);
+      const p = w.addPlayer("p0", "P", "crusader");
+      const room = w.floor.rooms[w.floor.boss!.room];
+      p.x = room.x + room.w / 2; p.y = room.y + room.h / 2 + 6; p.invulnUntil = 1e9;
+      let ms = 0;
+      for (let n = 0; n < 40; n++) w.step((ms += 50));
+      const boss = w.enemies.find((e) => e.boss)!;
+      expect(LEVEL_FOES[i].bosses).toContain(boss.type);
+      // The boss fights for a while without anything going wrong.
+      for (let n = 0; n < 600; n++) { w.step((ms += 50)); boss.hp = Math.max(boss.hp, 50); }
+      expect(Number.isFinite(boss.x) && Number.isFinite(boss.y)).toBe(true);
+    }
+    for (const [name, def] of Object.entries(ENEMIES)) if (!def.touch && def.dmg > 0) expect(def.warn, name).toBeGreaterThanOrEqual(0.65);
+    expect(new Set(ENEMY_TYPES).size).toBe(Object.keys(ENEMIES).length);
+  });
+
+  it("enemies and players are stronger on later floors, and Legendaries are held back by level", () => {
+    const hp = (floor: number) => { const w = new World(1, floor, 0); w.addPlayer("p0", "P", "crusader"); return (w as any).scaleHp("goblin"); };
+    expect(hp(6)).toBeGreaterThan(hp(5));
+    expect(hp(15) / hp(1)).toBeGreaterThan(3);
+    const r = rng32(9);
+    const levels = (floor: number) => new Set(Array.from({ length: 600 }, (_, i) => legendLevel(makeItem(r, (["crusader", "monk", "ranger", "wizard"] as ClassId[])[i % 4], SLOTS[i % 3], 3, floor).legend!)));
+    expect([...levels(3)]).toEqual([1]);
+    expect([...levels(8)].sort()).toEqual([1, 2]);
+    expect([...levels(13)].sort()).toEqual([1, 2, 3]);
+    expect(LEGENDS.filter((l) => legendLevel(l.id) === 3).length).toBe(15);
   });
 });

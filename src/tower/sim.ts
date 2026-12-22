@@ -16,7 +16,9 @@ import { EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuse
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
 /** This build is Level 1: five floors, the last one a boss. */
-export const LAST_FLOOR = 5;
+export const LAST_FLOOR = 15;
+/** The three levels of the tower, five floors each. */
+export const LEVEL_NAMES = ["The Goblin Keep", "The Restless Crypt", "The Ember Crown"];
 /** Most players in a room. */
 export const MAX_PLAYERS = 4;
 
@@ -179,17 +181,34 @@ const COUNT_BY_PLAYERS = [1, 1.35, 1.7, 2.0];
 const HP_BY_PLAYERS = [1, 1.15, 1.3, 1.45];
 const BOSS_HP_BY_PLAYERS = [1, 1.7, 2.4, 3.1];
 
-export type EnemyType = "goblin" | "orc" | "shaman" | "slime" | "slugling" | "ogre" | "warlord" | "hexer" | "imp" | "rift";
-export const ENEMY_TYPES: EnemyType[] = ["goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift"];
+export type EnemyType =
+  | "goblin" | "orc" | "shaman" | "slime" | "slugling" | "ogre" | "warlord" | "hexer" | "imp" | "rift"
+  | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
+  | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord";
+/** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
+export const ENEMY_TYPES: EnemyType[] = [
+  "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
+  "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
+  "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
+];
+/**
+ * What each level sends at you, by the job it does in a wave: one that lunges, one that charges, one that casts
+ * from afar, a big one and a small one that hurt by touch; and the bodies its boss can have.
+ */
+export const LEVEL_FOES: { lunge: EnemyType; charge: EnemyType; cast: EnemyType; big: EnemyType; small: EnemyType; bosses: EnemyType[] }[] = [
+  { lunge: "goblin", charge: "orc", cast: "shaman", big: "slime", small: "slugling", bosses: ["ogre", "warlord", "hexer"] },
+  { lunge: "skelet", charge: "hollow", cast: "necromancer", big: "frostzombie", small: "tinyzombie", bosses: ["gravelord", "lich"] },
+  { lunge: "wogol", charge: "chort", cast: "cultist", big: "magma", small: "emberling", bosses: ["archdemon", "pyrelord"] },
+];
 /**
  * Enemy numbers on floor 1. `cost` is what it takes from a room's budget. `touch` enemies show no warning:
  * they hurt by running into you. `boss` enemies are built from attack parts (see BOSS).
  */
-export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean }> = {
+export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge"; blinks?: boolean }> = {
   /** Chaser: runs at you and lunges. */
-  goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2 },
+  goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2, ai: "lunge" },
   /** Charger: lines you up and dashes. */
-  orc: { hp: 60, speed: 2.7, r: 0.45, cost: 3, dmg: 14, warn: 0.8, rest: 3.5 },
+  orc: { hp: 60, speed: 2.7, r: 0.45, cost: 3, dmg: 14, warn: 0.8, rest: 3.5, ai: "charge" },
   /** Caster: keeps away and drops a blast where you stand. */
   shaman: { hp: 40, speed: 2.5, r: 0.4, cost: 3, dmg: 12, warn: 1.0, rest: 3.5 },
   /** Slow blob that hurts and poisons by touch. */
@@ -201,7 +220,37 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   /** Boss body, Skirmisher: fast and always on you. */
   warlord: { hp: 900, speed: 3.9, r: 0.8, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   /** Boss body, Caster: keeps away and teleports. */
-  hexer: { hp: 800, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true },
+  hexer: { hp: 800, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true, blinks: true },
+  // Level 2, the Restless Crypt. Health and damage still grow with the floor, so these start near Level 1's numbers.
+  /** Skeleton: a quicker lunge with less warning. */
+  skelet: { hp: 26, speed: 4.1, r: 0.4, cost: 1, dmg: 9, warn: 0.7, rest: 1.1, ai: "lunge" },
+  /** Hollow: a pumpkin-headed charger. */
+  hollow: { hp: 65, speed: 2.9, r: 0.45, cost: 3, dmg: 15, warn: 0.75, rest: 3.2, ai: "charge" },
+  /** Necromancer: a caster whose blast comes a little sooner. */
+  necromancer: { hp: 40, speed: 2.5, r: 0.4, cost: 3, dmg: 13, warn: 0.95, rest: 3.2 },
+  /** Frost zombie: slow, very tough, hurts by touch. */
+  frostzombie: { hp: 55, speed: 2.3, r: 0.42, cost: 1.5, dmg: 7, warn: 0, rest: 1.4, touch: true },
+  /** Tiny zombie: fast and frail, in numbers. */
+  tinyzombie: { hp: 12, speed: 4.2, r: 0.3, cost: 0.5, dmg: 3, warn: 0, rest: 1.3, touch: true },
+  /** Boss body, Brute of the crypt. */
+  gravelord: { hp: 1200, speed: 2.5, r: 1.0, cost: 0, dmg: 10, warn: 0.8, rest: 1, touch: true, boss: true },
+  /** Boss body, Caster of the crypt: keeps away and blinks. */
+  lich: { hp: 850, speed: 2.8, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true, blinks: true },
+  // Level 3, the Ember Crown.
+  /** Wogol: the fastest lunge in the tower. */
+  wogol: { hp: 32, speed: 4.2, r: 0.4, cost: 1, dmg: 9, warn: 0.65, rest: 1.0, ai: "lunge" },
+  /** Chort: a heavy charger. */
+  chort: { hp: 70, speed: 3.0, r: 0.45, cost: 3, dmg: 16, warn: 0.7, rest: 3.0, ai: "charge" },
+  /** Cultist: a caster with the shortest warning. */
+  cultist: { hp: 42, speed: 2.6, r: 0.4, cost: 3, dmg: 13, warn: 0.85, rest: 3.0 },
+  /** Magma blob: hurts by touch. */
+  magma: { hp: 45, speed: 2.6, r: 0.42, cost: 1.5, dmg: 6, warn: 0, rest: 1.3, touch: true },
+  /** Emberling: tiny, quick, hurts by touch. */
+  emberling: { hp: 14, speed: 4.3, r: 0.3, cost: 0.5, dmg: 3, warn: 0, rest: 1.3, touch: true },
+  /** Boss body, Skirmisher of the crown. */
+  archdemon: { hp: 1000, speed: 3.9, r: 1.0, cost: 0, dmg: 9, warn: 0.8, rest: 1, touch: true, boss: true },
+  /** Boss body, Caster of the crown: keeps away and blinks. */
+  pyrelord: { hp: 900, speed: 3.0, r: 0.8, cost: 0, dmg: 0, warn: 0.8, rest: 1, boss: true, blinks: true },
   /** Runner: never attacks, only runs from you until its time is up (Bounty, Treasure Thief). */
   imp: { hp: 40, speed: 5.0, r: 0.35, cost: 0, dmg: 0, warn: 0, rest: 0 },
   /** A rift in a Portal Siege: stands still and lets enemies through until it is broken. */
@@ -262,11 +311,19 @@ const BOSS = {
     ogre: ["slam", "sweep", "charge", "summon", "pools"],
     warlord: ["sweep", "charge", "circles", "summon", "slam"],
     hexer: ["circles", "pools", "summon", "sweep", "slam"],
+    gravelord: ["slam", "summon", "pools", "sweep", "charge"],
+    lich: ["circles", "summon", "pools", "sweep", "slam"],
+    archdemon: ["charge", "sweep", "slam", "circles", "pools"],
+    pyrelord: ["pools", "circles", "slam", "charge", "sweep"],
   } as Record<string, BossPart[]>,
   names: {
     ogre: [["Grumblegut", "Mossback", "Old Thunderbelly", "Bonecruncher"], ["the Ogre King", "the Unwashed", "of the Keep"]],
     warlord: [["Captain Rustbucket", "Gnash", "Ironjaw", "Skullsplitter"], ["the Warlord", "the Bold", "of the Red Banner"]],
     hexer: [["Mother Mossmaw", "Wartnose", "Old Hex", "Granny Gristle"], ["the Bog Witch", "the Sly", "of the Crooked Staff"]],
+    gravelord: [["Old Rotgut", "Sir Mouldric", "Gravejaw", "The Unburied Duke"], ["the Gravelord", "of the Deep Vault", "the Restless"]],
+    lich: [["Archivist Null", "Mistress Hollowbone", "The Pale Abbot", "Candlewick"], ["the Lich", "of the Last Page", "the Unforgetting"]],
+    archdemon: [["Cindermaw", "Lord Scorch", "Ashhorn", "The Furnace Prince"], ["the Archdemon", "of the Ember Crown", "the Unquenched"]],
+    pyrelord: [["Mother Emberwick", "Kindlefinger", "The Coal Oracle", "Sootveil"], ["the Pyrelord", "of the Thousand Candles", "the Smiling"]],
   } as Record<string, string[][]>,
   /** Seconds between attacks in phases 1, 2 and 3. */
   gap: [2.4, 1.9, 1.5],
@@ -651,6 +708,8 @@ export class World {
 
   private get solo() { return this.players.size === 1; }
   private get level() { return Math.floor((this.floorNo - 1) / 5) + 1; }
+  /** The enemies of the level this floor is on. */
+  private get foes() { return LEVEL_FOES[Math.min(LEVEL_FOES.length, this.level) - 1]; }
   private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
@@ -1783,7 +1842,7 @@ export class World {
       // What some enemies leave behind: a molten elite's blast, a splitting elite's brood, a volatile room's burst.
       if (e.elite?.includes("molten")) this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: ELITE.molten.r, dur: ELITE.molten.warn, dmg: this.scaleDmg(ELITE.molten.dmg), room: e.room }));
       else if (this.mods[e.room] === "volatile") this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: MODS.volatile.r, dur: MODS.volatile.warn, dmg: this.scaleDmg(MODS.volatile.dmg), room: e.room }));
-      if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) this.spawnEnemy("slugling", e.x + (i ? 0.4 : -0.4), e.y, e.room);
+      if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) this.spawnEnemy(this.foes.small, e.x + (i ? 0.4 : -0.4), e.y, e.room);
     }
     if (by?.powers.has("boom") && !e.boss && !this.booming) {
       // Powderkeg Plate. One blast never sets off another.
@@ -2147,7 +2206,7 @@ export class World {
     }
     if (room.kind === "boss") {
       // One portal, one boss.
-      const type = pick(this.rng, ["ogre", "warlord", "hexer"] as const);
+      const type = pick(this.rng, this.foes.bosses);
       this.waves.set(room.id, { left: 0, size: 1, started: this.time, pending: 1 });
       this.telegraphs.push(this.newTelegraph({ shape: "portal", x: room.x + room.w / 2, y: room.y + room.h / 2, r: 1.6, dur: PORTAL * 1.5, spawn: type, room: room.id }));
       return;
@@ -2182,17 +2241,18 @@ export class World {
     const champion = this.rewards[room.id] === "champion";
     const second = w.left < this.wavesFor() + (mod === "third" ? 1 : 0);
     const types: EnemyType[] = [];
+    const F = this.foes;
     let spent = 0;
     const fill = (limit: number, choose: () => EnemyType) => { while (spent < limit - 0.25) { const t = choose(); types.push(t); spent += ENEMIES[t].cost; } };
-    if (mod === "stampede") fill(Math.max(6, budget), () => "orc");
-    else if (mod === "nest") fill(budget, () => (this.rng() < 0.65 ? "shaman" : "slugling"));
-    else if (mod === "portals") fill(budget * 0.5, () => (this.rng() < 0.4 ? "goblin" : this.rng() < 0.6 ? "slime" : "slugling"));
-    else if (mod === "swarm" && second) fill(budget * MODS.swarm, () => (this.rng() < 0.4 ? "slime" : "slugling"));
+    if (mod === "stampede") fill(Math.max(6, budget), () => F.charge);
+    else if (mod === "nest") fill(budget, () => (this.rng() < 0.65 ? F.cast : F.small));
+    else if (mod === "portals") fill(budget * 0.5, () => (this.rng() < 0.4 ? F.lunge : this.rng() < 0.6 ? F.big : F.small));
+    else if (mod === "swarm" && second) fill(budget * MODS.swarm, () => (this.rng() < 0.4 ? F.big : F.small));
     else {
       // Every wave has something that hangs back, so there is a choice of what to kill first.
-      if (budget >= 5) { types.push("shaman"); spent += ENEMIES.shaman.cost; }
+      if (budget >= 5) { types.push(F.cast); spent += ENEMIES[F.cast].cost; }
       // Mostly things that simply run at you; fewer that wind up an attack.
-      fill(champion ? budget * 0.8 : budget, () => { const roll = this.rng(); return budget - spent >= 3 && roll < 0.2 ? pick(this.rng, ["orc", "shaman"] as const) : roll < 0.4 ? "goblin" : roll < 0.7 ? "slime" : "slugling"; });
+      fill(champion ? budget * 0.8 : budget, () => { const roll = this.rng(); return budget - spent >= 3 && roll < 0.2 ? pick(this.rng, [F.charge, F.cast]) : roll < 0.4 ? F.lunge : roll < 0.7 ? F.big : F.small; });
     }
     w.left--; w.size = types.length; w.started = this.time; w.pending = types.length;
     // An ambush opens its portals right around one of the players, and faster.
@@ -2219,7 +2279,7 @@ export class World {
       const elite = [0, 1].slice(0, champion ? 2 : 1).map(() => traits.splice(int(this.rng, 0, traits.length - 1), 1)[0]);
       const at = this.spawnPoint(room);
       w.pending++; w.size++;
-      this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: champion ? 1.1 : 0.8, dur: PORTAL, spawn: pick(this.rng, ["orc", "goblin", "shaman"] as const), elite, champion, room: room.id }));
+      this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: champion ? 1.1 : 0.8, dur: PORTAL, spawn: pick(this.rng, [F.charge, F.lunge, F.cast]), elite, champion, room: room.id }));
     }
   }
 
@@ -2415,11 +2475,11 @@ export class World {
         // No warning: it hurts by running into you.
         if (dist > 0.25) this.walk(e, ...this.steer(e, t.x, t.y));
         this.touch(e);
-      } else if (e.type === "goblin") {
+      } else if (def.ai === "lunge") {
         if (dist <= LUNGE.start && canAttack) {
           this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, dur: def.warn * (e.elite || e.champion ? ELITE.warn : 1), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
         } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
-      } else if (e.type === "orc") {
+      } else if (def.ai === "charge") {
         if (dist <= CHARGE.start && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
           this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, dur: def.warn * (e.elite || e.champion ? ELITE.warn : 1), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
         } else if (dist > 2.5) this.walk(e, ...this.steer(e, t.x, t.y));
@@ -2450,7 +2510,7 @@ export class World {
     if (!w || others >= RIFT.cap * COUNT_BY_PLAYERS[this.partySize - 1]) return;
     const at = this.spawnPoint(this.floor.rooms[e.room], e.x, e.y, 1);
     w.pending++;
-    this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: 0.6, dur: PORTAL, spawn: pick(this.rng, ["slugling", "goblin", "slime"] as const), room: e.room, poor: true }));
+    this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: 0.6, dur: PORTAL, spawn: pick(this.rng, [this.foes.small, this.foes.lunge, this.foes.big]), room: e.room, poor: true }));
   }
 
   /** A fleeing imp heads for whichever corner of the room is furthest from the players. */
@@ -2532,7 +2592,7 @@ export class World {
       return;
     }
     const dx = t.x - e.x, dy = t.y - e.y;
-    if (e.type === "hexer") {
+    if (ENEMIES[e.type].blinks) {
       if (this.time >= b.blinkAt) {
         b.blinkAt = this.time + BOSS.hexer.blink;
         const at = this.spawnPoint(this.floor.rooms[e.room]);
@@ -2576,7 +2636,7 @@ export class World {
       for (let i = 0; i < s.base + this.partySize; i++) {
         const at = this.spawnPoint(this.floor.rooms[room], e.x, e.y, 4);
         if (w) w.pending++;
-        this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: 0.6, dur: s.warn, spawn: i % 2 ? "slime" : "slugling", room }));
+        this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: 0.6, dur: s.warn, spawn: i % 2 ? this.foes.big : this.foes.small, room }));
       }
       e.state = "rest"; e.until = this.time + s.warn;
     }
@@ -2766,7 +2826,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),

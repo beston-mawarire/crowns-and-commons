@@ -224,3 +224,21 @@ The numbers live at the top of `src/tower/sim.ts`.
   on the dome; Orbiting Hoard's coins come from kills.
 - **The story.** A run that has just begun opens with four lines (`LORE` in `client/tower/main.ts`). Any key or
   click moves on; Skip or Esc ends it.
+
+## Levels 2 and 3: step 5, first part (22 December 2026)
+
+- **The tower is 15 floors** (`LAST_FLOOR`): the Goblin Keep (1 to 5), the Restless Crypt (6 to 10) and the Ember
+  Crown (11 to 15), each with a boss on its fifth floor. A run is won at the top of floor 15.
+- **Each level has its own enemies** (`LEVEL_FOES`), one for each job in a wave: a lunger, a charger, a caster, a
+  big and a small one that hurt by touch. Crypt: skeleton, hollow, necromancer, frost zombie, tiny zombie. Crown:
+  wogol, chort, cultist, magma blob, emberling. Later ones are a little quicker and warn for less time, never under
+  0.65 seconds. Health and damage also grow 12% and 7% a floor, as before. Level 3 fights have three waves.
+- **Each level has its own bosses:** Gravelord and Lich in the crypt, Archdemon and Pyrelord in the crown. They are
+  built from the same attack parts as Level 1's, in a different order, with their own names.
+- **How an enemy fights** is now set by `ai` ("lunge" or "charge"; none means caster) and `blinks` in `ENEMIES`,
+  not by its name, so a new enemy is one line plus one line of art in `ENEMY_ART` (same order as `ENEMY_TYPES`).
+- **Legendaries are held back by level** (`legendLevel`): 43 on Level 1, 74 more from Level 2, the last 15 on Level 3.
+- **Look:** the same tiles with a blue wash in the crypt and a red one in the crown. The level's name shows on its
+  first floor. The shared experience bar now reads "Party level" so it is not mistaken for the tower's level.
+- **Still to do in step 5:** Mythics, challenge rooms, hidden rooms, par times, seeds you can share, level music
+  and fuller sound. Nobody has played Levels 2 and 3 through; their numbers are untested.

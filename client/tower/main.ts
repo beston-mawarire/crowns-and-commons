@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
@@ -41,6 +41,22 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
   { sprite: "imp", r: 0.35, zoom: 1, two: true },
   // A rift is drawn by hand (see drawRift); this entry only gives its size.
   { sprite: "imp", r: 0.8, zoom: 1.2, two: true },
+  // Level 2, the Restless Crypt: skeleton, hollow, necromancer, frost zombie, tiny zombie, and its two bosses.
+  { sprite: "skelet", r: 0.4, zoom: 1, two: true },
+  { sprite: "pumpkin_dude", r: 0.45, zoom: 1.1, two: true },
+  { sprite: "necromancer", r: 0.4, zoom: 1, two: false },
+  { sprite: "ice_zombie", r: 0.42, zoom: 1.15, two: false },
+  { sprite: "tiny_zombie", r: 0.3, zoom: 1, two: true },
+  { sprite: "big_zombie", r: 1.0, zoom: 1.3, two: true },
+  { sprite: "necromancer", r: 0.8, zoom: 2.3, two: false },
+  // Level 3, the Ember Crown: wogol, chort, cultist, magma blob, emberling, and its two bosses.
+  { sprite: "wogol", r: 0.4, zoom: 1, two: true },
+  { sprite: "chort", r: 0.45, zoom: 1.15, two: true },
+  { sprite: "doc", r: 0.4, zoom: 1, two: true },
+  { sprite: "muddy", r: 0.42, zoom: 1.15, two: false },
+  { sprite: "imp", r: 0.3, zoom: 0.8, two: true },
+  { sprite: "big_demon", r: 1.0, zoom: 1.3, two: true },
+  { sprite: "chort", r: 0.8, zoom: 2.3, two: true },
 ];
 /** The place of a rift in the list of enemy kinds. */
 const RIFT_TYPE = 9;
@@ -129,6 +145,8 @@ const S = {
   ups: { area: 0, cd: 0, dur: 0 } as Record<UpId, number>,
   /** The party's shared level and experience. */
   xp: { xp: 0, need: 40, lv: 1, max: 0 },
+  /** When each level's name was last shown, so a reconnect does not show it again. */
+  levelShown: new Map<number, number>(),
   /** The run whose story has been shown, so it shows once. */
   loreFor: 0,
   /** Coins circling a player after a kill (Orbiting Hoard): until when. */
@@ -294,7 +312,9 @@ function onMessage(m: any) {
 
 function loadFloor(m: any) {
   S.floor = makeFloor(m.seed, m.no);
-  S.map = paintFloor(S.floor);
+  S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
+  // The first floor of each level says where you are.
+  if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
   S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.mods = m.mods ?? []; S.clearedAt.clear();
   S.chests = new Map((m.chests ?? []).map((c: any) => [c.id, c])); S.opened.clear();
@@ -382,7 +402,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
     else if (ev.k === "dropx") S.drops.delete(ev.id);
     else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
-    else if (ev.k === "level") { banner(`Level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
+    else if (ev.k === "level") { banner(`Party level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
     else if (ev.k === "up") S.areas.set(ev.id, ev.area);
     else if (ev.k === "slot") { if (!S.slot || S.slot.said || ev.id !== S.me) S.slot = { reels: ev.reels, t0: performance.now(), said: ev.id !== S.me }; sfx("lock", 0.4, 1.6); }
     else if (ev.k === "hold") { if (S.fight) S.fight.hold = ev.p; }
@@ -648,7 +668,8 @@ const GUIDE: [string, string][] = [
   ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
   ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
   ["The forge", "An orange chest. It makes one piece you already wear better."],
-  ["Levels", "The whole party shares the purple bar at the top. When it fills, everyone picks one small upgrade to their abilities: wider, quicker or longer."],
+  ["The tower", "Three levels of five floors: the Goblin Keep, the Restless Crypt and the Ember Crown. Each has its own enemies and a boss on its fifth floor. New kinds of Legendary turn up on each level."],
+  ["Party level", "The whole party shares the purple bar at the top. When it fills, everyone picks one small upgrade to their abilities: wider, quicker or longer."],
   ["Doors and the map", "A door's badge shows the chest behind it. A red spark means the fight has a twist; its name shows when the doors shut. Two doors side by side with different chests are a fork: take one and the other seals."],
   ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
   ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
@@ -873,7 +894,7 @@ function renderBag() {
   }).join("")}</div>
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
-  <h3>Level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
+  <h3>Party level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
@@ -1831,7 +1852,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     : fight.m === "ring" ? "Stay inside the ring" : "";
   // The party's level, and my blessings with the fights each has left.
   $("#xpfill").style.width = `${S.xp.max ? 100 : Math.min(100, (S.xp.xp / S.xp.need) * 100)}%`;
-  const lv = S.xp.max ? `Level ${S.xp.lv} (top)` : `Level ${S.xp.lv}`;
+  const lv = S.xp.max ? `Party level ${S.xp.lv} (top)` : `Party level ${S.xp.lv}`;
   if ($("#xptext").textContent !== lv) $("#xptext").textContent = lv;
   const chips = S.bless.map((b) => `<li title="${BLESSINGS[b.id].text}"><b>${BLESSINGS[b.id].name}</b> ${b.left}</li>`).join("");
   if (chips !== blessHtml) $("#bless").innerHTML = blessHtml = chips;
