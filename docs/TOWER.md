@@ -151,3 +151,22 @@ The numbers live at the top of `src/tower/sim.ts`.
   one of three cards: abilities cover 5% more ground, recharge 5% faster, or last 5% longer (basic attacks are not
   abilities). The top level is 13, so twelve picks of one kind is 60%. Expect about five levels in the first five floors.
 - **Local testing only:** `{t:"start", xp, gold}` start with experience and gold.
+
+## Keys and gambles: step 4c (22 December 2026)
+
+- **Secret keys** (50 gold at the first shop, 55 at the peddler, carry 3). A teal **secret chest** stands in the reward
+  room behind about half the bosses (always after a herald) and beside the small chest on about a quarter of other
+  floors. A key opens it for gold and a pick of Rare gear or better.
+- **Chaos orbs** (same prices, carry 3). Press G at an unopened blue gear chest, a champion's chest or your boss chest
+  (`{t:"orb"}`). `CHAOS` has the odds: Dust 25% (the chest is empty), Ascend 35% (one rarity better), Bounty 20%
+  (a second pick, Rare or better, and more gold), Chaos-touched 12% (a strong bonus and a drawback on every piece),
+  Jackpot 8% (all Legendary, bonuses at their strongest).
+- **Herald keys** (100 gold, peddler only, carry 1). Press G at either end of the corridor to the boss, before the
+  fight (`{t:"herald"}`). The herald has 60% more health, a fourth attack and 15% less rest between attacks. Its boss
+  chest gives two picks each, each with an even chance of being all Legendary; a secret chest is certain; the results
+  screen says "Herald slain". It is worth 45 experience, not 30.
+- **Gear for a friend.** With more than one player, the gear screen (I) has "Put down for a friend" under each piece
+  (`{t:"drop", slot}`). Anyone takes it with F; what they wore in that slot is left in its place. Not during a fight.
+  Dropped gear stays on its floor and is saved with the run.
+- **Local testing only:** `{t:"start", kit:1}` starts with 3 keys, 3 orbs and a herald key; `boss:1` now starts
+  outside the boss's door (use with `open:1`).

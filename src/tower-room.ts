@@ -149,6 +149,9 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "chan") return void (m.k in ABILITY && w.channel(pid, m.k, !!m.on));
       if (m.t === "roll") return w.roll(pid);
       if (m.t === "act") return w.act(pid);
+      if (m.t === "orb") return w.orb(pid);
+      if (m.t === "herald") return w.herald(pid);
+      if (m.t === "drop") return m.slot === "weapon" || m.slot === "offhand" || m.slot === "armour" ? w.drop(pid, m.slot) : undefined;
       if (m.t === "pot") return w.potion(pid, m.k === "mp" ? "mp" : "hp");
       if (m.t === "buy") return w.buy(pid, String(m.item));
       if (m.t === "pick") return w.pick(pid, +m.id, Math.floor(+m.i));
@@ -210,6 +213,7 @@ export class TowerRoom extends DurableObject<Env> {
       // Developer's machine only: start with some experience and gold, for looking at level-ups, shrines and slot machines.
       if (dev && m.xp > 0) (this.world as unknown as { gainXp(n: number): void }).gainXp(+m.xp);
       if (dev && m.gold > 0) for (const p of this.world.players.values()) p.gold = +m.gold;
+      if (dev && m.kit) for (const p of this.world.players.values()) { p.keys = 3; p.orbs = 3; p.heraldKeys = 1; }
       this.world.newFloor = false;
       const floor = JSON.stringify(this.world.full());
       this.broadcastLobby();

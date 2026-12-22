@@ -113,7 +113,7 @@ kbd { font: 700 13px "Baloo 2", sans-serif; background: #fffaf0; border: 2px sol
 .flask.small { width: 32px; height: 32px; background-size: 1024px auto; background-position: -672px -672px; }
 .coin { display: inline-block; width: 18px; height: 21px; background: url(/tower/atlas.png) -867px -1155px / 1536px auto; image-rendering: pixelated; }
 
-#toast, #lost { position: fixed; left: 50%; top: 82px; transform: translateX(-50%); background: var(--ink); color: var(--parchment); font-weight: 700; border-radius: 12px; padding: 6px 18px; z-index: 5; pointer-events: none; }
+#toast, #lost { position: fixed; left: 50%; top: 168px; transform: translateX(-50%); background: var(--ink); color: var(--parchment); font-weight: 700; border-radius: 12px; padding: 6px 18px; z-index: 5; pointer-events: none; }
 #lost { top: auto; bottom: 110px; background: var(--red); }
 @media (max-width: 700px) { #seats { grid-template-columns: repeat(2, 1fr); } }
 
@@ -138,7 +138,7 @@ kbd { font: 700 13px "Baloo 2", sans-serif; background: #fffaf0; border: 2px sol
 /* Gold, boss, shop */
 .purse { display: flex; align-items: center; gap: 6px; font-weight: 700; line-height: 1; }
 .slot.active { background: #fff6d6; box-shadow: 0 4px 0 var(--ink), 0 0 0 4px var(--gold); }
-#bossbar { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); width: min(560px, 50vw); text-align: center; pointer-events: none; }
+#bossbar { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); width: min(560px, 50vw); text-align: center; pointer-events: none; }
 #bossbar b { font: 900 30px/1.1 "Grenze Gotisch", serif; color: var(--parchment); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 #bossbar .meter { height: 20px; }
 #bossbar .meter span { background: #b0306a; transition: width 0.15s; }
@@ -178,3 +178,6 @@ button.lootcard:focus-visible { outline: 4px solid var(--blue); outline-offset: 
 #xptext { position: absolute; inset: 0; text-align: center; color: var(--parchment); font: 700 15px/18px "Baloo 2", sans-serif; }
 #bless { position: absolute; left: 16px; bottom: 112px; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 #bless li { background: #8e4fd0; color: #fff; border: 2px solid var(--ink); border-radius: 9px; padding: 1px 9px; font: 500 13px "Baloo 2", sans-serif; width: max-content; }
+#carry { font: 500 13px "Baloo 2", sans-serif; color: var(--ink); opacity: .8; }
+.lootcard .give { margin-top: 8px; font-size: 13px; padding: 2px 10px; }
+.crown { color: #b8741a; }

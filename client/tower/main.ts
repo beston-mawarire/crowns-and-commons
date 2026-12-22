@@ -2,8 +2,8 @@
 // Keyboard and mouse only. The server decides what happens; this file moves your own
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
-import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
+import { CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
@@ -119,6 +119,10 @@ const S = {
   /** What each room pays, your gear and Sigils, and rewards waiting for you to choose. */
   rewards: [] as (RewardKind | "")[],
   mods: [] as (RoomMod | "")[],
+  /** This floor's locked secret chest, whether the boss is a herald, and gear friends have put down. */
+  secret: null as null | { x: number; y: number; room: number },
+  herald: false,
+  drops: new Map<number, { x: number; y: number; item: Item }>(),
   /** What this floor's shrine offers, the blessings on me, and my level-up upgrades. */
   offers: [] as Offer[],
   bless: [] as { id: BlessId; left: number }[],
@@ -142,7 +146,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -214,7 +218,7 @@ function renderLobby() {
   if (over) {
     const r = S.result;
     res.innerHTML = `<h2>${r.how === "won" ? "The tower is yours" : r.how === "left" ? "The climb was called off" : "The party fell"}</h2>
-      <p>${r.how === "won" ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `You reached floor ${r.floor} of ${S.lastFloor} in ${fmtTime(r.ms)}.`}</p>
+      <p>${r.how === "won" ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `You reached floor ${r.floor} of ${S.lastFloor} in ${fmtTime(r.ms)}.`}${r.players[0]?.heralds ? ` <b class="crown">Herald slain${r.players[0].heralds > 1 ? ` ×${r.players[0].heralds}` : ""}.</b>` : ""}</p>
       <table><tr><th></th><th>Damage</th><th>Kills</th><th>Healed</th><th>Soaked</th><th>Downs</th><th>Revives</th><th>Gold</th></tr>
       ${r.players.map((p: any) => `<tr><td>${esc(p.name)}, ${CLASSES[p.cls as ClassId]?.name ?? ""}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.healed ?? 0}</td><td>${p.taken}</td><td>${p.downs}</td><td>${p.revives}</td><td>${p.gold ?? 0}</td></tr>`).join("")}</table>`;
   }
@@ -225,7 +229,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -289,6 +293,9 @@ function loadFloor(m: any) {
   S.looks = new Map(Object.entries(m.looks ?? {}));
   S.fight = m.fights?.[0] ?? null;
   S.offers = m.offers ?? [];
+  S.secret = m.secret ?? null;
+  S.herald = !!m.herald;
+  S.drops = new Map((m.drops ?? []).map((d: any) => [d.id, d]));
   if (m.xp) S.xp = m.xp;
   S.areas = new Map(Object.entries(m.areas ?? {}));
   S.slot = null;
@@ -357,6 +364,9 @@ function onSnapshot(m: any) {
     else if (ev.k === "look") S.looks.set(ev.id, ev.w);
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
+    else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
+    else if (ev.k === "dropx") S.drops.delete(ev.id);
+    else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
     else if (ev.k === "level") { banner(`Level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
     else if (ev.k === "up") S.areas.set(ev.id, ev.area);
     else if (ev.k === "slot") { if (!S.slot || S.slot.said || ev.id !== S.me) S.slot = { reels: ev.reels, t0: performance.now(), said: ev.id !== S.me }; sfx("lock", 0.4, 1.6); }
@@ -379,6 +389,11 @@ function onSnapshot(m: any) {
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
       else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
       else if (ev.k === "opened") S.opened = new Set(ev.ids);
+      else if (ev.k === "chaos") {
+        banner(ev.name); toast(`Chaos orb: ${ev.text}`);
+        S.flash = { t0: performance.now(), colour: ev.id === "dust" ? "#3b2a4a" : "#8e4fd0" }; S.shake = Math.max(S.shake, 5);
+        sfx(ev.id === "dust" ? "die" : "smite", 0.9, ev.id === "dust" ? 0.5 : 1.2);
+      }
       else if (ev.k === "bless") {
         S.bless = ev.list;
         if (ev.got) { toast(`Blessed: ${BLESSINGS[ev.got as BlessId].name}. ${BLESSINGS[ev.got as BlessId].text} for ${ev.list.find((b: any) => b.id === ev.got)?.left} fights.`); sfx("aegis", 0.6); }
@@ -534,6 +549,7 @@ addEventListener("keydown", (e) => {
   else if (k === "1") send({ t: "pot", k: "hp" });
   else if (k === "2") send({ t: "pot", k: "mp" });
   else if (k === "f") interact();
+  else if (k === "g") special();
   else if (k === "i") openBag(!S.bag);
   else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
 });
@@ -585,6 +601,9 @@ const SHOP_ITEMS: Record<string, { name: string; text: string; icon: string }> =
   hp: { name: "Health potion", text: "Heals 35%. Key 1.", icon: "flask red" },
   mp: { name: "Mana potion", text: "Restores half your mana. Key 2.", icon: "flask blue" },
   feather: { name: "Phoenix Feather", text: "Gets you back up once, by itself.", icon: "flask yellow" },
+  key: { name: "Secret Key", text: "Opens a locked secret chest: gold and a pick of Rare gear or better.", icon: "flask yellow" },
+  orb: { name: "Chaos Orb", text: "Press G at an unopened gear or boss chest. It may turn to dust, or come out far better.", icon: "flask blue" },
+  herald: { name: "Herald Key", text: "Press G at the boss's door. A harder boss for everyone, and a much better reward room.", icon: "flask red" },
 };
 
 function nearShop() {
@@ -629,7 +648,7 @@ function renderShop() {
     return;
   }
   if (!shop || !you) return;
-  const have: Record<string, string> = { hp: `${you.pot}/${POTION.max}`, mp: `${you.mpot}/${POTION.max}`, feather: you.feather ? "1/1" : "0/1" };
+  const have: Record<string, string> = { hp: `${you.pot}/${POTION.max}`, mp: `${you.mpot}/${POTION.max}`, feather: you.feather ? "1/1" : "0/1", key: `${you.keys ?? 0}/${CARRY.key}`, orb: `${you.orbs ?? 0}/${CARRY.orb}`, herald: `${you.hkeys ?? 0}/${CARRY.herald}` };
   const html = `<h2>${shop.kind === "peddler" ? "The peddler" : "The gatekeeper's stall"}</h2><p class="note">You have <b>${you.gold} gold</b>.</p>` +
     Object.entries(SHOP[shop.kind]).map(([item, price]) => {
       const it = SHOP_ITEMS[item];
@@ -643,8 +662,39 @@ function renderShop() {
 }
 
 /** The F key: trade if a shopkeeper is close, otherwise open a chest. */
+/** An unopened chest a chaos orb would work on, if I am standing at one. */
+function orbTarget(): boolean {
+  const c = nearChest();
+  if (c && !S.opened.has(c.id) && (c.kd === "gear" || c.kd === "champion")) return true;
+  const b = S.floor?.bossChest;
+  return !!b && near2(b) && !S.you?.bchest && S.rooms[b.room] !== 3;
+}
+/** Am I at the boss's door, with the boss still asleep and no herald called yet? */
+function heraldSpot(): boolean {
+  const f = S.floor;
+  if (!f?.boss || S.herald || S.rooms[f.boss.room] !== 0) return false;
+  return doorsInto(f, f.boss.room).some((d) => Math.hypot(S.x - d.x, S.y - d.y) <= 6);
+}
+/** The drop I am standing on, if any. */
+function nearDrop() {
+  for (const [id, d] of S.drops) if (near2(d, 1.5)) return { id, ...d };
+  return null;
+}
+
+/** G: use a chaos orb on the chest in front of you, or a herald key at the boss's door. */
+function special() {
+  const you = S.you;
+  if (!you || myRow()?.[6] !== 0) return;
+  if ((you.orbs ?? 0) > 0 && orbTarget()) return void send({ t: "orb" });
+  if ((you.hkeys ?? 0) > 0 && heraldSpot()) return void send({ t: "herald" });
+  if ((you.orbs ?? 0) > 0) toast("Stand at an unopened gear chest or boss chest to use a chaos orb");
+  else if ((you.hkeys ?? 0) > 0) toast("Use the herald key at the boss's door");
+}
+
 function interact() {
   if (S.shop) return openShop(false);
+  // Gear a friend put down comes first, even beside a shop.
+  if (nearDrop() && !fighting()) return void send({ t: "act" });
   if (nearShop() || nearShrine()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   // A chest you have opened but not chosen from opens again.
@@ -710,12 +760,13 @@ function renderBag() {
   const totals = st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k]).map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "";
   $("#bag").innerHTML = `<h2>Your gear</h2><div class="cards">${slots.map((sl) => {
     const it = S.gear[sl];
-    return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
+    return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
   <h3>Sigils, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Sigil of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   <h3>Level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Blessings</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
+  for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
 }
 
 // ---------- your abilities ----------
@@ -1202,6 +1253,19 @@ function drawProps(f: Floor, now: number) {
     ctx.drawImage(img, Math.round(cx - 8 * scale * zoom), Math.round(cy - 16 * scale * zoom), 16 * scale * zoom, 16 * scale * zoom);
   };
   if (f.chest && S.seen.has(f.chest.room)) chest(f.chest.x, f.chest.y, "lesser", !!S.you?.chest, 1.15);
+  if (S.secret && S.seen.has(S.secret.room)) {
+    // The secret chest: teal, with a keyhole until you have opened it.
+    chest(S.secret.x, S.secret.y, "secret", !!S.you?.sec, 1.3);
+    if (!S.you?.sec) { const [kx, ky] = toScreen(S.secret.x, S.secret.y + 0.4); ctx.fillStyle = "#f2b33d"; ctx.beginPath(); ctx.arc(kx, ky - px * 0.55, scale * 2.2, 0, 7); ctx.fill(); ctx.fillRect(kx - scale, ky - px * 0.55, scale * 2, scale * 4); }
+  }
+  for (const d of S.drops.values()) {
+    // Gear on the floor: its rarity's colour in a ring, and a bobbing sword, shield or helmet.
+    const [dx, dy] = toScreen(d.x, d.y), colour = ["#8a7a66", "#3a6fd8", "#f2b33d", "#e8742c"][d.item.rarity];
+    ctx.beginPath(); ctx.ellipse(dx, dy + px * 0.2, px * 0.5, px * 0.2, 0, 0, 7); ctx.fillStyle = colour + "66"; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = colour; ctx.stroke();
+    const bob = Math.sin(now / 300) * scale * 2;
+    if (d.item.slot === "weapon") spriteTurned(ctx, d.item.look || "weapon_regular_sword", dx, dy + bob, scale, Math.PI / 5, 8);
+    else sprite(ctx, d.item.slot === "offhand" ? "flask_big_blue" : "crate", dx, dy + px * 0.2 + bob, scale * (d.item.slot === "offhand" ? 0.9 : 0.8));
+  }
   for (const [id, c] of S.chests) chest(c.x, c.y, c.kd, S.opened.has(id) && !S.pending.some((x) => x.chest === id), c.kd === "champion" ? 1.5 : 1.3);
   if (f.bossChest && S.seen.has(f.bossChest.room)) {
     // The boss's chest: big, gold, and glowing until you have opened it.
@@ -1633,6 +1697,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if ($("#xptext").textContent !== lv) $("#xptext").textContent = lv;
   const chips = S.bless.map((b) => `<li title="${BLESSINGS[b.id].text}"><b>${BLESSINGS[b.id].name}</b> ${b.left}</li>`).join("");
   if (chips !== blessHtml) $("#bless").innerHTML = blessHtml = chips;
+  const carry = [you.keys ? `${you.keys} ${you.keys === 1 ? "key" : "keys"}` : "", you.orbs ? `${you.orbs} ${you.orbs === 1 ? "orb" : "orbs"}` : "", you.hkeys ? "herald key" : ""].filter(Boolean).join(", ");
+  if ($("#carry").textContent !== carry) $("#carry").textContent = carry;
   const goalEl = $("#goal");
   if (goalEl.textContent !== goal) goalEl.textContent = goal;
   goalEl.hidden = !goal;
@@ -1672,7 +1738,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
   else if (state === 2) text = "You will return at the next floor.";
   else if (S.shop || S.picking) text = "";
+  else if (nearDrop() && !fighting()) text = `Press F to take ${nearDrop()!.item.name}`;
   else if (nearShop()) text = "Press F to trade";
+  else if (near(S.secret) && !you.sec && S.rooms[S.secret!.room] !== 3) text = (you.keys ?? 0) > 0 ? "Press F to unlock the secret chest" : "A secret chest. It takes a secret key from a shop.";
+  else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
+  else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
   else if (nearSlots()) text = `Press F to spin for ${slotPrice(S.floorNo)} gold`;
   else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";

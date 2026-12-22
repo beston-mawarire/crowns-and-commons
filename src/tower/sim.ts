@@ -9,9 +9,9 @@
 //  - an enemy's attack is judged against the player's last reported position, and a roll
 //    the player saw succeed, succeeds.
 
-import { blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
+import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
-import { EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -156,8 +156,8 @@ const FEATHER_HP = 0.4;
 export const START_GOLD = 60;
 /** What each shop sells, and for how much. */
 export const SHOP: Record<"entrance" | "peddler", Record<string, number>> = {
-  entrance: { hp: 25, mp: 20 },
-  peddler: { hp: 30, mp: 25, feather: 120 },
+  entrance: { hp: 25, mp: 20, key: 50, orb: 50 },
+  peddler: { hp: 30, mp: 25, key: 55, orb: 55, feather: 120, herald: 100 },
 };
 /** Gold: per point of an enemy's cost, in a lesser chest, in a boss's purse and in a boss chest. */
 const GOLD = { perCost: [0.5, 1.1], chest: [15, 30], boss: 100, bossChest: 60 };
@@ -244,6 +244,9 @@ const REFILL_AT = 2;
 /** How close you must stand to a shrine or a slot machine to use it, and the seconds between spins. */
 export const SHRINE = { reach: 2.5 };
 export const SLOTS = { reach: 2.5, wait: 1.4 };
+/** How close you must stand to gear on the floor to take it, and to the boss's door to use a herald key. */
+const DROP_REACH = 1.5;
+const HERALD_REACH = 6;
 /** A reward chest: how close you must stand to open it. */
 const CHEST_REACH = 1.8;
 
@@ -336,6 +339,12 @@ export interface Player {
   cursed: boolean;
   /** Has traded at this floor's shrine. */
   shrineUsed: boolean;
+  /** Secret keys, chaos orbs and herald keys carried. */
+  keys: number;
+  orbs: number;
+  heraldKeys: number;
+  /** Has opened this floor's secret chest. */
+  gotSecret: boolean;
   /** Blessings in force, and the fights each has left. */
   bless: { id: BlessId; left: number }[];
   /** How many times each level-up upgrade has been picked. */
@@ -411,7 +420,7 @@ interface Enemy {
   sieger?: boolean;
   /** A rift's next enemy. */
   nextSpawn?: number;
-  boss?: { name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number };
+  boss?: { herald?: boolean; name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number };
 }
 
 interface Telegraph {
@@ -461,8 +470,11 @@ export interface Save {
   ms0: number;
   level?: number;
   xp?: number;
+  heraldOn?: boolean;
+  heralds?: number;
+  drops?: { id: number; x: number; y: number; item: Item }[];
   cleared: number[];
-  players: { bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -519,6 +531,13 @@ export class World {
   /** The party's shared level and the experience toward the next one. */
   partyLevel = 1;
   xp = 0;
+  /** A locked chest that takes a secret key, on some floors. */
+  secret: { x: number; y: number; room: number } | null = null;
+  /** A herald key has been used on this floor's boss; and how many heralds the party has beaten. */
+  heraldOn = false;
+  heralds = 0;
+  /** Gear a player has put down for a friend. */
+  drops: { id: number; x: number; y: number; item: Item }[] = [];
   /** What this floor's shrine offers. */
   offers: Offer[] = [];
 
@@ -538,7 +557,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
@@ -565,7 +584,9 @@ export class World {
   toBossDoor() {
     const boss = this.floor.boss;
     if (!boss) return;
-    const at = this.floor.rooms[boss.room].doors[0];
+    // Just outside the boss's door, in the room before it, so the boss is still asleep.
+    const inner = this.floor.rooms[boss.room].doors[0];
+    const at = this.floor.rooms[inner.to].doors.find((d) => d.to === boss.room) ?? inner;
     for (const p of this.players.values()) this.teleport(p, at.x, at.y);
   }
 
@@ -692,7 +713,7 @@ export class World {
   private xpEvent() { return { k: "xp", xp: Math.round(this.xp * 10) / 10, need: xpNeed(this.level), lv: this.partyLevel, max: this.partyLevel >= LEVEL_MAX ? 1 : 0 }; }
 
   /** Pay a player a reward of some kind. Gear and Sigils wait for the player to choose; gold is paid at once. */
-  private grant(p: Player, kind: RewardKind, atLeast: Rarity = 0, chest = 0): void {
+  private grant(p: Player, kind: RewardKind, atLeast: Rarity = 0, chest = 0, twist?: ChaosId): void {
     const gold = (n: number) => Math.round(n * (1 + p.st.fortune / 100));
     if (kind === "mystery") {
       const roll = this.rng();
@@ -720,7 +741,12 @@ export class World {
     else {
       // Everyone is offered one Legendary by the end of floor 2; a boss is generous too.
       const force = (this.floorNo >= 2 && !p.sawLegend) || (kind === "boss" && this.rng() < 0.3);
-      const cards = gearCards(this.rng, p.cls, this.floorNo, kind === "boss" || kind === "champion" ? 2 : atLeast, force);
+      let floor = this.floorNo, least = (kind === "boss" || kind === "champion" ? Math.max(2, atLeast) : atLeast) as Rarity;
+      // A chaos orb's better outcomes.
+      if (twist === "ascend") least = Math.min(3, least + 1) as Rarity;
+      if (twist === "jackpot") { least = 3; floor = this.floorNo - ((this.floorNo - 1) % 5) + 4; }
+      let cards = gearCards(this.rng, p.cls, floor, least, force);
+      if (twist === "touched") cards = cards.map((c) => (c.kind === "gear" ? { kind: "gear" as const, item: chaosItem(this.rng, c.item) } : c));
       if (cards.some((c) => c.kind === "gear" && c.item.rarity === 3)) p.sawLegend = true;
       p.pending.push({ id: this.nextId++, what: "gear", cards, gold: alt, chest });
     }
@@ -811,12 +837,31 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
+    // Gear a friend put down: take it, and leave what you wore in that slot in its place.
+    const drop = this.drops.find((d) => Math.hypot(p.x - d.x, p.y - d.y) <= DROP_REACH);
+    if (drop && !this.locked.size) {
+      const old = p.gear[drop.item.slot];
+      p.gear[drop.item.slot] = drop.item;
+      this.recalc(p);
+      this.events.push({ k: "dropx", id: drop.id });
+      if (old) { drop.item = old; drop.id = this.nextId++; this.events.push(this.dropEvent(drop)); } else this.drops.splice(this.drops.indexOf(drop), 1);
+      return;
+    }
     // A reward chest left by a cleared room: each player opens it for their own reward.
     const chest = this.chests.find((c) => !c.opened.includes(id) && Math.hypot(p.x - c.x, p.y - c.y) <= CHEST_REACH);
     if (chest) {
       chest.opened.push(id);
       this.tell(id, { k: "opened", ids: this.chests.filter((c) => c.opened.includes(id)).map((c) => c.id) });
       return this.grant(p, chest.kind, chest.best ?? 0, chest.id);
+    }
+    if (near(this.secret) && !p.gotSecret && this.roomState[this.secret!.room] !== 3) {
+      if (p.keys < 1) return void this.tell(id, { k: "shop", ok: 0, text: "Locked. It takes a secret key; shops sell them." });
+      p.keys--;
+      p.gotSecret = true;
+      const n = Math.round((30 + 10 * this.floorNo) * (1 + p.st.fortune / 100));
+      p.gold += n;
+      this.tell(id, { k: "loot", text: `${n} gold in the secret chest` });
+      return this.grant(p, "gear", 2, -5);
     }
     if (near(f.chest) && !p.gotChest) {
       p.gotChest = true;
@@ -831,8 +876,70 @@ export class World {
       p.potions = Math.min(POTION.max, p.potions + 1);
       p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: `${GOLD.bossChest} gold and a potion of each kind` });
-      this.grant(p, "boss", 2, -2);
+      // A herald's reward room: two picks each, and each has an even chance of being all Legendary.
+      for (let i = 0; i < (this.heraldOn ? 2 : 1); i++) this.grant(p, "boss", this.heraldOn && this.rng() < HERALD.legendary ? 3 : 2, -2);
     }
+  }
+
+  private dropEvent(d: { id: number; x: number; y: number; item: Item }) { return { k: "drop", id: d.id, x: round2(d.x), y: round2(d.y), item: d.item }; }
+
+  /** Put a piece of gear you wear on the floor, for a friend to pick up. Not in the middle of a fight. */
+  drop(id: string, slot: Slot) {
+    const p = this.players.get(id);
+    const item = p?.gear[slot];
+    if (!p || p.state !== "alive" || !item || this.locked.size) return;
+    delete p.gear[slot];
+    this.recalc(p);
+    const d = { id: this.nextId++, x: p.x, y: p.y, item };
+    this.drops.push(d);
+    this.events.push(this.dropEvent(d));
+  }
+
+  /**
+   * Use a chaos orb on a chest of gear before opening it: a blue gear chest, a champion's chest or your boss chest.
+   * A quarter of the time the chest turns to dust; the rest of the time it is better than it was.
+   */
+  orb(id: string) {
+    const p = this.players.get(id);
+    const f = this.floor;
+    if (!p || p.state !== "alive" || p.orbs < 1) return;
+    const chest = this.chests.find((c) => !c.opened.includes(id) && (c.kind === "gear" || c.kind === "champion") && Math.hypot(p.x - c.x, p.y - c.y) <= CHEST_REACH);
+    const boss = !chest && !!f.bossChest && Math.hypot(p.x - f.bossChest.x, p.y - f.bossChest.y) <= 1.8 && !p.gotBossChest && this.roomState[f.bossChest.room] !== 3;
+    if (!chest && !boss) return void this.tell(id, { k: "shop", ok: 0, text: "Stand at an unopened gear chest or boss chest to use a chaos orb." });
+    p.orbs--;
+    let roll = this.rng(), twist = CHAOS[0];
+    for (const c of CHAOS) { if (roll < c.chance) { twist = c; break; } roll -= c.chance; }
+    this.tell(id, { k: "chaos", id: twist.id, name: twist.name, text: twist.text });
+    const gold = Math.round((boss ? GOLD.bossChest : 20 + 8 * this.floorNo) * (1 + p.st.fortune / 100));
+    if (chest) { chest.opened.push(id); this.tell(id, { k: "opened", ids: this.chests.filter((c) => c.opened.includes(id)).map((c) => c.id) }); } else p.gotBossChest = true;
+    if (twist.id === "dust") return;
+    if (boss) { p.gold += gold; p.potions = Math.min(POTION.max, p.potions + 1); p.manaPots = Math.min(POTION.max, p.manaPots + 1); }
+    const kind = chest ? chest.kind : "boss", at = chest ? chest.id : -2, least = chest?.best ?? 0;
+    this.grant(p, kind, least, at, twist.id);
+    if (boss && this.heraldOn) this.grant(p, "boss", this.rng() < HERALD.legendary ? 3 : 2, at);
+    if (twist.id === "bounty") { p.gold += gold; this.grant(p, "gear", 2, at); this.tell(id, { k: "loot", text: `${gold} more gold` }); }
+  }
+
+  /**
+   * Use a herald key at the boss's door, before the fight: the boss comes as a herald, for the whole party.
+   * It has more health, a fourth attack and less rest; its reward room has two picks each and a secret chest.
+   */
+  herald(id: string) {
+    const p = this.players.get(id);
+    const f = this.floor;
+    if (!p || p.state !== "alive" || p.heraldKeys < 1 || !f.boss || this.heraldOn || this.roomState[f.boss.room] !== 0) return;
+    if (!doorsInto(f, f.boss.room).some((d) => Math.hypot(p.x - d.x, p.y - d.y) <= HERALD_REACH)) return void this.tell(id, { k: "shop", ok: 0, text: "Use a herald key at the boss's door." });
+    p.heraldKeys--;
+    this.heraldOn = true;
+    if (!this.secret && f.bossChest) this.secret = this.secretSpot();
+    this.events.push({ k: "herald", by: p.name, secret: this.secret });
+  }
+
+  /** Where this floor's secret chest would stand: beside the boss chest, or beside the small chest. */
+  private secretSpot() {
+    const f = this.floor;
+    if (f.bossChest) return { x: f.elevator.x + 4, y: f.elevator.y, room: f.bossChest.room };
+    return f.chest ? { x: f.chest.x + 3, y: f.chest.y, room: f.chest.room } : null;
   }
 
   /** Buy from the shopkeeper on this floor. */
@@ -856,11 +963,11 @@ export class World {
     }
     const price = SHOP[shop.kind][item];
     if (price === undefined) return;
-    const full = item === "hp" ? p.potions >= POTION.max : item === "mp" ? p.manaPots >= POTION.max : p.feather;
+    const full = item === "hp" ? p.potions >= POTION.max : item === "mp" ? p.manaPots >= POTION.max : item === "key" ? p.keys >= CARRY.key : item === "orb" ? p.orbs >= CARRY.orb : item === "herald" ? p.heraldKeys >= CARRY.herald : p.feather;
     if (full) return void this.tell(id, { k: "shop", ok: 0, text: "You cannot carry more of those." });
     if (p.gold < price) return void this.tell(id, { k: "shop", ok: 0, text: "Not enough gold." });
     p.gold -= price;
-    if (item === "hp") p.potions++; else if (item === "mp") p.manaPots++; else p.feather = true;
+    if (item === "hp") p.potions++; else if (item === "mp") p.manaPots++; else if (item === "key") p.keys++; else if (item === "orb") p.orbs++; else if (item === "herald") p.heraldKeys++; else p.feather = true;
     this.tell(id, { k: "shop", ok: 1 });
   }
 
@@ -1285,7 +1392,8 @@ export class World {
       if (got > 0) p.gold += got;
       if (e.boss) this.tell(p.id, { k: "loot", text: `${got} gold from the boss's purse` });
     }
-    if (e.boss) this.gainXp(XP.boss); else if (e.xp) this.gainXp(e.xp);
+    if (e.boss?.herald) this.heralds++;
+    if (e.boss) this.gainXp(e.boss.herald ? HERALD.xp : XP.boss); else if (e.xp) this.gainXp(e.xp);
     if (e.runner && by) {
       if (e.runner.kind === "bounty") {
         for (const p of this.players.values()) {
@@ -1715,8 +1823,10 @@ export class World {
       const [first, second] = BOSS.names[type];
       const parts = [...BOSS.parts[type]];
       const chosen: BossPart[] = [];
-      while (chosen.length < 3) chosen.push(parts.splice(int(this.rng, 0, parts.length - 1), 1)[0]);
-      e.boss = { name: `${pick(this.rng, first)} ${pick(this.rng, second)}`, parts: chosen, phase: 1, next: this.time + 2, last: "", roarUntil: 0, blinkAt: this.time + BOSS.hexer.blink };
+      const herald = this.heraldOn;
+      while (chosen.length < (herald ? 4 : 3)) chosen.push(parts.splice(int(this.rng, 0, parts.length - 1), 1)[0]);
+      if (herald) e.hp = e.maxHp = hp * HERALD.hp;
+      e.boss = { herald: herald || undefined, name: `${herald ? "Herald " : ""}${pick(this.rng, first)} ${pick(this.rng, second)}`, parts: chosen, phase: 1, next: this.time + 2, last: "", roarUntil: 0, blinkAt: this.time + BOSS.hexer.blink };
       this.events.push({ k: "boss", id: e.id, name: e.boss.name });
     }
     if (type === "rift") e.nextSpawn = this.time + RIFT.first;
@@ -1989,7 +2099,7 @@ export class World {
     if (def.touch) this.touch(e);
     if (this.time < b.next) return;
 
-    const known = b.parts.slice(0, b.phase);
+    const known = b.parts.slice(0, b.phase + (b.herald ? 1 : 0));
     const options = known.length > 1 ? known.filter((p) => p !== b.last) : known;
     const part = pick(this.rng, options);
     b.last = part;
@@ -2025,7 +2135,7 @@ export class World {
       }
       e.state = "rest"; e.until = this.time + s.warn;
     }
-    b.next = this.time + busy + BOSS.gap[b.phase - 1];
+    b.next = this.time + busy + BOSS.gap[b.phase - 1] * (b.herald ? HERALD.gap : 1);
   }
 
   private stepTelegraphs() {
@@ -2145,7 +2255,7 @@ export class World {
     for (const p of this.players.values()) {
       // Ghosts come back at the next floor.
       if (p.state === "ghost" && p.conn) { p.state = "alive"; p.hp = Math.round(p.maxHp * GHOST_HP); }
-      p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null; p.cursed = false; p.shrineUsed = false;
+      p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null; p.cursed = false; p.shrineUsed = false; p.gotSecret = false;
       this.place(p, slot++);
       this.restock(p);
     }
@@ -2158,6 +2268,11 @@ export class World {
     this.roomState = f.rooms.map((r) => (cleared.includes(r.id) ? 2 : 0));
     // The reward room stays shut until the boss in front of it is dead.
     this.sealed = f.boss && f.bossChest && !cleared.includes(f.boss.room) ? f.bossChest.room : -1;
+    // A locked secret chest: often behind a boss, now and then beside a floor's small chest.
+    const lucky = rng32(mix(this.seed, 6161, this.floorNo))();
+    this.secret = lucky < (f.bossChest ? SECRET_CHANCE.boss[this.level - 1] ?? 0.7 : f.chest ? SECRET_CHANCE.room : 0) ? this.secretSpot() : null;
+    this.heraldOn = false;
+    this.drops = [];
     this.offers = f.shrine ? shrineOffers(rng32(mix(this.seed, 5151, this.floorNo)), this.floorNo) : [];
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
     this.rng = rng32(mix(this.seed, 977, this.floorNo, cleared.length));
@@ -2188,7 +2303,7 @@ export class World {
       t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
-      offers: this.offers, xp: this.xpEvent(),
+      offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
       areas: Object.fromEntries([...this.players.values()].map((p) => [p.id, this.W(p)])),
       looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, p.gear.weapon?.look ?? ""])),
       tg: this.telegraphs.map((t) => this.telegraphEvent(t)),
@@ -2230,25 +2345,25 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
-      chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0,
+      chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,
       mm: this.manaOf(p), spd: round2(1 + p.st.haste / 100), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
       cd: CLASSES[p.cls].kit.map((k) => round2(Math.max(0, (p.ready[k] ?? 0) - this.time))), roll: round2(Math.max(0, p.rollReady - this.time)), ev,
     };
   }
 
   results() {
-    return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cls: p.cls, gold: p.gold, ...p.stats }));
+    return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cls: p.cls, gold: p.gold, heralds: this.heralds, ...p.stats }));
   }
 
   // ---------------------------------------------------------------- saving
 
   save(): Save {
     return {
-      seed: this.seed, floor: this.floorNo, ms0: this.ms0, level: this.partyLevel, xp: this.xp,
+      seed: this.seed, floor: this.floorNo, ms0: this.ms0, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -2258,10 +2373,14 @@ export class World {
     const w = new World(s.seed, s.floor, s.ms0);
     w.loadFloor(s.cleared);
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
+    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? [];
+    for (const d of w.drops) w.nextId = Math.max(w.nextId, d.id + 1);
+    if (s.heraldOn) { w.heraldOn = true; w.secret ??= w.secretSpot(); }
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
       p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups };
+      p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret;
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;
       p.potions = sp.potions; p.manaPots = sp.manaPots ?? 0; p.feather = !!sp.feather; p.gold = sp.gold ?? START_GOLD;

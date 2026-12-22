@@ -324,3 +324,9 @@ export function clearLine(f: Floor, locked: ReadonlySet<number>, x0: number, y0:
   for (let s = 1; s < steps; s++) if (blocked(f, locked, x0 + ((x1 - x0) * s) / steps, y0 + ((y1 - y0) * s) / steps)) return false;
   return true;
 }
+
+/** Both ends of every corridor into a room: its own doorways, and the matching ones in the rooms next to it. */
+export function doorsInto(f: Floor, roomId: number): { x: number; y: number }[] {
+  const own = f.rooms[roomId].doors;
+  return [...own, ...own.flatMap((d) => f.rooms[d.to].doors.filter((o) => o.to === roomId))];
+}

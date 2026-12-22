@@ -25,20 +25,23 @@ export const EASE_CAP = 40;
 /** How each stat reads on a card. */
 export function statLine(stat: StatId, v: number): string {
   const n = Math.round(v * 10) / 10;
+  // A drawback (from a chaos orb) is a minus.
+  const signed = n < 0 ? `−${-n}` : `+${n}`;
   switch (stat) {
-    case "basic": return `+${n}% basic attack damage`;
-    case "ability": return `+${n}% ability damage`;
-    case "speed": return `+${n}% attack speed`;
-    case "hp": return `+${n}% health`;
-    case "mana": return `+${n} mana`;
+    case "basic": return `${signed}% basic attack damage`;
+    case "ability": return `${signed}% ability damage`;
+    case "speed": return `${signed}% attack speed`;
+    case "hp": return `${signed}% health`;
+    case "mana": return `${signed} mana`;
     case "regen": return `Heal ${n}% of your health each second`;
-    case "flow": return `+${n}% mana regeneration`;
-    case "haste": return `+${n}% movement speed`;
+    case "flow": return `${signed}% mana regeneration`;
+    case "haste": return `${signed}% movement speed`;
     case "ease": return `Cooldowns recover ${n}% faster`;
-    case "fortune": return `+${n}% gold found`;
-    case "reach": return `+${n}% melee reach and shot range`;
+    case "fortune": return `${signed}% gold found`;
+    case "reach": return `${signed}% melee reach and shot range`;
   }
 }
+
 
 /** Rolled bonuses: the words they add to an item's name, their value at tiers 1 to 3, and the slots they can appear on. */
 const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string; tiers: [number, number, number]; slots: Slot[] }> = {
@@ -182,11 +185,43 @@ export const SIGILS: { id: string; name: string; stat: StatId; v: number }[] = [
 export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion" | "forge";
 export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Sigil chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest" };
 /** The colour of each kind of chest. */
-export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b" };
+export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b", secret: "#159a9a" };
 
 export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId };
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
 export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level"; cards: Card[]; gold: number; chest?: number }
+
+// ---------------------------------------------------------------- keys and orbs
+
+/** What a chaos orb can do to a chest of gear. Chances add up to 1. */
+export type ChaosId = "dust" | "ascend" | "bounty" | "touched" | "jackpot";
+export const CHAOS: { id: ChaosId; chance: number; name: string; text: string }[] = [
+  { id: "dust", chance: 0.25, name: "Dust", text: "The chest is empty." },
+  { id: "ascend", chance: 0.35, name: "Ascend", text: "Everything inside is one rarity better." },
+  { id: "bounty", chance: 0.2, name: "Bounty", text: "A second pick, Rare or better, and more gold." },
+  { id: "touched", chance: 0.12, name: "Chaos-touched", text: "Every piece has a strong bonus and a drawback." },
+  { id: "jackpot", chance: 0.08, name: "Jackpot", text: "All Legendary, with every bonus at its strongest." },
+];
+/** Chaos-touched gear: one of these bonuses, and one of these drawbacks. */
+const CHAOS_BOON: [StatId, number][] = [["basic", 25], ["ability", 25], ["speed", 20], ["ease", 15]];
+const CHAOS_BANE: [StatId, number][] = [["hp", -15], ["mana", -25], ["haste", -8]];
+/** A chaos-touched copy of a piece of gear. */
+export function chaosItem(r: Rng, it: Item): Item {
+  const stats = it.stats.map((x) => [...x] as [StatId, number]);
+  // The drawback is always something the piece does not already give, so it reads as a clear minus.
+  const banes = CHAOS_BANE.filter(([k]) => !stats.some((x) => x[0] === k));
+  for (const [k, v] of [pick(r, CHAOS_BOON), pick(r, banes.length ? banes : CHAOS_BANE)]) {
+    const same = stats.find((x) => x[0] === k);
+    if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([k, v]);
+  }
+  return { ...it, name: `Chaos ${it.name}`, stats };
+}
+/** How many of each a player can carry. */
+export const CARRY = { key: 3, orb: 3, herald: 1 };
+/** A herald: the boss made harder for a better reward room. */
+export const HERALD = { hp: 1.6, gap: 0.85, legendary: 0.5, xp: 45 };
+/** How often a locked secret chest is in the reward room behind a boss (by level), and in a floor's small chest room. */
+export const SECRET_CHANCE = { boss: [0.5, 0.6, 0.7], room: 0.25 };
 
 // ---------------------------------------------------------------- levels
 

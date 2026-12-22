@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
@@ -1687,5 +1687,190 @@ describe("room modifiers", () => {
     for (const c of again.p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
     (again.w as any).nextFloor();
     expect(again.p.cursed).toBe(false);
+  });
+});
+
+describe("keys, orbs and gear for friends", () => {
+  /** A world on the given floor with one player standing at the entrance shop. */
+  function shopper(floorNo = 1, seed = 3) {
+    const w = new World(seed, floorNo, 0);
+    const p = w.addPlayer("p0", "P", "crusader");
+    if (w.floor.shop) { p.x = w.floor.shop.x; p.y = w.floor.shop.y + 1; }
+    return { w, p };
+  }
+  /** A cleared fight room with an unopened chest of the given kind, and the player standing at it. */
+  function atChest(kind: "gear" | "sigil" | "champion", floorNo = 3) {
+    const t = modRoom("frenzy", 1, floorNo);
+    t.w.rewards[t.room.id] = kind;
+    t.purge();
+    const chest = t.w.chests[0];
+    t.p.x = chest.x; t.p.y = chest.y + 1;
+    return { ...t, chest };
+  }
+
+  it("the first shop sells secret keys and chaos orbs, three of each at most; herald keys come from the peddler", () => {
+    const { w, p } = shopper();
+    p.gold = 1000;
+    for (let i = 0; i < 5; i++) { w.buy("p0", "key"); w.buy("p0", "orb"); }
+    expect(p.keys).toBe(CARRY.key);
+    expect(p.orbs).toBe(CARRY.orb);
+    expect(p.gold).toBe(1000 - 3 * SHOP.entrance.key - 3 * SHOP.entrance.orb);
+    w.buy("p0", "herald");
+    expect(p.heraldKeys).toBe(0);
+    expect(SHOP.peddler.herald).toBeGreaterThan(0);
+  });
+
+  it("a secret chest stays locked without a key; with one it pays gold and a pick of Rare gear or better, once", () => {
+    const { w, p } = shopper(2);
+    w.secret = { x: p.x + 1, y: p.y, room: 0 };
+    w.act("p0");
+    expect(p.gotSecret).toBe(false);
+    expect(p.pending.length).toBe(0);
+    p.keys = 2;
+    const gold = p.gold;
+    w.act("p0");
+    expect(p.keys).toBe(1);
+    expect(p.gold).toBeGreaterThan(gold);
+    expect(p.pending.length).toBe(1);
+    for (const c of p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
+    w.act("p0");
+    expect(p.keys).toBe(1);
+  });
+
+  it("about half the boss floors hide a secret chest in the reward room, and about a quarter of other floors beside the small chest", () => {
+    let boss = 0, other = 0, withChest = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const top = new World(seed, 5, 0);
+      if (top.secret) { boss++; expect(top.secret.room).toBe(top.floor.bossChest!.room); expect(blocked(top.floor, new Set(), top.secret.x, top.secret.y)).toBe(false); }
+      const low = new World(seed, 2, 0);
+      if (low.floor.chest) withChest++;
+      if (low.secret) { other++; expect(low.secret.room).toBe(low.floor.chest!.room); expect(blocked(low.floor, new Set(), low.secret.x, low.secret.y)).toBe(false); }
+    }
+    expect(boss).toBeGreaterThan(70); expect(boss).toBeLessThan(130);
+    expect(other / withChest).toBeGreaterThan(0.12); expect(other / withChest).toBeLessThan(0.4);
+  });
+
+  it("a chaos orb only works at an unopened chest of gear, and is not spent otherwise", () => {
+    const t = atChest("sigil");
+    t.p.orbs = 1;
+    t.w.orb("p0");
+    expect(t.p.orbs).toBe(1);
+    expect(t.chest.opened.length).toBe(0);
+  });
+
+  it("a chaos orb turns a chest to dust a quarter of the time; otherwise the chest is better than it was", () => {
+    const seen: Record<string, number> = {};
+    for (let n = 0; n < 120; n++) {
+      const t = atChest("gear", 3);
+      (t.w as any).rng = rng32(n + 1);
+      t.p.sawLegend = true;
+      t.p.orbs = 1;
+      const gold = t.p.gold;
+      t.w.orb("p0");
+      const said = (t.w.priv.get("p0") ?? []).find((ev) => ev.k === "chaos");
+      seen[said.id] = (seen[said.id] ?? 0) + 1;
+      expect(t.p.orbs).toBe(0);
+      expect(t.chest.opened).toEqual(["p0"]);
+      const items = t.p.pending.flatMap((x) => x.cards).flatMap((c) => (c.kind === "gear" ? [c.item] : []));
+      if (said.id === "dust") { expect(t.p.pending.length).toBe(0); expect(t.p.gold).toBe(gold); }
+      if (said.id === "ascend") for (const it of items) expect(it.rarity).toBeGreaterThanOrEqual(1);
+      if (said.id === "bounty") { expect(t.p.pending.length).toBe(2); expect(t.p.gold).toBeGreaterThan(gold); for (const c of t.p.pending[1].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2); }
+      if (said.id === "touched") for (const it of items) { expect(it.name.startsWith("Chaos ")).toBe(true); expect(it.stats.some((x) => x[1] < 0)).toBe(true); }
+      if (said.id === "jackpot") for (const it of items) expect(it.rarity).toBe(3);
+      // The chest cannot be opened again the ordinary way.
+      const before = t.p.pending.length;
+      t.w.act("p0");
+      expect(t.p.pending.length).toBe(before);
+    }
+    expect(CHAOS.reduce((sum, c) => sum + c.chance, 0)).toBeCloseTo(1);
+    expect(seen.dust).toBeGreaterThan(15); expect(seen.dust).toBeLessThan(50);
+    for (const c of CHAOS) expect(seen[c.id]).toBeGreaterThan(0);
+  });
+
+  /** A world at the boss's door on floor 5, the boss not yet woken. */
+  function atBossDoor(players = 1, seed = 11) {
+    const w = new World(seed, 5, 0);
+    for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, "crusader");
+    w.toBossDoor();
+    let ms = 0;
+    const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
+    const room = w.floor.rooms[w.floor.boss!.room];
+    const wake = () => { const p = w.players.get("p0")!; p.x = room.x + room.w / 2; p.y = room.y + room.h / 2 + 6; step(40); return w.enemies.find((e) => e.boss)!; };
+    return { w, p: w.players.get("p0")!, step, wake };
+  }
+
+  it("a herald key works only at the boss's door before the fight, and makes the boss a herald for everyone", () => {
+    const far = shopper(5, 11);
+    far.p.heraldKeys = 1;
+    far.w.herald("p0");
+    expect(far.w.heraldOn).toBe(false);
+    expect(far.p.heraldKeys).toBe(1);
+
+    const plain = atBossDoor().wake();
+    const t = atBossDoor(2);
+    t.p.heraldKeys = 1;
+    t.w.herald("p0");
+    expect(t.w.heraldOn).toBe(true);
+    expect(t.p.heraldKeys).toBe(0);
+    expect(t.w.secret).toBeTruthy();
+    const boss = t.wake();
+    expect(boss.boss!.name.startsWith("Herald ")).toBe(true);
+    expect(boss.boss!.parts.length).toBe(4);
+    expect(new Set(boss.boss!.parts).size).toBe(4);
+    const two = atBossDoor(2).wake();
+    expect(boss.maxHp / two.maxHp).toBeCloseTo(HERALD.hp);
+    expect(plain.boss!.parts.length).toBe(3);
+    // Too late once the boss is awake.
+    const late = atBossDoor();
+    late.wake();
+    late.p.heraldKeys = 1;
+    late.w.herald("p0");
+    expect(late.w.heraldOn).toBe(false);
+  });
+
+  it("beating a herald gives each player two picks from the boss chest, and the run remembers it", () => {
+    const t = atBossDoor(2);
+    t.p.heraldKeys = 1;
+    t.w.herald("p0");
+    const boss = t.wake();
+    (t.w as any).killEnemy(boss, t.p);
+    t.step(2);
+    expect(t.w.heralds).toBe(1);
+    expect(t.w.results()[0].heralds).toBe(1);
+    const mate = t.w.players.get("p1")!;
+    const chest = t.w.floor.bossChest!;
+    mate.x = chest.x; mate.y = chest.y + 1;
+    const before = mate.pending.length;
+    t.w.act("p1");
+    const got = mate.pending.slice(before);
+    expect(got.length).toBe(2);
+    for (const r of got) for (const c of r.cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
+  });
+
+  it("you can put a piece of gear down for a friend; taking it leaves what they wore in its place; not during a fight", () => {
+    const t = inFight(2);
+    const sword: Item = { slot: "weapon", rarity: 1, name: "Keen Arming Sword", stats: [["basic", 10]] };
+    const club: Item = { slot: "weapon", rarity: 0, name: "Arming Sword", stats: [["basic", 4]] };
+    const mate = t.w.players.get("p1")!;
+    t.p.gear = { weapon: sword }; (t.w as any).recalc(t.p);
+    mate.gear = { weapon: club }; (t.w as any).recalc(mate);
+    t.w.drop("p0", "weapon");
+    expect(t.p.gear.weapon).toBe(sword); // the doors are shut: no swapping gear mid-fight
+    for (let i = 0; i < 4000 && t.w.locked.size; i++) { for (const e of [...t.w.enemies]) (t.w as any).killEnemy(e, t.p); t.p.hp = t.p.maxHp; t.step(1); }
+    t.w.chests.length = 0;
+    t.w.drop("p0", "weapon");
+    expect(t.p.gear.weapon).toBeUndefined();
+    expect(t.p.st.basic).toBe(0);
+    expect(t.w.drops.length).toBe(1);
+    // It survives a save.
+    expect(World.load(JSON.parse(JSON.stringify(t.w.save()))).drops[0].item.name).toBe("Keen Arming Sword");
+    mate.x = t.p.x + 0.5; mate.y = t.p.y;
+    t.w.act("p1");
+    expect(mate.gear.weapon!.name).toBe("Keen Arming Sword");
+    expect(mate.st.basic).toBe(10);
+    expect(t.w.drops.map((d) => d.item.name)).toEqual(["Arming Sword"]);
+    t.w.act("p0");
+    expect(t.p.gear.weapon!.name).toBe("Arming Sword");
+    expect(t.w.drops.length).toBe(0);
   });
 });
