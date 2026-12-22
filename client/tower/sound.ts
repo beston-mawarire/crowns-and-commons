@@ -30,9 +30,22 @@ export function sfx(name: Sfx, volume = 0.6, rate = 1) {
   const gain = ctx.createGain();
   src.buffer = buf;
   src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
-  gain.gain.value = volume;
+  gain.gain.value = volume * loud.sound;
   src.connect(gain).connect(ctx.destination);
   src.start();
+}
+
+/** How loud effects and music are, each from 0 to 1. Kept on this computer between visits. */
+const loud = { sound: 1, music: 1 };
+try { const saved = JSON.parse(localStorage.getItem("tower:volume") ?? "{}"); if (saved.sound >= 0 && saved.sound <= 1) loud.sound = saved.sound; if (saved.music >= 0 && saved.music <= 1) loud.music = saved.music; } catch { /* no saved volume */ }
+/** Music at full on the slider is quiet enough to sit under the effects. */
+const MUSIC_FULL = 0.22;
+export const volumeOf = (what: "sound" | "music") => loud[what];
+/** Set how loud effects or music are (0 to 1) and remember it. */
+export function setVolume(what: "sound" | "music", v: number) {
+  loud[what] = Math.max(0, Math.min(1, v));
+  if (music) music.volume = MUSIC_FULL * loud.music;
+  try { localStorage.setItem("tower:volume", JSON.stringify(loud)); } catch { /* cannot save */ }
 }
 
 /** A second of hiss, made once: the raw stuff of the fire and lightning sounds. */
@@ -61,14 +74,14 @@ export function holdSound(kind: "flame" | "zap" | null) {
   filter.type = "bandpass";
   filter.frequency.value = kind === "flame" ? 420 : 2600; filter.Q.value = kind === "flame" ? 0.6 : 3;
   gain.gain.setValueAtTime(0, ctx.currentTime);
-  gain.gain.linearRampToValueAtTime(kind === "flame" ? 0.34 : 0.16, ctx.currentTime + 0.08);
+  gain.gain.linearRampToValueAtTime((kind === "flame" ? 0.34 : 0.16) * loud.sound, ctx.currentTime + 0.08);
   src.connect(filter).connect(gain).connect(ctx.destination);
   src.start();
   const extra: OscillatorNode[] = [];
   if (kind === "zap") {
     // A buzz under the crackle, wobbling quickly.
     const buzz = ctx.createOscillator(), wobble = ctx.createOscillator(), depth = ctx.createGain(), vol = ctx.createGain();
-    buzz.type = "sawtooth"; buzz.frequency.value = 110; wobble.frequency.value = 31; depth.gain.value = 45; vol.gain.value = 0.07;
+    buzz.type = "sawtooth"; buzz.frequency.value = 110; wobble.frequency.value = 31; depth.gain.value = 45; vol.gain.value = 0.07 * loud.sound;
     wobble.connect(depth).connect(buzz.frequency); buzz.connect(vol).connect(ctx.destination);
     buzz.start(); wobble.start(); extra.push(buzz, wobble);
   }
@@ -79,6 +92,7 @@ export function holdSound(kind: "flame" | "zap" | null) {
 /** Short made-up sounds with no file: "blink" is a quick falling whoosh, "boom" a deep thump, "frost" a bright shatter. */
 export function synth(kind: "blink" | "boom" | "frost", volume = 0.5) {
   if (!ctx || muted) return;
+  volume *= loud.sound;
   const t = ctx.currentTime, osc = ctx.createOscillator(), gain = ctx.createGain();
   const [from, to, len, type]: [number, number, number, OscillatorType] = kind === "blink" ? [1400, 260, 0.22, "sine"] : kind === "boom" ? [150, 38, 0.5, "triangle"] : [2400, 900, 0.3, "triangle"];
   osc.type = type;
@@ -110,7 +124,7 @@ export function fanfare(mythic = false) {
     osc.type = type;
     osc.frequency.value = base * Math.pow(2, semi / 12);
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(vol, at + 0.02);
+    gain.gain.linearRampToValueAtTime(vol * loud.sound, at + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, at + len);
     osc.connect(gain).connect(ctx!.destination);
     osc.start(at); osc.stop(at + len + 0.05);
@@ -128,7 +142,7 @@ export function playMusic(name: string) {
   music?.pause();
   music = new Audio(`/tower/music/${name}.mp3`);
   music.loop = true;
-  music.volume = 0.22;
+  music.volume = MUSIC_FULL * loud.music;
   music.muted = muted;
   music.play().catch(() => {});
 }

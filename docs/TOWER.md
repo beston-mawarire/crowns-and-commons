@@ -480,3 +480,34 @@ round 13%, choke 13%, doughnut 15%.
 
 Checked: 203 tests pass; a doughnut room was seen in a browser. Not checked on screen: an item with
 the new stats on a card, and the armour line with gear on.
+
+## Blade damage, robe armour, and the polish list (22 December 2026)
+
+**Corrections.** Armour from gear now follows what the piece is made of (`ARMOUR_SHARE`): a
+Crusader's mail in full, a Ranger's jerkin half, a Monk's robes a quarter, a Wizard's mantle about an
+eighth (1 to 3 armour). **Blade** is its own kind of damage: the Crusader's sword swing and Smite.
+Physical is now staffs, arrows, fists and the shield bash. Damage kinds are lines on items ("+16%
+fire damage"), rolled only on gear for a class that deals that kind.
+
+**The polish list.**
+1. Elites and champions show their traits over their heads (Swift, Hexing…).
+2. A two-player session was run in a browser: Shared Doom appeared and read correctly.
+3. A first balance guard, not a full pass: no enemy blow takes more than 60% of a player's full
+   health (`HIT_CAP`), so nothing kills from full in one hit (a late-floor Cataclysm did). Alone,
+   stuns, roots, silences and bleeds last 30% less.
+4. Offhands and armour have pictures on cards, one shape per class, coloured by the item. In the
+   world a player's offhand shows on the other arm (shield, beads, quiver, tome) and Magic or better
+   armour dyes the outfit slightly; Rare and Legendary offhands glow. Looks for all three slots are
+   sent to everyone.
+5. The menu has sliders for effects and music, remembered on that computer.
+6. Stunned, Rooted, Silenced, Bleeding and Slowed show above the ability bar with the time left.
+7. Quests: a **fetch quest** (a merchant's strongbox in the deepest fight room: clear it, pick it up,
+   bring it back) and a **trial for each class** besides the Monk's test of faith. Knight-Captain's
+   oath (Crusader): nobody goes down before the floor after next; +15 armour. Old Fletcher's wager
+   (Ranger): beat par on the next floor; +15% physical damage. Alchemist's errand (Wizard): set off
+   five barrels; +12% cold, fire and lightning. Other classes in the party get gold. One trial at a
+   time, each offered once.
+
+Checked: 207 tests pass; in a browser, Shared Doom with two players, a shield in a Crusader's hand,
+the oath being taken, and the volume sliders. Not checked on screen: a ghost, Chain Spark, the fetch
+quest, the Ranger's and Wizard's trials, the effect timers and the elite name tags.

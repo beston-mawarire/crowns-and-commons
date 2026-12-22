@@ -3,11 +3,11 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -67,7 +67,7 @@ const RIFT_TYPE = 9;
 /** Powder and frost barrels, by their places in the server's list of enemy kinds. */
 const BARREL_TYPE = 24, FROST_BARREL_TYPE = 25;
 /** Colours of damage numbers: plain, critical, poison, bleed, burn, cold, lightning. */
-const TINTS = ["#ffffff", "#ffe066", "#8fe07a", "#ff9aa8", "#ffb04a", "#a9e4ff", "#d9c2ff"];
+const TINTS = ["#ffffff", "#ffe066", "#8fe07a", "#ff9aa8", "#ffb04a", "#a9e4ff", "#d9c2ff", "#ffffff"];
 /** Speed and reach of the shots this browser draws ahead of the server's word. */
 const SHOT: Record<string, { speed: number; range: number }> = { shot: { speed: 20, range: 10 }, venom: { speed: 20, range: 10 }, icicle: { speed: 16, range: 11 }, focus: { speed: FOCUS.speed, range: FOCUS.range } };
 /** A picture for each ability, drawn in a 24 x 24 box. */
@@ -156,7 +156,7 @@ const S = {
   /** The run whose story has been shown, so it shows once. */
   loreFor: 0,
   /** This floor's quest, what the party carries for quests, whether the giver's window is open, and the character being escorted. */
-  logHtml: "",
+  logHtml: "", ailHtml: "",
   quest: null as QuestView | null, questRun: noQuestRun() as QuestRun, talking: false,
   escort: null as null | { x: number; y: number; hp: number; sit: boolean; sx: number; sy: number },
   /** The tower level (1 to 3), this floor's par in seconds and the server time it began, and the run's seed. */
@@ -190,7 +190,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; ails?: number[]; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -464,7 +464,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
-      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Get them to the lift alive." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : "The test of faith begins: no health potions."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Get them to the lift alive." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
     else if (ev.k === "ail") {
       const word = { stun: "Stunned!", root: "Rooted!", silence: "Silenced!", bleed: "Bleeding!" }[ev.a as string] ?? "";
       const row = S.snaps.at(-1)?.p.get(ev.id), at = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : null;
@@ -474,6 +474,13 @@ function onSnapshot(m: any) {
         sfx("hurt", 0.7, ev.a === "stun" ? 0.6 : 0.8);
         if (ev.a === "stun" || ev.a === "silence") { if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; } S.charge = null; }
       }
+    }
+    else if (ev.k === "fetched") { toast(`${ev.by} found the strongbox. Take it back to the merchant.`); sfx("loot", 0.8, 1.1); }
+    else if (ev.k === "trial") {
+      const name = { oath: "The oath", wager: "The wager", alchemy: "The alchemist's errand" }[ev.t as string] ?? "The trial";
+      if (ev.end && ev.won) { banner(`${name}: won!`); toast({ oath: `Every Crusader gains ${QUEST.oath.armour} armour. The others get gold.`, wager: `Every Ranger deals ${QUEST.wager.phys}% more physical damage. The others get gold.`, alchemy: `Every Wizard deals ${QUEST.alchemy.bonus}% more cold, fire and lightning damage. The others get gold.` }[ev.t as string] ?? ""); sfx("bell", 0.8); }
+      else if (ev.end) toast(`${name} is lost.`);
+      else if (ev.lost) { toast(`${ev.by} went down. The oath is broken.`); sfx("die", 0.5, 0.7); }
     }
     else if (ev.k === "tusk") { toast(`A tusk for the hunter: ${ev.n} of ${ev.need}`); sfx("loot", 0.6, 1.3); }
     else if (ev.k === "faith") { if (ev.won) { banner("Faith rewarded!"); toast(`The test of faith is passed. Monks hit ${QUEST.faith.bonus}% harder with abilities; the others get ${QUEST.faith.gold} gold.`); sfx("bell", 0.8); } else { toast(`${ev.by} drank a health potion. The test of faith is broken.`); sfx("die", 0.5, 0.7); } }
@@ -782,14 +789,14 @@ const GUIDE: [string, string][] = [
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
-  ["Armour", "Armour makes every enemy hit do a little less. Each class has some of its own, most for the Crusader and least for the Wizard. Body armour adds more, and so does a Crusader's shield; the same piece is worth more on a Crusader. Your gear window (I) shows your armour and how much it stops."],
-  ["Kinds of damage", "Some gear raises one kind of damage: physical (swords, staffs, arrows, fists), bleed, poison, cold, fire or lightning. You are only offered the kinds your class deals: a Wizard finds cold, fire and lightning; a Ranger physical, poison and bleed; a Crusader and a Monk physical."],
+  ["Armour", "Armour makes every enemy hit do a little less. Each class has some of its own, most for the Crusader and least for the Wizard. Body armour adds more, by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds armour too. Your gear window (I) shows your armour and how much it stops."],
+  ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
   ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
-  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift: keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors."],
+  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift: keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors. A merchant wants a strongbox found in the deepest room and brought back. Each other class has a trial of its own: a Knight-Captain's oath for Crusaders (nobody goes down), an Old Fletcher's wager for Rangers (beat par on the next floor) and an Alchemist's errand for Wizards (set off five barrels). Win a trial and that class is stronger for the rest of the climb."],
   ["Boss mechanics", "Every third boss attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out."],
   ["Challenge Room", "A side room you do not have to enter. Three waves, each led by an elite. Win for a rich chest: two or three pieces, Rare or better."],
   ["Hidden rooms", "Some floors hide a room. Look for a short dead-end passage that ends in a cracked wall. Press F at the wall to break it. The chest inside has gold and two pieces of Rare gear or better."],
@@ -982,6 +989,22 @@ const SLOT_ICON: Record<Slot, string> = {
   offhand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z"/></svg>',
   armour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l4 2 4-2 5 4-3 4-2-1v11H8V10l-2 1-3-4z"/></svg>',
 };
+/** Each class's own offhand and armour, as small pictures: the item's colour fills the shape. */
+const GEAR_ICON: Record<string, string> = {
+  "crusader:offhand": "M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z",
+  "monk:offhand": "M12 3a2 2 0 110 4 2 2 0 010-4zM6 8a2 2 0 110 4 2 2 0 010-4zm12 0a2 2 0 110 4 2 2 0 010-4zM7 14a2 2 0 110 4 2 2 0 010-4zm10 0a2 2 0 110 4 2 2 0 010-4zm-5 3a2 2 0 110 4 2 2 0 010-4z",
+  "ranger:offhand": "M8 8h8l-1 13H9zM9 2l1 5H8zM12 1l1 6h-2zM15 2l1 5h-2z",
+  "wizard:offhand": "M4 4h7v16H4zM13 4h7v16h-7zM6 7h3v1H6zM15 7h3v1h-3zM6 10h3v1H6zM15 10h3v1h-3z",
+  "crusader:armour": "M8 3l4 2 4-2 5 4-3 4-2-1v11H8V10l-2 1-3-4zM10 12h4v2h-4zM10 16h4v2h-4z",
+  "monk:armour": "M9 3h6l4 6-3 2v10H8V11L5 9zM11 12h2v9h-2z",
+  "ranger:armour": "M8 3l4 3 4-3 4 5-3 3v10H7V11L4 8zM9 14h6v1H9z",
+  "wizard:armour": "M9 2h6l1 5 4 14H4L8 7zM11 9h2v2h-2zM11 13h2v2h-2z",
+};
+/** The picture for an offhand or a piece of armour: the wearer's class decides the shape. */
+function gearIcon(it: Item): string {
+  const d = GEAR_ICON[`${S.cls}:${it.slot}`];
+  return d ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fillart" d="${d}"/></svg>` : SLOT_ICON[it.slot];
+}
 const num = (n: number) => String(Math.round(n * 10) / 10);
 
 /**
@@ -1002,8 +1025,9 @@ function itemCard(it: Item, compare: boolean) {
   const powers = legends.filter((l) => l!.text).map((l, i) => `<p class="power${i ? " second" : ""}">${esc(l!.text!)}</p>`).join("");
   const oldPower = old ? [old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text).filter(Boolean).join(" ") : "";
   // A weapon shows its own picture; an offhand or armour shows its slot's.
+  const hueOf = it.rarity >= 1 ? [0, 35, 80, 140, 190, 250, 300][styleOf(it) % 7] : 0;
   const art = it.look ? spriteHtml(it.look, 30).replace('style="', `style="filter:hue-rotate(${weaponStyle(lookOf(it)).hue}deg);`) : "";
-  return `<header><span class="sloticon${art ? " art" : ""}">${art || SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
+  return `<header><span class="sloticon${art ? " art" : ""}"${art ? "" : ` style="--tint:hsl(${(210 + hueOf) % 360} 55% ${it.rarity >= 1 ? 52 : 60}%)"`}>${art || gearIcon(it)}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
     <ul class="stats">${rows.join("")}</ul>${powers}
     ${legends[0] ? setBox(it, legends[0].tag) : ""}
@@ -1057,7 +1081,7 @@ function renderQuest() {
   const q = S.quest;
   if (!q) return openQuest(false);
   const who = questWho(q);
-  const say = questSay(q, S.questRun, S.floorNo, { gold: S.you?.gold ?? 0, potions: S.you?.pot ?? 0, monk: S.seats.some((s) => s.cls === "monk") });
+  const say = questSay(q, S.questRun, S.floorNo, { gold: S.you?.gold ?? 0, potions: S.you?.pot ?? 0, monk: S.seats.some((s) => s.cls === "monk"), classes: S.seats.map((s) => s.cls) });
   const why = !say.button || say.ok ? "" : q.kind === "potions" ? "You have no health potion." : q.kind === "adventurer" ? "You do not have the gold." : q.kind === "faith" ? "" : "Not yet.";
   $("#quest").innerHTML = `<header class="pickhead" style="--chest:var(--green)"><canvas class="face" width="60" height="66"></canvas><h2>${esc(who.name)}</h2></header>
     ${say.lines.filter(Boolean).map((l, i) => `<p class="${i ? "note" : "says"}">${esc(l)}</p>`).join("")}
@@ -1724,7 +1748,16 @@ function drawProps(f: Floor, now: number) {
     const lying = q.kind === "advBack" && !q.alive;
     if (lying) spriteTurned(ctx, frame(who.sprite, "idle", 0), qx, qy - px * 0.3, scale, Math.PI / 2); else sprite(ctx, frame(who.sprite, "idle", now), qx, qy, scale);
     label(who.name, qx, qy - px * 2, "#7be08a", 0.8);
-    if (!q.done && !(q.kind === "hunter" && q.accepted) && !(q.kind === "faith" && (S.questRun.faith || S.questRun.faithDone))) label("!", qx, qy - px * 2.7 + Math.sin(now / 250) * scale * 2, "#f2b33d", 1.6);
+    if (!q.done && !(q.kind === "hunter" && q.accepted) && !(q.kind === "faith" && (S.questRun.faith || S.questRun.faithDone)) && !((q.kind === "oath" || q.kind === "wager" || q.kind === "alchemy" || q.kind === "fetch") && q.accepted && !q.given)) label("!", qx, qy - px * 2.7 + Math.sin(now / 250) * scale * 2, "#f2b33d", 1.6);
+  }
+  // A lost strongbox, once its room is cleared and until someone picks it up.
+  if (q?.kind === "fetch" && q.accepted && !q.given && !q.done && q.froom !== undefined && S.rooms[q.froom] === 2) {
+    const [bx, by] = toScreen(q.fx!, q.fy!), bob = Math.sin(now / 300) * scale * 1.5;
+    shadow(bx, by + px * 0.3, px * 0.35);
+    ctx.fillStyle = "#2b1d3a"; ctx.fillRect(bx - 5 * scale, by - 4 * scale + bob, 10 * scale, 8 * scale);
+    ctx.fillStyle = "#b5762f"; ctx.fillRect(bx - 4 * scale, by - 3 * scale + bob, 8 * scale, 6 * scale);
+    ctx.fillStyle = "#f2b33d"; ctx.fillRect(bx - 4 * scale, by - scale + bob, 8 * scale, scale); ctx.fillRect(bx - scale, by - 2 * scale + bob, 2 * scale, 3 * scale);
+    label("Strongbox", bx, by - px * 0.9 + bob, "#f2b33d", 0.8);
   }
   // The character you are escorting, with their health over their head.
   const esc = S.escort;
@@ -1888,7 +1921,35 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   // What ails it, as small coloured pips: poison, bleed, burn, chill, shock.
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
+  // An elite's traits, named over its head, so you know what it will do to you.
+  const traits = ELITE_TRAITS.filter((_, i) => (st >> 12) & (1 << i));
+  if (traits.length) label(traits.map((tr) => tr[0].toUpperCase() + tr.slice(1)).join(", "), sx, feet - tall - scale * 9, st & 256 ? "#ff8a6c" : "#f2b33d", 0.75);
   if ((rb[4] < 1 || st & 384) && rb[0] !== S.boss?.id) bar(sx, feet - tall - scale * 2, px * (st & 256 ? 1.6 : 0.9), rb[4], st & 384 ? "#f2b33d" : "#d94b3d");
+}
+
+/**
+ * What a class carries in its other hand: a Crusader's shield, a Monk's beads, a Ranger's quiver, a Wizard's tome.
+ * Its colour comes from the item's style, and a Rare or Legendary one glows.
+ */
+function drawOffhand(cls: ClassId, st: ReturnType<typeof weaponStyle>, x: number, y: number, now: number) {
+  const u = scale, main = st.rarity >= 1 ? `hsl(${(210 + st.hue) % 360} 55% 52%)` : "#8d8fa3", edge = "#2b1d3a", trim = st.glow || "#f4e9d0";
+  if (st.glow) { const g = ctx.createRadialGradient(x, y, 0, x, y, u * 7); g.addColorStop(0, st.glow); g.addColorStop(1, "transparent"); ctx.globalAlpha *= 0.55 + (st.rarity >= 3 ? 0.2 * Math.sin(now / 170) : 0); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, u * 7, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.fillStyle = edge;
+  if (cls === "crusader") {
+    ctx.beginPath(); ctx.moveTo(x - 3.5 * u, y - 4 * u); ctx.lineTo(x + 3.5 * u, y - 4 * u); ctx.lineTo(x + 3.5 * u, y + u); ctx.lineTo(x, y + 4.5 * u); ctx.lineTo(x - 3.5 * u, y + u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = main; ctx.beginPath(); ctx.moveTo(x - 2.5 * u, y - 3 * u); ctx.lineTo(x + 2.5 * u, y - 3 * u); ctx.lineTo(x + 2.5 * u, y + 0.6 * u); ctx.lineTo(x, y + 3.2 * u); ctx.lineTo(x - 2.5 * u, y + 0.6 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = trim; ctx.fillRect(x - 0.5 * u, y - 3 * u, u, 5.5 * u); ctx.fillRect(x - 2.5 * u, y - 1.5 * u, 5 * u, u);
+  } else if (cls === "wizard") {
+    ctx.fillRect(x - 3.5 * u, y - 3 * u, 7 * u, 6 * u);
+    ctx.fillStyle = main; ctx.fillRect(x - 2.5 * u, y - 2 * u, 5 * u, 4 * u);
+    ctx.fillStyle = trim; ctx.fillRect(x - 0.5 * u, y - 2 * u, u, 4 * u); ctx.fillRect(x + u, y - u, u, u);
+  } else if (cls === "ranger") {
+    ctx.fillRect(x - 2.5 * u, y - 3 * u, 5 * u, 7 * u);
+    ctx.fillStyle = main; ctx.fillRect(x - 1.5 * u, y - 2 * u, 3 * u, 5 * u);
+    ctx.fillStyle = trim; for (let i = -1; i <= 1; i++) ctx.fillRect(x + i * u - 0.4 * u, y - 5 * u, 0.8 * u, 3 * u);
+  } else {
+    for (let i = 0; i < 6; i++) { const an = (i * Math.PI) / 3 + now / 1200; ctx.fillStyle = edge; ctx.fillRect(x + Math.cos(an) * 2.6 * u - u, y + Math.sin(an) * 2.6 * u - u, 2 * u, 2 * u); ctx.fillStyle = i % 2 ? main : trim; ctx.fillRect(x + Math.cos(an) * 2.6 * u - 0.5 * u, y + Math.sin(an) * 2.6 * u - 0.5 * u, u, u); }
+  }
 }
 
 /** A player who has died: a grey, see-through ghost hovering where they fell, until the next floor brings them back. */
@@ -1953,7 +2014,12 @@ function drawPlayer(p: Drawn, now: number) {
     const since = now - (p.mine ? S.swingAt : S.swings.get(p.id) ?? 0);
     const sweep = since < 160 ? (since / 160 - 0.5) * 1.8 : 0;
     const hx = sx + Math.cos(p.aim) * px * 0.35, hy = feet - px * 0.5 + Math.sin(p.aim) * px * 0.35;
-    const weapon = S.looks.get(p.id) || art.weapon;
+    const [wLook, oLook, aLook] = (S.looks.get(p.id) ?? "").split("~");
+    const weapon = wLook && wLook.split("|")[0] ? wLook : art.weapon;
+    // Armour that is Magic or better dyes the outfit a little; an offhand shows on the other arm.
+    const dye = weaponStyle(aLook ?? "");
+    if (aLook && dye.rarity >= 1) spriteTint(ctx, frame(art.sprite, moving ? "run" : "idle", now), sx, feet, scale, flip, 1, `hsl(${(40 + dye.hue) % 360} 70% 55%)`, 0.16 + 0.04 * dye.rarity);
+    if (oLook) drawOffhand(cls, weaponStyle(oLook), sx + (flip ? 1 : -1) * px * 0.36, feet - px * 0.42, now);
     if (cls === "ranger") weaponTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim, 13, now, false);
     else weaponTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4, now, cls === "wizard");
   }
@@ -2232,6 +2298,10 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
   $("#par").classList.toggle("late", spent > S.par);
   if (S.talking && !nearQuest()) openQuest(false);
+  // What is on you now, and for how much longer.
+  const ailLeft = S.you?.ails ?? [];
+  const ailChips = [["Stunned", "#ffe066"], ["Rooted", "#c9b38a"], ["Silenced", "#d9c2ff"], ["Bleeding", "#ff6b7d"], ["Slowed", "#7cc4ff"]].map(([word, colour], i) => (ailLeft[i] > 0 ? `<li style="--c:${colour}"><b>${word}</b> ${ailLeft[i].toFixed(1)}s</li>` : "")).join("");
+  if (ailChips !== S.ailHtml) { S.ailHtml = ailChips; $("#ails").innerHTML = ailChips; }
   $("#bar").classList.toggle("silenced", !!((myRow()?.[7] ?? 0) & 1024));
   $("#bar").classList.toggle("stunned", !!((myRow()?.[7] ?? 0) & 256));
   // The roar of the Flame Thrower and the buzz of Zip Zap, for as long as you hold them.
@@ -2242,6 +2312,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if (S.quest?.kind === "potions" && S.quest.given > 0 && !S.quest.done) log.push(`<li>Potions for the healer: ${S.quest.given} of ${S.quest.need}</li>`);
   if (R.hunter === 1) log.push(`<li>Tusks for the hunter: ${R.tusks} of ${QUEST.hunter.tusks}</li>`);
   if (R.faith) log.push(R.faith.broken ? '<li class="bad">Test of faith: broken</li>' : `<li>Test of faith: no health potions until floor ${R.faith.until}</li>`);
+  if (S.quest?.kind === "fetch" && S.quest.accepted && !S.quest.done) log.push(`<li>${S.quest.given ? "Take the strongbox back to the merchant" : "Find the strongbox in the deepest room"}</li>`);
+  if (R.trial) log.push(R.trial.kind === "alchemy" ? `<li>Barrels for the alchemist: ${R.trial.n} of ${QUEST.alchemy.barrels}</li>` : R.trial.broken ? '<li class="bad">The oath is broken</li>' : R.trial.kind === "oath" ? `<li>Oath: nobody goes down before floor ${R.trial.until}</li>` : `<li>Wager: beat par on floor ${R.trial.until - 1}</li>`);
   if (R.adv && !R.advDone) log.push("<li>The adventurer you helped is somewhere above</li>");
   const html = log.join("");
   if (html !== S.logHtml) { S.logHtml = html; $("#questlog").innerHTML = html; }
@@ -2369,6 +2441,13 @@ function start() {
   // Esc closes the help window from the lobby too, where the game's own keys are not listening.
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#help").hidden && S.phase !== "run") openHelp(null); });
   $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };
+  for (const what of ["sound", "music"] as const) {
+    const el = $<HTMLInputElement>(`#vol-${what}`);
+    el.value = String(Math.round(volumeOf(what) * 100));
+    el.oninput = () => { setVolume(what, +el.value / 100); };
+    // A sample of the new loudness when the slider is let go.
+    el.onchange = () => { if (what === "sound") sfx("hit", 0.7); };
+  }
   $("#menu-leave").onclick = leaveRoom;
   // Ending the run for everyone takes a second click, so it cannot happen by accident.
   $("#menu-end").onclick = () => {
