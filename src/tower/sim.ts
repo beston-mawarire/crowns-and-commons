@@ -11,7 +11,7 @@
 
 import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
-import { EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -244,6 +244,8 @@ const REFILL_AT = 2;
 /** How close you must stand to a shrine or a slot machine to use it, and the seconds between spins. */
 export const SHRINE = { reach: 2.5 };
 export const SLOTS = { reach: 2.5, wait: 1.4 };
+/** A returning arrow turns this far beyond the place it stopped. */
+const RETURN_PAST = 1.6;
 /** How close you must stand to gear on the floor to take it, and to the boss's door to use a herald key. */
 const DROP_REACH = 1.5;
 const HERALD_REACH = 6;
@@ -355,6 +357,21 @@ export interface Player {
   sawLegend: boolean;
   /** Last Stand has been used in this room. */
   standUsed: boolean;
+  /** Abilities with more than one charge: how many are ready, and when the next one will be. */
+  charges: Partial<Record<AbilityId, { n: number; at: number }>>;
+  /** A shield soaks damage before health does. */
+  shield: number;
+  /** When the player last moved (Stillwater Blade), a roll's bonus waiting to be used, and timed boosts. */
+  movedAt: number;
+  rollBuff: number;
+  rollBuffAt: number;
+  fastUntil: number;
+  avengeUntil: number;
+  resetAt: number;
+  avatarBonus: number;
+  /** Healing over time already received this second (it is capped). */
+  healSec: number;
+  healUsed: number;
   /** Monk combo: which hit comes next, and when the last one was. */
   combo: number;
   comboAt: number;
@@ -377,7 +394,7 @@ interface Status {
   poison: { dps: number; until: number }[];
   bleedDps: number; bleedUntil: number;
   burnDps: number; burnUntil: number;
-  chill: number; chillUntil: number; frozenUntil: number; freezeImmune: number;
+  chill: number; chillUntil: number; frozenUntil: number; freezeImmune: number; shattered?: boolean; burnStacks?: number;
   shockUntil: number;
   next: number;
   by: string;
@@ -459,7 +476,13 @@ interface ModState { m: RoomMod; t0: number; ms0: number; end?: number; hold?: n
 type ZoneKind = "aegis" | "sanctuary" | "caltrops" | "lava" | "pool";
 interface Zone { id: number; kind: ZoneKind; x: number; y: number; r: number; until: number; ms0: number; dur: number; owner: string; next: number; left: number; dmg: number }
 interface Trap { id: number; x: number; y: number; armed: number; until: number; owner: string; r: number }
-interface Projectile { id: number; kind: "shot" | "venom" | "icicle" | "focus"; owner: string; x: number; y: number; vx: number; vy: number; left: number; r: number; dmg: number; pierce: boolean; hit: Set<number> }
+interface Projectile {
+  id: number; kind: "shot" | "venom" | "icicle" | "focus"; owner: string; x: number; y: number; vx: number; vy: number; left: number; r: number; dmg: number; hit: Set<number>;
+  /** How many more enemies it goes through, walls it bounces off and enemies it jumps to; whether it still splits or flies back. */
+  pierce: number; bounce: number; chain: number; split: boolean; ret: boolean;
+  /** The cast it came from, so one cast never has too many projectiles alive. */
+  cast: number;
+}
 
 /** Room states sent to browsers: 0 untouched, 1 fight under way, 2 cleared, 3 sealed until the boss is dead. */
 export type RoomState = 0 | 1 | 2 | 3;
@@ -557,7 +580,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
@@ -615,7 +638,8 @@ export class World {
 
   private get solo() { return this.players.size === 1; }
   private get level() { return Math.floor((this.floorNo - 1) / 5) + 1; }
-  private speedOf(p: Player) { return CLASSES[p.cls].speed * (1 + p.st.haste / 100) * (p.state === "downed" ? DOWN.crawl : 1); }
+  private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1); }
+  private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Sigils on basic attacks, on abilities, and on reach. */
   private B(p: Player) { return 1 + p.st.basic / 100; }
@@ -642,6 +666,9 @@ export class World {
     }
     for (const id of p.sigils) { const sg = SIGILS.find((x) => x.id === id); if (sg) st[sg.stat] += sg.v; }
     for (const b of p.bless) for (const [k, v] of BLESSINGS[b.id].stats ?? []) st[k] += v;
+    for (const t of tagBonuses(p.gear)) st[t.stat] += t.v;
+    // A second charge goes with the gear that gave it.
+    for (const k of Object.keys(p.charges) as AbilityId[]) if (!p.powers.has(`charge:${k}` as PowerId)) delete p.charges[k];
     st.ease = Math.min(EASE_CAP, st.ease);
     p.st = st;
     const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100));
@@ -779,7 +806,31 @@ export class World {
   private armourOf(p: Player) { return CLASSES[p.cls].armour * (this.time < p.armourUntil ? AEGIS.armour : 1); }
   /** Can enemies see and hurt this player? */
   private inPlay(p: Player) { return p.state === "alive" && p.conn; }
-  private isReady(p: Player, k: AbilityId) { return this.time >= (p.ready[k] ?? 0) - 0.08; }
+  private isReady(p: Player, k: AbilityId) { return this.time >= (p.ready[k] ?? 0) - 0.08 && (this.maxCharges(p, k) < 2 || this.chargeOf(p, k).n > 0); }
+  /** How many charges an ability holds for this player: two with the right Legendary, else one. */
+  private maxCharges(p: Player, k: AbilityId) { return p.powers.has(`charge:${k}` as PowerId) ? 2 : 1; }
+  private chargeOf(p: Player, k: AbilityId) { return (p.charges[k] ??= { n: this.maxCharges(p, k), at: 0 }); }
+  /** Charges come back one at a time, each after the ability's cooldown. */
+  private stepCharges(p: Player) {
+    for (const k of Object.keys(p.charges) as AbilityId[]) {
+      const c = p.charges[k]!, max = this.maxCharges(p, k);
+      if (c.n < max && this.time >= c.at) { c.n++; c.at = this.time + this.cdOf(p, k); }
+    }
+  }
+  /** Every ability ready again (Headhunter's Charm). The basic attack and held spells are left alone. */
+  private resetCooldowns(p: Player) {
+    for (const k of CLASSES[p.cls].kit.slice(1)) { p.ready[k] = 0; if (p.charges[k]) p.charges[k]!.n = this.maxCharges(p, k); }
+    this.events.push({ k: "reset", id: p.id });
+  }
+  /** Healing over time (regeneration, gold that heals, a healing Aegis) is capped each second. */
+  private trickle(p: Player, amount: number) {
+    if (p.state !== "alive" || amount <= 0) return;
+    const sec = Math.floor(this.time);
+    if (sec !== p.healSec) { p.healSec = sec; p.healUsed = 0; }
+    const room = Math.max(0, (p.maxHp * CAPS.healPerSec) / 100 - p.healUsed);
+    const n = Math.min(amount, room, p.maxHp - p.hp);
+    if (n > 0) { p.hp += n; p.healUsed += n; }
+  }
 
   /** A browser reports where its player is. Checked for speed and walls only. */
   input(id: string, m: { x: number; y: number; a: number; e: number; mv?: boolean }) {
@@ -794,6 +845,7 @@ export class World {
       this.teleport(p, p.x, p.y);
       return;
     }
+    if (moved > 0.02) p.movedAt = this.time;
     p.x = m.x; p.y = m.y; p.aim = m.a; p.moving = !!m.mv; p.lastInput = this.time;
   }
 
@@ -809,6 +861,7 @@ export class World {
     if (!p || p.state !== "alive" || this.time < p.rollReady - 0.1) return;
     p.rollReady = this.time + ROLL.cd;
     p.rollUntil = this.time + ROLL.dur + ROLL_GRACE;
+    if (p.powers.has("rollHit")) p.rollBuff = 1;
     this.stopChannel(p);
     this.allowLeap(p, ROLL.dist, ROLL.dur);
     this.events.push({ k: "roll", id });
@@ -826,7 +879,9 @@ export class World {
     } else {
       if (p.potions < 1 || p.hp >= p.maxHp) return;
       p.potions--;
-      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * POTION.heal);
+      const brewer = p.powers.has("potion");
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * POTION.heal * (brewer ? POWER.potion.heal : 1));
+      if (brewer) p.fastUntil = this.time + POWER.potion.secs;
     }
     this.events.push({ k: "heal", id });
   }
@@ -1074,9 +1129,10 @@ export class World {
       }
       case "swing": {
         this.spend(p, k); say();
-        const half = this.time < p.avatarUntil ? SWING.avatarHalf : SWING.half;
+        const wide = p.powers.has("wideSwing");
+        const half = this.time < p.avatarUntil ? SWING.avatarHalf : SWING.half * (wide ? POWER.wideSwing.arc : 1);
         let landed = false;
-        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R, half)) { this.hitEnemy(e, c.power * B, p); landed = true; }
+        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (wide ? POWER.wideSwing.reach : 1), half)) { this.hitEnemy(e, c.power * B, p, 0, false, true); landed = true; }
         if (landed) basicLanded();
         return;
       }
@@ -1094,14 +1150,20 @@ export class World {
       }
       case "aegis": {
         this.spend(p, k); say();
-        this.addZone("aegis", p.x, p.y, AEGIS.r * this.W(p), AEGIS.dur * this.D(p), p);
-        p.armourUntil = this.time + (AEGIS.dur + AEGIS.buff) * this.D(p);
+        const plus = p.powers.has("aegisPlus");
+        const secs = (AEGIS.dur + (plus ? POWER.aegisPlus.secs : 0)) * this.D(p);
+        const dome = this.addZone("aegis", p.x, p.y, AEGIS.r * this.W(p), secs, p);
+        p.armourUntil = this.time + secs + AEGIS.buff * this.D(p);
+        // Sheltering Aegis: players inside are healed each second while it stands.
+        if (plus) for (let i = 1; i <= Math.floor(secs); i++) this.timers.push({ at: this.time + i, run: () => { for (const o of this.players.values()) if (Math.hypot(o.x - dome.x, o.y - dome.y) <= dome.r) this.trickle(o, (o.maxHp * POWER.aegisPlus.heal) / 100); } });
         return;
       }
       case "avatar": {
         this.spend(p, k); say();
-        p.invulnUntil = p.avatarUntil = this.time + AVATAR.dur * this.D(p);
-        for (const e of this.enemies) if (Math.hypot(e.x - p.x, e.y - p.y) <= AVATAR.taunt) { e.taunt = p.id; e.tauntUntil = this.time + AVATAR.dur * this.D(p); }
+        const long = AVATAR.dur * this.D(p) * (p.powers.has("avatarPlus") ? POWER.avatarPlus.mult : 1);
+        p.invulnUntil = p.avatarUntil = this.time + long;
+        p.avatarBonus = 0;
+        for (const e of this.enemies) if (Math.hypot(e.x - p.x, e.y - p.y) <= AVATAR.taunt) { e.taunt = p.id; e.tauntUntil = this.time + long; }
         return;
       }
       case "staff": {
@@ -1113,8 +1175,12 @@ export class World {
         let landed = false;
         for (const e of [...this.enemies]) {
           if (!inArc(e, STAFF.range * R, STAFF.half)) continue;
-          if (step === 2) this.push(e, p.x, p.y, STAFF.push);
-          this.hitEnemy(e, STAFF.hits[step] * B, p);
+          if (step === 2) {
+            const thunder = p.powers.has("stunCombo");
+            this.push(e, p.x, p.y, thunder ? POWER.stunCombo.push : STAFF.push);
+            if (thunder) this.stun(e, POWER.stunCombo.stun);
+          }
+          this.hitEnemy(e, STAFF.hits[step] * B, p, 0, false, true);
           landed = true;
         }
         if (landed) basicLanded();
@@ -1125,7 +1191,7 @@ export class World {
         // A longer Sanctuary pulses more often, so it heals and hurts more in all.
         const pulses = Math.round(SANCTUARY.pulses * this.D(p));
         const z = this.addZone("sanctuary", p.x, p.y, SANCTUARY.r * this.W(p), pulses + 0.2, p);
-        z.next = this.time + 1; z.left = pulses; z.dmg = c.power * SANCTUARY.dmg * A;
+        z.next = this.time + 1; z.left = pulses; z.dmg = (p.powers.has("scorch") ? POWER.scorch : c.power * SANCTUARY.dmg) * A;
         return;
       }
       case "mend": {
@@ -1137,6 +1203,9 @@ export class World {
         }
         if (who.hp >= who.maxHp) return;
         this.spend(p, k); say({ to: who.id });
+        // Overflowing Grace: what would be wasted becomes a shield.
+        const spare = who.hp + who.maxHp * MEND.heal - who.maxHp;
+        if (spare > 0 && p.powers.has("overheal")) who.shield = Math.min((who.maxHp * POWER.overheal) / 100, (who.maxHp * CAPS.shield) / 100, who.shield + spare);
         this.heal(who, who.maxHp * MEND.heal, p);
         return;
       }
@@ -1179,7 +1248,10 @@ export class World {
         this.spend(p, k); say();
         const sharp = p.sharp > 0;
         if (sharp) p.sharp--;
-        this.fire(p, k, aim, ARROW.speed, ARROW.range * R, ARROW.r, c.power * (sharp ? BACKFLIP.bonus : 1) * (k === "shot" ? B : A), false, rtMs);
+        const dmg = c.power * (sharp ? BACKFLIP.bonus : 1) * (k === "shot" ? B : A);
+        const cast = this.fire(p, k, aim, ARROW.speed, ARROW.range * R, ARROW.r, dmg, false, rtMs);
+        // Fan of Arrows: two more to either side, at half damage.
+        if (k === "shot" && p.powers.has("spread")) for (const side of [-1, 1]) this.fire(p, k, aim + side * POWER.spread.angle, ARROW.speed, ARROW.range * R, ARROW.r, dmg * POWER.spread.dmg, false, rtMs, cast);
         return;
       }
       case "backflip": {
@@ -1255,16 +1327,45 @@ export class World {
   private spend(p: Player, k: AbilityId) {
     this.stopChannel(p);
     p.mana -= ABILITY[k].mana;
-    p.ready[k] = this.time + this.cdOf(p, k);
+    if (this.maxCharges(p, k) > 1) {
+      // A charged ability: use one, start the next recharging, and wait a moment before the second.
+      const c = this.chargeOf(p, k);
+      if (c.n === this.maxCharges(p, k)) c.at = this.time + this.cdOf(p, k);
+      c.n--;
+      p.ready[k] = this.time + CAPS.chargeGap;
+    } else p.ready[k] = this.time + this.cdOf(p, k);
   }
 
-  /** Launch an arrow or spell. It starts as far along as the player's own screen already shows it. */
-  private fire(p: Player, kind: Projectile["kind"], aim: number, speed: number, range: number, r: number, dmg: number, pierce: boolean, rtMs: number) {
+  /**
+   * Launch an arrow or spell. It starts as far along as the player's own screen already shows it.
+   * What it does after a hit comes from the owner's gear. Returns the id of its cast.
+   */
+  private fire(p: Player, kind: Projectile["kind"], aim: number, speed: number, range: number, r: number, dmg: number, through: boolean, rtMs: number, cast = 0): number {
     const lead = rtMs ? Math.min(MAX_LEAD_MS, Math.max(0, this.nowMs - rtMs - SCREEN_DELAY_MS)) / 1000 : 0;
-    const s: Projectile = { id: this.nextId++, kind, owner: p.id, x: p.x + Math.cos(aim) * 0.4, y: p.y + Math.sin(aim) * 0.4, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, left: range, r, dmg, pierce, hit: new Set() };
-    this.events.push({ k: "pj", id: s.id, o: p.id, kd: kind, x: round2(s.x), y: round2(s.y), vx: round2(s.vx), vy: round2(s.vy), ms0: Math.round(this.nowMs - lead * 1000), range });
+    const basic = kind === "shot" || kind === "icicle";
+    const has = (x: PowerId) => basic && p.powers.has(x);
+    const s: Projectile = {
+      id: this.nextId++, kind, owner: p.id, x: p.x + Math.cos(aim) * 0.4, y: p.y + Math.sin(aim) * 0.4, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, left: range, r, dmg, hit: new Set(),
+      pierce: through || (kind === "icicle" && p.powers.has("icePierce")) ? 99 : (has("pierce1") ? 1 : 0) + (kind === "shot" && p.powers.has("pierce2") ? 2 : 0),
+      bounce: has("bounce2") ? 2 : has("bounce1") ? 1 : 0, chain: has("chain") ? 1 : 0, split: has("split"), ret: has("return"), cast: 0,
+    };
+    s.cast = cast || s.id;
+    this.launch(s, lead, cast ? 1 : 0);
+    return s.cast;
+  }
+
+  /** Put a projectile in the air and tell the browsers. `child` marks one the owner's browser did not draw for itself. */
+  private launch(s: Projectile, lead = 0, child = 1) {
+    this.events.push({ k: "pj", id: s.id, o: s.owner, kd: s.kind, x: round2(s.x), y: round2(s.y), vx: round2(s.vx), vy: round2(s.vy), ms0: Math.round(this.nowMs - lead * 1000), range: round2(s.left), c: child });
     this.shots.push(s);
     if (lead > 0) this.flyShot(s, lead);
+  }
+
+  /** A new projectile that carries on from another: after a bounce, a jump, a split or a turn for home. */
+  private follow(s: Projectile, angle: number, range: number, over: Partial<Projectile> = {}) {
+    if (this.shots.filter((o) => o.cast === s.cast).length >= CAPS.projectiles) return;
+    const speed = Math.hypot(s.vx, s.vy);
+    this.launch({ ...s, id: this.nextId++, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, left: range, hit: new Set(s.hit), ...over });
   }
 
   /** Move a shot for `dt` seconds in short steps, hitting what it meets. Returns false when it is spent. */
@@ -1277,22 +1378,58 @@ export class World {
     while (dist > 0) {
       const step = Math.min(0.3, dist);
       dist -= step;
+      const ox = s.x, oy = s.y;
       s.x += (s.vx / speed) * step; s.y += (s.vy / speed) * step;
-      if (blocked(this.floor, this.shut, s.x, s.y)) return this.endShot(s);
+      if (blocked(this.floor, this.shut, s.x, s.y)) {
+        if (s.bounce > 0 && s.left + dist > 0.5) {
+          // Off the wall: turn around on whichever axis ran into it.
+          const hitX = blocked(this.floor, this.shut, s.x, oy), hitY = blocked(this.floor, this.shut, ox, s.y);
+          let vx = s.vx, vy = s.vy;
+          if (hitX) vx = -vx;
+          if (hitY) vy = -vy;
+          if (!hitX && !hitY) { vx = -vx; vy = -vy; }
+          s.x = ox; s.y = oy;
+          this.follow(s, Math.atan2(vy, vx), s.left + dist, { bounce: s.bounce - 1 });
+          return this.endShot(s, true);
+        }
+        s.x = ox; s.y = oy;
+        return this.endShot(s);
+      }
       for (const e of [...this.enemies]) {
         if (s.hit.has(e.id) || Math.hypot(e.x - s.x, e.y - s.y) > s.r + ENEMIES[e.type].r + GENEROUS * 0.5) continue;
         s.hit.add(e.id);
         this.shotHits(s, e, by);
-        if (!s.pierce) return this.endShot(s);
+        // One thing per hit, in this order: split, go through, jump to another enemy.
+        if (s.split) {
+          const a = Math.atan2(s.vy, s.vx);
+          for (let i = 0; i < POWER.split.n; i++) this.follow(s, a + (i - (POWER.split.n - 1) / 2) * POWER.split.angle, POWER.split.range, { split: false, ret: false, chain: 0, pierce: 0, dmg: s.dmg * POWER.split.dmg });
+          return this.endShot(s, true);
+        }
+        if (s.pierce > 0) { s.pierce--; continue; }
+        if (s.chain > 0) {
+          let next: Enemy | null = null, nd = POWER.chain;
+          for (const o of this.enemies) { const d = Math.hypot(o.x - s.x, o.y - s.y); if (!s.hit.has(o.id) && d <= nd) { next = o; nd = d; } }
+          if (next) { this.follow(s, Math.atan2(next.y - s.y, next.x - s.x), nd + 1, { chain: s.chain - 1 }); return this.endShot(s, true); }
+        }
+        return this.endShot(s);
       }
     }
     return s.left > 0 ? true : this.endShot(s);
   }
 
-  private endShot(s: Projectile): false {
+  /** A shot is spent. Unless something carries on from it (`handed`), a returning one turns for home. */
+  private endShot(s: Projectile, handed = false): false {
     const i = this.shots.indexOf(s);
     if (i >= 0) this.shots.splice(i, 1);
     this.events.push({ k: "pjx", id: s.id, x: round2(s.x), y: round2(s.y) });
+    const by = this.players.get(s.owner);
+    if (!handed && s.ret && by) {
+      // It turns a little way past where it stopped, so it comes back through whatever it hit.
+      const speed = Math.hypot(s.vx, s.vy), fx = s.x + (s.vx / speed) * RETURN_PAST, fy = s.y + (s.vy / speed) * RETURN_PAST;
+      if (!blocked(this.floor, this.shut, fx, fy)) { s.x = fx; s.y = fy; }
+      const d = Math.hypot(by.x - s.x, by.y - s.y);
+      if (d > 1) this.follow(s, Math.atan2(by.y - s.y, by.x - s.x), d, { ret: false, split: false, chain: 0, bounce: 0, pierce: 99, dmg: s.dmg * POWER.return, hit: new Set() });
+    }
     return false;
   }
 
@@ -1300,11 +1437,11 @@ export class World {
     const c = CLASSES[by.cls];
     if (s.kind === "venom") {
       e.st.poison.push({ dps: (c.power * VENOM.total * this.A(by)) / VENOM.time, until: this.time + VENOM.time * this.D(by) });
-      if (e.st.poison.length > VENOM.stacks) e.st.poison.shift();
+      if (e.st.poison.length > (by.powers.has("venomStacks") ? POWER.venomStacks : VENOM.stacks)) e.st.poison.shift();
       e.st.by = by.id;
     } else if (s.kind === "icicle") this.chill(e);
     if (s.kind === "shot" || s.kind === "icicle") by.mana = Math.min(this.manaOf(by), by.mana + MANA_PER_HIT);
-    this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0);
+    this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0, false, s.kind === "shot" || s.kind === "icicle");
   }
 
   // ---------------------------------------------------------------- what attacks do to enemies
@@ -1336,13 +1473,17 @@ export class World {
     st.chill++; st.chillUntil = this.time + ICICLE.chill;
     if (st.chill < (e.boss ? ICICLE.bossStacks : ICICLE.stacks)) return;
     const secs = e.boss ? ICICLE.bossStagger : ICICLE.freeze;
+    st.shattered = false;
     st.chill = 0; st.frozenUntil = this.time + secs; st.freezeImmune = this.time + secs + ICICLE.immune;
     this.cancelTelegraphs(e);
     e.state = "stun"; e.until = Math.max(e.until, this.time + secs);
   }
 
   private burn(e: Enemy, by: Player) {
-    const dps = (CLASSES[by.cls].power * FLAME.burn * this.A(by)) / FLAME.burnTime;
+    const one = (CLASSES[by.cls].power * FLAME.burn * this.A(by)) / FLAME.burnTime;
+    // Kindling: each new burn on a burning enemy adds a stack, up to three.
+    e.st.burnStacks = by.powers.has("burnStack") ? Math.min(POWER.burnStack, (this.time > e.st.burnUntil ? 0 : e.st.burnStacks ?? 1) + 1) : 1;
+    const dps = one * e.st.burnStacks;
     if (this.time > e.st.burnUntil || dps >= e.st.burnDps) e.st.burnDps = dps;
     e.st.burnUntil = this.time + FLAME.burnTime * this.D(by); e.st.by = by.id;
   }
@@ -1361,17 +1502,28 @@ export class World {
   }
 
   /** Damage an enemy. `tint` picks the colour of the number; damage over time does not crit. */
-  private hitEnemy(e: Enemy, base: number, by: Player, tint: Tint = 0, dot = false) {
+  private hitEnemy(e: Enemy, base: number, by: Player, tint: Tint = 0, dot = false, basic = false) {
     if (!this.enemies.includes(e)) return;
     if (e.boss && this.time < e.boss.roarUntil) return;
     if (e.elite?.includes("shielded")) base *= ELITE.shielded;
     const crit = !dot && this.rng() < CRIT.chance;
-    const power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
+    let power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
+    if (by.powers.has("hoard")) power *= 1 + Math.min(POWER.hoard.cap, Math.floor(by.gold / POWER.hoard.per)) / 100;
+    if (by.powers.has("still") && this.time - by.movedAt >= POWER.still.secs) power *= POWER.still.mult;
+    if (by.powers.has("cursedBlade")) power *= POWER.cursedBlade.mult;
+    if (this.time < by.avengeUntil) power *= POWER.avenge.mult;
+    if (!dot && by.rollBuff) {
+      // The first attack after a roll: everything it hits in the same instant gets the bonus.
+      if (by.rollBuff === 1) { by.rollBuff = 2; by.rollBuffAt = this.time; }
+      if (by.rollBuffAt === this.time) power *= POWER.rollHit; else by.rollBuff = 0;
+    }
+    if (!dot && by.powers.has("shatter") && this.time < e.st.frozenUntil && !e.st.shattered) { power *= POWER.shatter; e.st.shattered = true; }
     const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);
     by.stats.dmg += dmg;
     this.events.push({ k: "dmg", e: e.id, n: dmg, c: crit ? 1 : tint, x: round2(e.x), y: round2(e.y) });
+    if (basic && by.powers.has("knock")) this.push(e, by.x, by.y, POWER.knock);
     if (e.hp <= 0) this.killEnemy(e, by);
   }
 
@@ -1390,7 +1542,16 @@ export class World {
       const gold = e.boss ? GOLD.boss : e.poor ? 0 : Math.floor(ENEMIES[e.type].cost * bonus * (GOLD.perCost[0] + this.rng() * (GOLD.perCost[1] - GOLD.perCost[0])) * share + this.rng());
       const got = Math.round(gold * (1 + p.st.fortune / 100));
       if (got > 0) p.gold += got;
+      if (got > 0 && p.powers.has("goldHeal")) this.trickle(p, got * POWER.goldHeal);
       if (e.boss) this.tell(p.id, { k: "loot", text: `${got} gold from the boss's purse` });
+    }
+    if (by) {
+      if (by.powers.has("manaKill") && this.rng() < POWER.manaKill.chance) by.mana = Math.min(this.manaOf(by), by.mana + POWER.manaKill.mana);
+      if (by.powers.has("cursedBlade") && by.state === "alive") by.hp = Math.min(by.maxHp, by.hp + (by.maxHp * POWER.cursedBlade.heal) / 100);
+      if (by.powers.has("eliteReset") && e.elite && this.time >= by.resetAt) { by.resetAt = this.time + POWER.eliteReset; this.resetCooldowns(by); }
+      if (by.powers.has("avatarPlus") && this.time < by.avatarUntil && by.avatarBonus < POWER.avatarPlus.cap) {
+        by.avatarBonus += POWER.avatarPlus.perKill; by.avatarUntil += POWER.avatarPlus.perKill; by.invulnUntil = by.avatarUntil;
+      }
     }
     if (e.boss?.herald) this.heralds++;
     if (e.boss) this.gainXp(e.boss.herald ? HERALD.xp : XP.boss); else if (e.xp) this.gainXp(e.xp);
@@ -1442,12 +1603,18 @@ export class World {
     if (this.time < p.invulnUntil || this.zones.some((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r)) { this.events.push({ k: "safe", id: p.id }); return false; }
     const c = CLASSES[p.cls];
     const armour = this.armourOf(p);
-    let dmg = base * (1 - armour / (armour + 100 + 15 * this.floorNo)) * (this.time < p.takenUntil ? p.taken : 1) * (p.cursed ? CURSE : 1) * p.bless.reduce((m, b) => m * (BLESSINGS[b.id].taken ?? 1), 1);
+    let dmg = base * (1 - armour / (armour + 100 + 15 * this.floorNo)) * (this.time < p.takenUntil ? p.taken : 1) * (p.cursed ? CURSE : 1) * p.bless.reduce((m, b) => m * (BLESSINGS[b.id].taken ?? 1), 1) * (p.powers.has("bulwark") ? POWER.bulwark : 1);
     // The Crusader blocks a quarter of hits from the front, taking a quarter of the damage.
     const front = angDiff(Math.atan2(fromY - p.y, fromX - p.x), p.aim) < Math.PI / 2;
     const blockedHit = c.block > 0 && front && this.rng() < c.block;
     if (blockedHit) dmg *= 0.25;
     dmg = Math.max(1, Math.round(dmg));
+    if (p.shield > 0) {
+      // A shield takes the blow first.
+      const soaked = Math.min(p.shield, dmg);
+      p.shield -= soaked; dmg -= soaked;
+      if (dmg <= 0) { this.events.push({ k: "safe", id: p.id }); return true; }
+    }
     p.hp -= dmg;
     p.stats.taken += dmg;
     this.events.push({ k: "hurt", id: p.id, n: dmg, b: blockedHit ? 1 : 0 });
@@ -1460,6 +1627,7 @@ export class World {
     p.hp = 0;
     this.stopChannel(p);
     p.stats.downs++;
+    for (const o of this.players.values()) if (o !== p && o.state === "alive" && o.powers.has("avenge")) { o.avengeUntil = this.time + POWER.avenge.secs; this.events.push({ k: "rage", id: o.id }); }
     // Second chances, in order: a Phoenix Feather, the Monk's own revive, the free revive for playing alone.
     const getUp = (share: number, why: string) => { p.hp = Math.round(p.maxHp * share); p.invulnUntil = this.time + 2; p.poisonUntil = 0; this.events.push({ k: "up", id: p.id, why }); };
     if (p.feather) { p.feather = false; getUp(FEATHER_HP, "feather"); return true; }
@@ -1507,7 +1675,10 @@ export class World {
       }
       if (p.state === "alive") {
         p.mana = Math.min(this.manaOf(p), p.mana + MANA_REGEN * (1 + p.st.flow / 100) * TICK);
-        if (p.st.regen > 0) p.hp = Math.min(p.maxHp, p.hp + ((p.maxHp * p.st.regen) / 100) * TICK);
+        if (p.st.regen > 0) this.trickle(p, ((p.maxHp * p.st.regen) / 100) * TICK);
+        this.stepCharges(p);
+        // The Cursed Blade drinks its owner's health while a fight is on, but never the last of it.
+        if (p.powers.has("cursedBlade") && this.locked.size && p.hp > 1) p.hp = Math.max(1, p.hp - ((p.maxHp * POWER.cursedBlade.drain) / 100) * TICK);
         if (this.time < p.poisonUntil && this.time >= p.poisonNext) {
           p.poisonNext = this.time + 1;
           const n = Math.floor(Math.min(SLIMED.dps, p.hp - 1));
@@ -2255,7 +2426,7 @@ export class World {
     for (const p of this.players.values()) {
       // Ghosts come back at the next floor.
       if (p.state === "ghost" && p.conn) { p.state = "alive"; p.hp = Math.round(p.maxHp * GHOST_HP); }
-      p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null; p.cursed = false; p.shrineUsed = false; p.gotSecret = false;
+      p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null; p.cursed = false; p.shrineUsed = false; p.gotSecret = false; p.shield = 0;
       this.place(p, slot++);
       this.restock(p);
     }
@@ -2346,8 +2517,8 @@ export class World {
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
       chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,
-      mm: this.manaOf(p), spd: round2(1 + p.st.haste / 100), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
-      cd: CLASSES[p.cls].kit.map((k) => round2(Math.max(0, (p.ready[k] ?? 0) - this.time))), roll: round2(Math.max(0, p.rollReady - this.time)), ev,
+      mm: this.manaOf(p), spd: round2(this.fastOf(p)), sh: Math.round(p.shield), ch: CLASSES[p.cls].kit.map((k) => (this.maxCharges(p, k) > 1 ? this.chargeOf(p, k).n : -1)), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
+      cd: CLASSES[p.cls].kit.map((k) => round2(Math.max(0, (this.maxCharges(p, k) > 1 && this.chargeOf(p, k).n < 1 ? this.chargeOf(p, k).at : p.ready[k] ?? 0) - this.time))), roll: round2(Math.max(0, p.rollReady - this.time)), ev,
     };
   }
 

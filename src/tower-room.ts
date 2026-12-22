@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ABILITY, CLASS_IDS, LAST_FLOOR, MAX_PLAYERS, TICK, World, type ClassId, type Save } from "./tower/sim";
 import { versionOf, type Env } from "./worker";
-import { MOD_NAME, type RoomMod } from "./tower/loot";
+import { LEGENDS, MOD_NAME, type RoomMod } from "./tower/loot";
 
 interface Seat { id: string; token: string; name: string; cls: ClassId }
 interface Stored { code: string; phase: "lobby" | "run" | "over"; seats: Seat[]; save?: Save; result?: unknown }
@@ -213,6 +213,11 @@ export class TowerRoom extends DurableObject<Env> {
       // Developer's machine only: start with some experience and gold, for looking at level-ups, shrines and slot machines.
       if (dev && m.xp > 0) (this.world as unknown as { gainXp(n: number): void }).gainXp(+m.xp);
       if (dev && m.gold > 0) for (const p of this.world.players.values()) p.gold = +m.gold;
+      // Developer's machine only: start wearing the named Legendaries ("fan,grace").
+      if (dev && typeof m.legend === "string") for (const p of this.world.players.values()) {
+        for (const id of m.legend.split(",")) { const lg = LEGENDS.find((l) => l.id === id); if (lg) p.gear[lg.slot] = { slot: lg.slot, rarity: 3, name: lg.name, stats: [...(lg.stats ?? [])], legend: lg.id }; }
+        (this.world as unknown as { recalc(p: unknown): void }).recalc(p);
+      }
       if (dev && m.kit) for (const p of this.world.players.values()) { p.keys = 3; p.orbs = 3; p.heraldKeys = 1; }
       this.world.newFloor = false;
       const floor = JSON.stringify(this.world.full());

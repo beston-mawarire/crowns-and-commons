@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
@@ -1136,7 +1136,7 @@ describe("rewards for clearing rooms", () => {
   });
 
   it("items read in plain words", () => {
-    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage"]);
+    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage", "Storm: wear two for +6% movement speed, three for +15% movement speed"]);
   });
 });
 
@@ -1872,5 +1872,307 @@ describe("keys, orbs and gear for friends", () => {
     t.w.act("p0");
     expect(t.p.gear.weapon!.name).toBe("Arming Sword");
     expect(t.w.drops.length).toBe(0);
+  });
+});
+
+describe("Legendaries", () => {
+  /** One player of a class in an empty, locked fight room, with luck switched off (no critical hits). */
+  function duel(cls: ClassId = "crusader", floorNo = 1) {
+    const t = inFight(1, 7, [cls], floorNo);
+    alone(t.w);
+    (t.w as any).rng = () => 0.5;
+    t.p.mana = 999;
+    const foe = (dx = 1.5, dy = 0, type = "goblin") => { const e = (t.w as any).spawnEnemy(type, t.p.x + dx, t.p.y + dy, t.room.id); e.hp = e.maxHp = 100000; e.state = "stun"; e.until = 1e9; return e; };
+    const hit = (e: any, basic = false) => { const before = e.hp; (t.w as any).hitEnemy(e, 100, t.p, 0, false, basic); return before - e.hp; };
+    const legend = (...ids: string[]) => {
+      for (const id of ids) { const lg = LEGENDS.find((l) => l.id === id)!; t.p.gear[lg.slot] = { slot: lg.slot, rarity: 3, name: lg.name, stats: [...(lg.stats ?? [])], legend: id }; }
+      (t.w as any).recalc(t.p);
+    };
+    const cast = (k: string, aim = 0) => t.w.cast("p0", k as any, aim, t.p.x + Math.cos(aim) * 2, t.p.y + Math.sin(aim) * 2, 0);
+    return { ...t, foe, hit, legend, cast };
+  }
+
+  it("every Legendary has its own id, a tag, and a number or a rule; class ones only turn up for their class", () => {
+    expect(new Set(LEGENDS.map((l) => l.id)).size).toBe(LEGENDS.length);
+    expect(LEGENDS.length).toBeGreaterThanOrEqual(45);
+    for (const l of LEGENDS) { expect(TAGS[l.tag]).toBeTruthy(); expect(!!l.stats || !!l.power).toBe(true); if (l.power) expect(l.text).toBeTruthy(); }
+    const r = rng32(5);
+    for (const cls of ["crusader", "monk", "ranger", "wizard"] as ClassId[]) for (let i = 0; i < 300; i++) {
+      const it = makeItem(r, cls, SLOTS[i % 3], 3, 1);
+      const lg = LEGENDS.find((l) => l.id === it.legend)!;
+      expect(!lg.cls || lg.cls.includes(cls)).toBe(true);
+      expect(itemLines(it).at(-1)!.startsWith(lg.tag)).toBe(true);
+    }
+  });
+
+  it("two Legendaries of one tag give a small bonus and three a large one", () => {
+    const t = duel();
+    t.legend("longarm", "twinbulwark");
+    expect(tagBonuses(t.p.gear)).toEqual([{ tag: "Iron", n: 2, stat: "hp", v: TAGS.Iron.two }]);
+    expect(t.p.st.hp).toBe(TAGS.Iron.two);
+    t.legend("oak");
+    expect(t.p.st.hp).toBe(30 + TAGS.Iron.three);
+    t.legend("wind");
+    expect(t.p.st.hp).toBe(TAGS.Iron.two);
+  });
+
+  it("a second charge: two uses half a second apart, charges come back one at a time, and it leaves with the gear", () => {
+    const t = duel();
+    t.legend("twinbulwark");
+    const casts = () => t.w.events.filter((e: any) => e.k === "cast" && e.a === "bash").length;
+    t.cast("bash"); t.cast("bash");
+    expect(casts()).toBe(1); // too soon for the second
+    t.step(Math.ceil(CAPS.chargeGap / TICK));
+    t.cast("bash");
+    expect(casts()).toBe(2);
+    t.step(20); t.cast("bash");
+    expect(casts()).toBe(2); // both spent
+    t.step(Math.ceil(6 / TICK) - 20);
+    t.cast("bash");
+    expect(casts()).toBe(3); // one back after one cooldown
+    t.step(20); t.cast("bash");
+    expect(casts()).toBe(3);
+    delete t.p.gear.offhand; (t.w as any).recalc(t.p);
+    expect(t.p.charges.bash).toBeUndefined();
+  });
+
+  it("damage rules: gold carried, standing still, the first attack after a roll, a frozen enemy, the Cursed Blade", () => {
+    const t = duel();
+    const e = t.foe();
+    const plain = t.hit(e);
+    t.p.powers.add("hoard"); t.p.gold = 500;
+    expect(t.hit(e) / plain).toBeCloseTo(1.1, 1);
+    t.p.gold = 99999;
+    expect(t.hit(e) / plain).toBeCloseTo(1.3, 1);
+    t.p.powers.delete("hoard");
+    t.p.powers.add("still"); t.p.movedAt = (t.w as any).time;
+    expect(t.hit(e)).toBe(plain);
+    t.step(21);
+    expect(t.hit(e) / plain).toBeCloseTo(POWER.still.mult, 1);
+    t.p.powers.delete("still");
+    t.p.powers.add("rollHit"); t.w.roll("p0");
+    const other = t.foe(-1.5);
+    expect(t.hit(e) / plain).toBeCloseTo(1.5, 1);
+    expect(t.hit(other) / plain).toBeCloseTo(1.5, 1); // the same swing
+    t.step(1);
+    expect(t.hit(e)).toBe(plain);
+    t.p.powers.delete("rollHit");
+    t.p.powers.add("shatter"); e.st.frozenUntil = 1e9; e.st.shattered = false;
+    expect(t.hit(e) / plain).toBeCloseTo(1.5, 1);
+    expect(t.hit(e)).toBe(plain); // only the next hit
+    t.p.powers.delete("shatter");
+    t.p.powers.add("cursedBlade");
+    expect(t.hit(e) / plain).toBeCloseTo(1.4, 1);
+    const hp = t.p.hp;
+    t.step(20);
+    expect(hp - t.p.hp).toBeCloseTo(t.p.maxHp * 0.01, 0);
+    t.p.hp = 2; t.step(100);
+    expect(t.p.hp).toBeGreaterThanOrEqual(1);
+    e.hp = 1; t.hit(e);
+    expect(t.p.hp).toBeCloseTo(1 + t.p.maxHp * 0.05, 0);
+  });
+
+  it("kills: mana back one time in five, an elite resets your abilities once every ten seconds", () => {
+    const t = duel();
+    t.p.powers.add("manaKill"); t.p.mana = 0;
+    (t.w as any).rng = () => 0.1;
+    (t.w as any).killEnemy(t.foe(), t.p);
+    expect(t.p.mana).toBe(POWER.manaKill.mana);
+    (t.w as any).rng = () => 0.5;
+    (t.w as any).killEnemy(t.foe(), t.p);
+    expect(t.p.mana).toBe(POWER.manaKill.mana);
+    t.p.powers.add("eliteReset"); t.p.mana = 999;
+    t.cast("aegis");
+    expect(t.p.ready.aegis).toBeGreaterThan((t.w as any).time + 5);
+    const elite = t.foe(); elite.elite = ["swift"];
+    (t.w as any).killEnemy(elite, t.p);
+    expect(t.p.ready.aegis).toBe(0);
+    t.cast("aegis");
+    const again = t.foe(); again.elite = ["swift"];
+    (t.w as any).killEnemy(again, t.p);
+    expect(t.p.ready.aegis).toBeGreaterThan(0); // still waiting out its ten seconds
+  });
+
+  it("Ram's Horn knocks back on basic attacks only; Wide Justice reaches what a plain swing cannot", () => {
+    const t = duel();
+    const e = t.foe(1.2); e.state = "rest"; e.until = 1e9;
+    const x = e.x;
+    t.hit(e, true); t.step(4);
+    expect(e.x).toBe(x);
+    t.p.powers.add("knock");
+    t.hit(e, false); t.step(4);
+    expect(e.x).toBe(x);
+    t.hit(e, true); t.step(4);
+    expect(e.x - x).toBeGreaterThan(1);
+    const far = t.foe(-2.7, 0, "slugling");
+    const hp = far.hp;
+    t.cast("swing", Math.PI); expect(far.hp).toBe(hp);
+    t.p.powers.add("wideSwing"); t.step(20);
+    t.cast("swing", Math.PI); expect(far.hp).toBeLessThan(hp);
+  });
+
+  it("a Brewer's potion heals more and quickens you; gold heals with Midas Hide, but never more than 8% of health a second", () => {
+    const t = duel();
+    t.p.hp = 1; t.p.potions = 2;
+    t.w.potion("p0");
+    const plain = t.p.hp - 1;
+    t.p.powers.add("potion"); t.p.hp = 1;
+    t.w.potion("p0");
+    expect((t.p.hp - 1) / plain).toBeCloseTo(1.5, 1);
+    expect((t.w as any).speedOf(t.p) / CLASSES.crusader.speed).toBeCloseTo(POWER.potion.fast);
+    t.step(70);
+    expect((t.w as any).speedOf(t.p)).toBe(CLASSES.crusader.speed);
+    t.p.powers.add("goldHeal"); t.p.hp = 1;
+    (t.w as any).trickle(t.p, 5);
+    expect(t.p.hp).toBe(6);
+    (t.w as any).trickle(t.p, 1000);
+    expect(t.p.hp).toBeCloseTo(1 + (t.p.maxHp * CAPS.healPerSec) / 100);
+  });
+
+  it("the Bulwark takes a fifth off every blow; an avenger rages when a friend falls", () => {
+    const t = inFight(2, 7, ["wizard", "wizard"]);
+    alone(t.w);
+    const mate = t.w.players.get("p1")!;
+    const blow = () => { t.p.hp = t.p.maxHp; (t.w as any).hurt(t.p, 40, t.p.x + 1, t.p.y); return t.p.maxHp - t.p.hp; };
+    const plain = blow();
+    t.p.powers.add("bulwark");
+    expect(blow() / plain).toBeCloseTo(0.8, 1);
+    t.p.powers.add("avenge");
+    const speed = (t.w as any).speedOf(t.p);
+    mate.hp = 1; (t.w as any).hurt(mate, 999, mate.x + 1, mate.y);
+    expect(mate.state).toBe("downed");
+    expect((t.w as any).speedOf(t.p) / speed).toBeCloseTo(POWER.avenge.mult);
+    t.step(POWER.avenge.secs / TICK + 2);
+    expect((t.w as any).speedOf(t.p)).toBe(speed);
+  });
+
+  it("Crusader: a Sheltering Aegis lasts longer and heals; the Crown makes Avatar longer and kills extend it, up to five seconds", () => {
+    const t = duel();
+    const life = () => { t.p.ready = {}; t.cast("aegis"); const z = (t.w as any).zones.at(-1); return z.until - (t.w as any).time; };
+    const plain = life();
+    t.p.powers.add("aegisPlus");
+    expect(life() - plain).toBeCloseTo(POWER.aegisPlus.secs);
+    t.p.hp = 10; t.step(41);
+    expect(t.p.hp).toBeGreaterThan(10 + t.p.maxHp * 0.03);
+    t.p.powers.add("avatarPlus"); t.p.ready = {};
+    t.cast("avatar");
+    const until = t.p.avatarUntil;
+    expect(until - (t.w as any).time).toBeCloseTo(4 * POWER.avatarPlus.mult);
+    for (let i = 0; i < 20; i++) (t.w as any).killEnemy(t.foe(), t.p);
+    expect(t.p.avatarUntil - until).toBeCloseTo(POWER.avatarPlus.cap);
+    expect(t.p.invulnUntil).toBe(t.p.avatarUntil);
+  });
+
+  it("Monk: the Thunder Staff's third hit stuns; the Censer burns for 20 a pulse; Grace turns wasted healing into a shield that soaks hits", () => {
+    const t = duel("monk");
+    const e = t.foe(1.2); e.state = "rest"; e.until = 0;
+    t.p.powers.add("stunCombo");
+    for (let i = 0; i < 3; i++) { t.cast("staff"); t.step(10); }
+    expect(e.state).toBe("stun");
+    t.p.powers.add("scorch"); t.p.ready = {};
+    t.cast("sanctuary");
+    expect((t.w as any).zones.at(-1).dmg).toBe(POWER.scorch);
+    t.p.powers.add("overheal"); t.p.ready = {};
+    t.p.hp = t.p.maxHp - 10;
+    t.w.cast("p0", "mend", 0, t.p.x, t.p.y, 0);
+    expect(t.p.hp).toBe(t.p.maxHp);
+    expect(t.p.shield).toBeCloseTo(t.p.maxHp * 0.3);
+    const shield = t.p.shield;
+    (t.w as any).hurt(t.p, 20, t.p.x + 1, t.p.y);
+    expect(t.p.hp).toBe(t.p.maxHp);
+    expect(t.p.shield).toBeLessThan(shield);
+  });
+
+  it("Ranger: a fan of three arrows, arrows that go through, and venom that stacks twice as high", () => {
+    const t = duel("ranger");
+    t.p.powers.add("spread");
+    t.cast("shot");
+    expect((t.w as any).shots.length).toBe(3);
+    const dmgs = (t.w as any).shots.map((s: any) => s.dmg).sort((x: number, y: number) => x - y);
+    expect(dmgs[0] * 2).toBeCloseTo(dmgs[2]);
+    (t.w as any).shots.length = 0; t.p.powers.delete("spread");
+    const line = [2, 3, 4, 5].map((d) => t.foe(d));
+    t.p.powers.add("pierce2"); t.step(12);
+    t.cast("shot"); t.step(12);
+    expect(line.map((e) => e.hp < e.maxHp)).toEqual([true, true, true, false]);
+    t.p.powers.add("venomStacks");
+    for (let i = 0; i < 25; i++) { t.p.ready = {}; t.p.mana = 80; t.cast("venom"); t.step(2); }
+    expect(line[0].st.poison.length).toBe(POWER.venomStacks);
+  });
+
+  it("Wizard: a Glacier Lance chills everything in its path; Kindling's burn stacks to three; Blink gets a second charge", () => {
+    const t = duel("wizard");
+    const line = [2, 3, 4, 5].map((d) => t.foe(d));
+    t.p.powers.add("icePierce");
+    t.cast("icicle"); t.step(12);
+    expect(line.every((e) => e.st.chill === 1)).toBe(true);
+    const e = line[0];
+    (t.w as any).burn(e, t.p);
+    const one = e.st.burnDps;
+    t.p.powers.add("burnStack");
+    for (let i = 0; i < 5; i++) (t.w as any).burn(e, t.p);
+    expect(e.st.burnDps / one).toBeCloseTo(3);
+    t.legend("twinstep");
+    expect((t.w as any).maxCharges(t.p, "blink")).toBe(2);
+  });
+
+  it("projectiles: bounce off walls, jump to a second enemy, split into three, and fly back, one thing per hit", () => {
+    const t = duel("ranger");
+    const shots = () => (t.w as any).shots as any[];
+    const fly = (n = 40) => { for (let i = 0; i < n && shots().length; i++) t.step(1); };
+    // Bounce: an arrow shot at the east wall comes back west.
+    t.p.powers.add("bounce2");
+    t.p.x = t.room.x + t.room.w - 3; t.p.y = t.room.y + t.room.h / 2 + 3;
+    const west = t.foe(-4);
+    t.cast("shot", 0); fly();
+    expect(west.hp).toBeLessThan(west.maxHp);
+    t.p.powers.delete("bounce2");
+    // Chain: one arrow, two enemies that are not in a line.
+    t.p.x = t.room.x + t.room.w / 2 - 4; t.p.y = t.room.y + t.room.h / 2 + 3;
+    const a = t.foe(3), b = t.foe(4, 3), c = t.foe(5, -3);
+    t.p.powers.add("chain"); t.step(12);
+    t.cast("shot", 0); fly();
+    expect([a, b, c].filter((e) => e.hp < e.maxHp).length).toBe(2);
+    t.p.powers.delete("chain");
+    for (const e of [a, b, c, west]) (t.w as any).enemies.splice((t.w as any).enemies.indexOf(e), 1);
+    // Split: the arrow ends at its first hit and three shards carry on at 40%.
+    t.p.powers.add("split"); t.step(12);
+    const first = t.foe(2);
+    t.cast("shot", 0);
+    const whole = shots()[0].dmg;
+    for (let i = 0; i < 10 && shots().length < 3; i++) t.step(1);
+    expect(shots().length).toBe(3);
+    for (const s of shots()) { expect(s.dmg).toBeCloseTo(whole * POWER.split.dmg); expect(s.split).toBe(false); }
+    fly();
+    t.p.powers.delete("split");
+    (t.w as any).enemies.splice((t.w as any).enemies.indexOf(first), 1);
+    // Return: the arrow hits again on its way home, for 60%.
+    t.p.powers.add("return"); t.step(12);
+    const target = t.foe(3);
+    t.cast("shot", 0);
+    const dmg = shots()[0].dmg;
+    const seen: number[] = [];
+    for (let i = 0; i < 40; i++) { t.step(1); for (const ev of t.w.events as any[]) if (ev.k === "dmg" && ev.e === target.id) seen.push(ev.n); t.w.events.length = 0; if (!shots().length) break; }
+    expect(seen.length).toBe(2);
+    expect(seen[1] / seen[0]).toBeCloseTo(POWER.return, 1);
+    expect(dmg).toBeGreaterThan(0);
+  });
+
+  it("no cast ever has more than twelve projectiles alive", () => {
+    const t = duel("ranger");
+    for (const pw of ["spread", "split", "bounce2", "return", "chain"] as const) t.p.powers.add(pw);
+    for (let i = 0; i < 12; i++) t.foe(2 + (i % 4) * 0.8, (i % 3) - 1);
+    let most = 0;
+    for (let n = 0; n < 6; n++) {
+      t.p.ready = {}; t.cast("shot", 0);
+      for (let i = 0; i < 30; i++) {
+        t.step(1);
+        const byCast = new Map<number, number>();
+        for (const s of (t.w as any).shots) byCast.set(s.cast, (byCast.get(s.cast) ?? 0) + 1);
+        most = Math.max(most, ...byCast.values(), 0);
+      }
+    }
+    expect(most).toBeGreaterThan(3);
+    expect(most).toBeLessThanOrEqual(CAPS.projectiles);
   });
 });

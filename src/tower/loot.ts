@@ -72,25 +72,98 @@ const BASE_NAME: Record<ClassId, Record<Slot, string>> = {
 };
 const RARE_WORDS = [["Moss", "Grim", "Bright", "Old", "Storm", "Ember", "Thorn", "Iron", "Dawn", "Hollow", "Merry", "Wild"], ["grin", "whisper", "song", "bite", "oath", "spark", "root", "watch", "howl", "jest", "ward", "fang"]];
 
-export type PowerId = "highHp" | "opener" | "lastStand" | "boom";
+/** A rule a Legendary adds to the fight. "charge:x" gives ability x a second charge. */
+export type PowerId =
+  | "highHp" | "opener" | "lastStand" | "boom"
+  | "knock" | "pierce1" | "manaKill" | "rollHit" | "potion" | "goldHeal" | "hoard" | "eliteReset" | "still" | "avenge" | "cursedBlade"
+  | "wideSwing" | "charge:bash" | "aegisPlus" | "avatarPlus" | "bulwark"
+  | "stunCombo" | "scorch" | "overheal"
+  | "pierce2" | "spread" | "venomStacks" | "focusFast"
+  | "icePierce" | "shatter" | "burnStack" | "charge:blink"
+  | "bounce1" | "bounce2" | "chain" | "split" | "return";
+
+/** Every Legendary belongs to one of seven themes. Wearing two of a theme gives a small bonus, three a large one. */
+export type TagId = "Frost" | "Venom" | "Holy" | "Storm" | "Iron" | "Ember" | "Fortune";
+export const TAGS: Record<TagId, { stat: StatId; two: number; three: number }> = {
+  Frost: { stat: "ability", two: 8, three: 20 },
+  Venom: { stat: "speed", two: 8, three: 20 },
+  Holy: { stat: "regen", two: 0.5, three: 1.2 },
+  Storm: { stat: "haste", two: 6, three: 15 },
+  Iron: { stat: "hp", two: 10, three: 25 },
+  Ember: { stat: "basic", two: 8, three: 20 },
+  Fortune: { stat: "fortune", two: 15, three: 40 },
+};
+/** The numbers behind the powers, so the fight and the cards agree. */
+export const POWER = {
+  knock: 1.5, manaKill: { chance: 0.2, mana: 10 }, rollHit: 1.5, potion: { heal: 1.5, fast: 1.3, secs: 3 }, goldHeal: 0.5,
+  hoard: { per: 50, cap: 30 }, eliteReset: 10, still: { secs: 1, mult: 1.3 }, avenge: { secs: 6, mult: 1.3 },
+  cursedBlade: { mult: 1.4, drain: 1, heal: 5 }, wideSwing: { arc: 1.4, reach: 1.25 }, aegisPlus: { secs: 2, heal: 2 },
+  avatarPlus: { mult: 1.5, perKill: 0.5, cap: 5 }, bulwark: 0.8, stunCombo: { push: 3, stun: 0.5 }, scorch: 20, overheal: 30,
+  spread: { arrows: 2, dmg: 0.5, angle: 0.2 }, venomStacks: 20, focusFast: 1.4, shatter: 1.5, burnStack: 3,
+  chain: 6, split: { n: 3, dmg: 0.4, angle: 0.45, range: 5 }, return: 0.6,
+};
+/** Rules that stop builds breaking the game: projectiles alive from one cast, healing over time, shields, seconds between uses of a charged ability. */
+export const CAPS = { projectiles: 12, healPerSec: 8, shield: 50, chargeGap: 0.5 };
+
 /**
- * Level 1's Legendaries: plain and strong. Each belongs to one slot. `stat` ones are a big number;
- * `power` ones add a rule the fight checks for.
+ * The Legendaries. Each belongs to one slot, some to one class, and each carries a tag.
+ * `stats` ones are big numbers; `power` ones add a rule the fight checks for.
  */
-export const LEGENDS: { id: string; name: string; slot: Slot; stat?: [StatId, number]; power?: PowerId; text?: string }[] = [
-  { id: "giant", name: "Giant's Edge", slot: "weapon", stat: ["basic", 25] },
-  { id: "longarm", name: "The Long Arm", slot: "weapon", stat: ["reach", 30] },
-  { id: "pride", name: "Champion's Pride", slot: "weapon", power: "highHp", text: "Deal 20% more damage while above 90% health" },
-  { id: "opener", name: "First Word", slot: "weapon", power: "opener", text: "Your first hit on an unhurt enemy deals double damage" },
-  { id: "well", name: "The Deep Well", slot: "offhand", stat: ["mana", 40] },
-  { id: "spring", name: "Springheart", slot: "offhand", stat: ["flow", 50] },
-  { id: "lens", name: "Burning Lens", slot: "offhand", stat: ["ability", 20] },
-  { id: "hourglass", name: "Thief of Hours", slot: "offhand", stat: ["ease", 15] },
-  { id: "oak", name: "Heart of Oak", slot: "armour", stat: ["hp", 30] },
-  { id: "troll", name: "Trollhide", slot: "armour", stat: ["regen", 1] },
-  { id: "wind", name: "Windstride", slot: "armour", stat: ["haste", 15] },
-  { id: "stand", name: "Last Stand", slot: "armour", power: "lastStand", text: "Once per room, a killing blow leaves you on 1 health and untouchable for 2 seconds" },
-  { id: "boom", name: "Powderkeg Plate", slot: "armour", power: "boom", text: "Enemies you kill explode, hurting others nearby for a fifth of their health" },
+export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: ClassId[]; stats?: [StatId, number][]; power?: PowerId; text?: string }[] = [
+  { id: "giant", name: "Giant's Edge", slot: "weapon", tag: "Ember", stats: [["basic", 25]] },
+  { id: "longarm", name: "The Long Arm", slot: "weapon", tag: "Iron", stats: [["reach", 30]] },
+  { id: "pride", name: "Champion's Pride", slot: "weapon", tag: "Holy", power: "highHp", text: "Deal 20% more damage while above 90% health" },
+  { id: "opener", name: "First Word", slot: "weapon", tag: "Storm", power: "opener", text: "Your first hit on an unhurt enemy deals double damage" },
+  { id: "well", name: "The Deep Well", slot: "offhand", tag: "Frost", stats: [["mana", 40]] },
+  { id: "spring", name: "Springheart", slot: "offhand", tag: "Holy", stats: [["flow", 50]] },
+  { id: "lens", name: "Burning Lens", slot: "offhand", tag: "Ember", stats: [["ability", 20]] },
+  { id: "hourglass", name: "Thief of Hours", slot: "offhand", tag: "Storm", stats: [["ease", 15]] },
+  { id: "oak", name: "Heart of Oak", slot: "armour", tag: "Iron", stats: [["hp", 30]] },
+  { id: "troll", name: "Trollhide", slot: "armour", tag: "Venom", stats: [["regen", 1]] },
+  { id: "wind", name: "Windstride", slot: "armour", tag: "Storm", stats: [["haste", 15]] },
+  { id: "stand", name: "Last Stand", slot: "armour", tag: "Holy", power: "lastStand", text: "Once per room, a killing blow leaves you on 1 health and untouchable for 2 seconds" },
+  { id: "boom", name: "Powderkeg Plate", slot: "armour", tag: "Ember", power: "boom", text: "Enemies you kill explode, hurting others nearby for a fifth of their health" },
+  // Any class
+  { id: "ram", name: "Ram's Horn", slot: "weapon", tag: "Iron", power: "knock", text: "Your basic attacks knock enemies back" },
+  { id: "needle", name: "The Needle", slot: "weapon", tag: "Storm", cls: ["ranger", "wizard"], power: "pierce1", text: "Your arrows and icicles go through one more enemy" },
+  { id: "manathief", name: "Mana Thief", slot: "offhand", tag: "Frost", power: "manaKill", text: "Each kill has a 1 in 5 chance to give you 10 mana" },
+  { id: "tumbler", name: "Tumbler's Coat", slot: "armour", tag: "Storm", power: "rollHit", text: "Your first attack after a roll deals 50% more damage" },
+  { id: "glass", name: "Glass Cannon", slot: "armour", tag: "Ember", stats: [["basic", 60], ["ability", 60], ["hp", -40]] },
+  { id: "brewer", name: "Brewer's Belt", slot: "armour", tag: "Venom", power: "potion", text: "Health potions heal half as much again, and you run 30% faster for 3 seconds" },
+  { id: "midas", name: "Midas Hide", slot: "armour", tag: "Fortune", power: "goldHeal", text: "Gold you find heals you: 1 health for every 2 gold" },
+  { id: "hoard", name: "Dragon's Hoard", slot: "offhand", tag: "Fortune", power: "hoard", text: "Deal 1% more damage for every 50 gold you carry, up to 30%" },
+  { id: "headhunter", name: "Headhunter's Charm", slot: "offhand", tag: "Venom", power: "eliteReset", text: "Killing an elite makes every ability ready again (once every 10 seconds)" },
+  { id: "stillwater", name: "Stillwater Blade", slot: "weapon", tag: "Frost", power: "still", text: "After standing still for a second, deal 30% more damage until you move" },
+  { id: "avenger", name: "Avenger's Mantle", slot: "armour", tag: "Holy", power: "avenge", text: "When a friend goes down, you run and hit 30% harder for 6 seconds" },
+  { id: "cursedblade", name: "The Cursed Blade", slot: "weapon", tag: "Ember", power: "cursedBlade", text: "Deal 40% more damage. In a fight you lose 1% of your health each second; each kill heals 5%" },
+  // Crusader
+  { id: "widejustice", name: "Wide Justice", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "wideSwing", text: "Your sword sweeps 40% wider and reaches 25% further" },
+  { id: "twinbulwark", name: "Twin Bulwark", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "charge:bash", text: "Shield Bash has a second charge" },
+  { id: "shelter", name: "Sheltering Aegis", slot: "offhand", tag: "Holy", cls: ["crusader"], power: "aegisPlus", text: "Aegis lasts 2 seconds longer and heals players inside for 2% a second" },
+  { id: "crown", name: "Crown of Judgement", slot: "armour", tag: "Holy", cls: ["crusader"], power: "avatarPlus", text: "Justice Avatar lasts half as long again, and each kill adds half a second (up to 5)" },
+  { id: "bulwark", name: "The Bulwark", slot: "armour", tag: "Iron", cls: ["crusader"], stats: [["haste", -10]], power: "bulwark", text: "Take 20% less damage" },
+  // Monk
+  { id: "hummingbird", name: "Hummingbird Staff", slot: "weapon", tag: "Storm", cls: ["monk"], stats: [["speed", 25]] },
+  { id: "thunderstaff", name: "Thunder Staff", slot: "weapon", tag: "Storm", cls: ["monk"], power: "stunCombo", text: "The third staff hit knocks enemies far back and stuns them for half a second" },
+  { id: "scorch", name: "Scorching Censer", slot: "offhand", tag: "Ember", cls: ["monk"], power: "scorch", text: "Sanctuary burns enemies inside for 20 a second" },
+  { id: "grace", name: "Overflowing Grace", slot: "offhand", tag: "Holy", cls: ["monk"], power: "overheal", text: "Mend's healing past full health becomes a shield, up to 30% of health" },
+  // Ranger
+  { id: "skewer", name: "The Skewer", slot: "weapon", tag: "Iron", cls: ["ranger"], power: "pierce2", text: "Your arrows go through two more enemies" },
+  { id: "fan", name: "Fan of Arrows", slot: "weapon", tag: "Storm", cls: ["ranger"], power: "spread", text: "The bow fires two more arrows in a spread, at half damage" },
+  { id: "deepvenom", name: "Deep Venom", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "venomStacks", text: "Venom Arrow's poison stacks twice as high" },
+  { id: "quickdraw", name: "Quickdraw", slot: "weapon", tag: "Venom", cls: ["ranger"], power: "focusFast", text: "Focus Shot charges 40% faster" },
+  { id: "pinball", name: "Pinball Bow", slot: "weapon", tag: "Storm", cls: ["ranger"], power: "bounce2", text: "Your arrows bounce off walls twice" },
+  { id: "chainshot", name: "Chain Shot", slot: "weapon", tag: "Storm", cls: ["ranger"], power: "chain", text: "An arrow that hits jumps on to another enemy nearby" },
+  { id: "splinter", name: "Splinter Bow", slot: "weapon", tag: "Venom", cls: ["ranger"], power: "split", text: "An arrow splits into three on its first hit, each for 40% damage" },
+  { id: "boomerang", name: "Boomerang Bow", slot: "weapon", tag: "Fortune", cls: ["ranger"], power: "return", text: "Your arrows fly back to you, hitting again for 60% damage" },
+  // Wizard
+  { id: "glacier", name: "Glacier Lance", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "icePierce", text: "Icicle goes through every enemy in its path, chilling them all" },
+  { id: "shatterpoint", name: "Shatterpoint", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "shatter", text: "The next hit on a frozen enemy deals 50% more damage" },
+  { id: "kindling", name: "Kindling", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "burnStack", text: "Flame Thrower's burn stacks three times" },
+  { id: "twinstep", name: "Twinstep Cloak", slot: "armour", tag: "Storm", cls: ["wizard"], power: "charge:blink", text: "Blink has a second charge" },
+  { id: "shardstorm", name: "Shardstorm", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "split", text: "Icicle shatters into three shards on its first hit, each for 40% damage" },
+  { id: "hailstone", name: "Hailstone", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "bounce2", text: "Icicle bounces off walls twice" },
+  { id: "ricochet", name: "Ricochet", slot: "weapon", tag: "Fortune", cls: ["ranger", "wizard"], power: "bounce1", text: "Your arrows and icicles bounce off a wall once" },
 ];
 
 export interface Item {
@@ -117,7 +190,23 @@ export function itemLines(it: Item): string[] {
   const lines = it.stats.map(([s, v]) => statLine(s, v));
   const lg = it.legend ? LEGENDS.find((l) => l.id === it.legend) : null;
   if (lg?.text) lines.push(lg.text);
+  if (lg) lines.push(tagLine(lg.tag));
   return lines;
+}
+
+/** What a tag promises, as it reads on a card. */
+export function tagLine(tag: TagId): string {
+  const t = TAGS[tag];
+  const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
+  return `${tag}: wear two for ${brief(t.two)}, three for ${brief(t.three)}`;
+}
+/** The tag of a piece of gear, if it is a Legendary. */
+export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
+/** The bonuses a set of worn gear earns from matching tags. */
+export function tagBonuses(gear: Partial<Record<Slot, Item>>): { tag: TagId; n: number; stat: StatId; v: number }[] {
+  const count = new Map<TagId, number>();
+  for (const it of Object.values(gear)) { const t = tagOf(it); if (t) count.set(t, (count.get(t) ?? 0) + 1); }
+  return [...count].filter(([, n]) => n >= 2).map(([tag, n]) => ({ tag, n, stat: TAGS[tag].stat, v: n >= 3 ? TAGS[tag].three : TAGS[tag].two }));
 }
 
 /** Tier 1 on floors 1 and 2 of a level, tier 2 on floors 3 and 4, tier 3 on the boss floor. */
@@ -152,9 +241,9 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   const base = BASE_NAME[cls][slot];
   let name = base, legend: string | undefined;
   if (rarity === 3) {
-    const lg = pick(r, LEGENDS.filter((l) => l.slot === slot));
+    const lg = pick(r, LEGENDS.filter((l) => l.slot === slot && (!l.cls || l.cls.includes(cls))));
     legend = lg.id; name = lg.name;
-    if (lg.stat) { const same = stats.find((x) => x[0] === lg.stat![0]); if (same) same[1] += lg.stat[1]; else stats.push([lg.stat[0], lg.stat[1]]); }
+    for (const [k, v] of lg.stats ?? []) { const same = stats.find((x) => x[0] === k); if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([k, v]); }
   } else if (rarity === 2) name = `${pick(r, RARE_WORDS[0])}${pick(r, RARE_WORDS[1])}, ${base}`;
   else if (rarity === 1) {
     const pre = chosen.map((s) => AFFIX[s].prefix).find(Boolean), suf = chosen.map((s) => AFFIX[s].suffix).find(Boolean);

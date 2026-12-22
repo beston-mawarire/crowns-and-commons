@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
@@ -146,7 +146,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -344,7 +344,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); S.traps.delete(ev.id); }
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
-      const own = ev.o === S.me ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
+      const own = ev.o === S.me && !ev.c ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
       if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range });
     } else if (ev.k === "pjx") {
       const i = S.shots.findIndex((s) => s.id === ev.id);
@@ -364,6 +364,8 @@ function onSnapshot(m: any) {
     else if (ev.k === "look") S.looks.set(ev.id, ev.w);
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
+    else if (ev.k === "reset") { if (ev.id === S.me) { toast("Every ability is ready again!"); sfx("loot", 0.7, 1.5); } }
+    else if (ev.k === "rage") { if (ev.id === S.me) { toast("A friend is down. You are faster and stronger for 6 seconds!"); S.flash = { t0: performance.now(), colour: "#d94b3d" }; } }
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
     else if (ev.k === "dropx") S.drops.delete(ev.id);
     else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
@@ -662,6 +664,11 @@ function renderShop() {
 }
 
 /** The F key: trade if a shopkeeper is close, otherwise open a chest. */
+/** Does my worn gear carry this Legendary? */
+const wearing = (id: string) => Object.values(S.gear).some((it) => it?.legend === id);
+/** Seconds to charge a full Focus Shot: Quickdraw makes it faster. */
+const focusSecs = () => FOCUS.charge / (wearing("quickdraw") ? POWER.focusFast : 1);
+
 /** An unopened chest a chaos orb would work on, if I am standing at one. */
 function orbTarget(): boolean {
   const c = nearChest();
@@ -763,6 +770,7 @@ function renderBag() {
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
   <h3>Sigils, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Sigil of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
+  ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   <h3>Level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Blessings</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
@@ -804,7 +812,7 @@ function release(slot: number) {
   const now = performance.now();
   if (S.chan === k) { S.chan = null; S.lastCast[k] = now; send({ t: "chan", k, on: false }); }
   if (S.charge?.k === k) {
-    const ch = Math.min(1, (now - S.charge.t0) / (FOCUS.charge * 1000));
+    const ch = Math.min(1, (now - S.charge.t0) / (focusSecs() * 1000));
     S.charge = null;
     S.lastCast[k] = now;
     fire(k, ch);
@@ -1501,7 +1509,7 @@ function drawHeld(p: Drawn, now: number) {
     }
   }
   if (p.mine && S.charge) {
-    const ch = Math.min(1, (now - S.charge.t0) / (FOCUS.charge * 1000));
+    const ch = Math.min(1, (now - S.charge.t0) / (focusSecs() * 1000));
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(p.aim) * FOCUS.range * px, sy + Math.sin(p.aim) * FOCUS.range * px);
     ctx.lineWidth = scale * (1 + 3 * ch); ctx.strokeStyle = `rgba(255, 246, 214, ${0.15 + 0.35 * ch})`; ctx.stroke();
     ctx.beginPath(); ctx.arc(sx, sy, px * 0.8, -Math.PI / 2, -Math.PI / 2 + ch * 2 * Math.PI);
@@ -1669,7 +1677,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if (!me || !S.you) return;
   const c = CLASSES[S.cls], you = S.you;
   $("#hp").style.width = `${(me[4] / me[5]) * 100}%`;
-  $("#hptext").textContent = `${me[4]} / ${me[5]}`;
+  $("#hptext").textContent = `${me[4]} / ${me[5]}${you.sh ? ` +${you.sh} shield` : ""}`;
   $("#mana").style.width = `${(you.mana / (you.mm || c.mana)) * 100}%`;
   $("#manatext").textContent = `${you.mana} / ${you.mm || c.mana}`;
   const badge = $("#reward");
@@ -1711,6 +1719,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     el.classList.toggle("active", active);
     el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
     if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : "";
+    // An ability with a second charge shows how many are ready.
+    else { const n = you.ch?.[i] ?? -1; const text = n >= 0 ? `×${n}` : ""; const em = el.querySelector("em")!; if (em.textContent !== text) em.textContent = text; }
   });
   const roll = rollLeft(), rollEl = $("#s-roll");
   rollEl.style.setProperty("--cd", String(Math.min(1, roll / ROLL.cd)));

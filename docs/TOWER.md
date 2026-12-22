@@ -170,3 +170,24 @@ The numbers live at the top of `src/tower/sim.ts`.
   Dropped gear stays on its floor and is saved with the run.
 - **Local testing only:** `{t:"start", kit:1}` starts with 3 keys, 3 orbs and a herald key; `boss:1` now starts
   outside the boss's door (use with `open:1`).
+
+## Legendaries proper: step 4d, first part (22 December 2026)
+
+- **49 Legendaries** in `LEGENDS` (`src/tower/loot.ts`): the 13 from before and 36 new. Some are for one class
+  (`cls`) and only turn up for that class. Each has a rule (`power`) or big numbers (`stats`), and a tag.
+- **Charges.** A Legendary with the power `charge:<ability>` gives that ability a second charge (Shield Bash, Blink).
+  Charges come back one at a time, each after the ability's cooldown, with half a second between uses. The ability
+  bar shows `×2`, `×1`, `×0`.
+- **Projectile behaviours**, for arrows and icicles only: go through (`pierce`), bounce off walls, jump to another
+  enemy within 6 m (`chain`), split into three at 40% each, and fly back for 60%. One thing per hit, in the order
+  split, go through, jump. A bounce, jump, split or return makes a new projectile, sent to browsers as a `pj` event
+  with `c: 1`.
+- **Tags.** Frost, Venom, Holy, Storm, Iron, Ember, Fortune (`TAGS`). Two worn Legendaries of one tag give a small
+  bonus, three a large one. Cards show the tag as their last line; the gear screen shows a set bonus that is active.
+- **Caps** (`CAPS`): 12 projectiles alive per cast; healing over time 8% of health a second (potions and Mend are
+  not capped); shields at half of health; cooldown recovery from gear 40% (as before).
+- **Shields.** Overflowing Grace turns Mend's wasted healing into a shield (up to 30% of health). A shield soaks
+  damage before health and is lost at the next floor.
+- **Not built yet:** the ability-changing powers from the first list of 51, the wilder starred effects (homing,
+  holy waves, afterimages, turrets and so on), a second charge for the roll, Sanctuary and Swift Dash.
+- **Local testing only:** `{t:"start", legend:"fan,grace"}` starts wearing those Legendaries.
