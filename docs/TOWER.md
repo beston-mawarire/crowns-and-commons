@@ -528,3 +528,12 @@ not crippled. A crippled enemy shows a snare at its feet and a grey wash.
 at 120.
 
 Checked: 208 tests pass. Not looked at in a browser.
+
+## Spells cost more mana (22 December 2026)
+
+Every ability that costs mana costs about a quarter more: Shield Bash 20 to 25, Aegis 40 to 50,
+Smite 30 to 40, Sanctuary 30 to 40, Mend 35 to 45, Cleansing Palm 15 to 20, Venom Arrow 20 to 25,
+Swift Dash 15 to 20, Spike Traps 25 to 30, Focus Shot 40 to 50, Blink 20 to 25, Eruption 50 to 65.
+The held spells drain faster: Flame Thrower 8 to 10 a second, Zip Zap 6 to 8. Basic attacks stay
+free, and Justice Avatar and Resurrection still cost no mana (they are held back by their long
+cooldowns). Mana pools, the 1.2 a second regeneration and the 4 mana a basic hit gives are unchanged.

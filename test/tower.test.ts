@@ -277,7 +277,7 @@ describe("the Crusader", () => {
   it("abilities cost mana and cannot be used again before their cooldown", () => {
     const { w, p } = inFight(1);
     w.cast("p0", "aegis", 0, 0, 0, 0);
-    expect(p.mana).toBe(40);
+    expect(p.mana).toBe(CLASSES.crusader.mana - ABILITY.aegis.mana);
     expect(w.zones.length).toBe(1);
     w.cast("p0", "aegis", 0, 0, 0, 0);
     expect(w.zones.length).toBe(1);
@@ -2972,7 +2972,7 @@ describe("Legendaries", () => {
     t.w.cast("p0", "smite", 0, weak.x, weak.y, 0);
     expect(t.w.enemies.includes(weak)).toBe(false);
     expect(t.p.ready.smite).toBe(0);
-    t.p.powers.add("walkingAegis"); t.p.ready = {};
+    t.p.powers.add("walkingAegis"); t.p.ready = {}; t.p.mana = CLASSES.crusader.mana;
     t.cast("aegis");
     const dome = (t.w as any).zones.at(-1);
     t.p.x += 3; t.step(2);
