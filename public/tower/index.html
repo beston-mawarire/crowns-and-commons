@@ -45,6 +45,7 @@
         <div id="classes"></div>
         <div class="roomline">
           <label>Your name <input id="lobbyname" maxlength="14" autocomplete="off" /></label>
+          <label>Seed <input id="seed" maxlength="14" autocomplete="off" placeholder="random" title="The same seed builds the same tower. Leave it empty for a new one." /></label>
           <button id="lobby-help" class="btn">How to play</button>
           <button id="start" class="btn gold">Start the climb</button>
         </div>
@@ -56,11 +57,12 @@
     <div id="game" hidden>
       <canvas id="c"></canvas>
       <div id="flash"></div>
-      <div id="top"><b id="floorname"></b><span id="timer"></span></div>
+      <div id="top"><b id="floorname"></b><small id="par"></small><span id="timer"></span></div>
       <div id="xp" title="The party's shared level"><span id="xpfill"></span><b id="xptext">Party level 1</b></div>
       <ul id="bless"></ul>
       <div id="goal" hidden></div>
       <div id="banner"></div>
+      <div id="fanfare" hidden></div>
       <ul id="allies"></ul>
       <div id="hint" hidden></div>
       <div id="me">
@@ -87,6 +89,7 @@
         <button id="menu-help" class="btn">How to play</button>
         <button id="menu-sound" class="btn">Sound: on</button>
         <button id="menu-leave" class="btn">Leave to the main menu</button>
+        <p id="menu-seed" class="note"></p>
         <p id="menu-alone" class="note">Leaving ends this run.</p>
         <p id="menu-party" class="note">If you leave, your friends fight on without you.</p>
         <button id="menu-end" class="btn danger">End the run for everyone</button>

@@ -3,10 +3,10 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -149,6 +149,12 @@ const S = {
   levelShown: new Map<number, number>(),
   /** The run whose story has been shown, so it shows once. */
   loreFor: 0,
+  /** The tower level (1 to 3), this floor's par in seconds and the server time it began, and the run's seed. */
+  lvl: 1, par: 0, fl0: 0, seed: 0, parTold: -1,
+  /** The reward whose cards have already been dealt in, so they do not deal again after each choice. */
+  dealt: 0,
+  /** The beam of light where you found a Legendary. */
+  beam: null as null | { x: number; y: number; t0: number; my: boolean },
   /** Coins circling a player after a kill (Orbiting Hoard): until when. */
   orbits: new Map<string, number>(),
   /** Players whose Flame Thrower is a long narrow jet (Dragon's Breath). */
@@ -170,7 +176,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -200,11 +206,25 @@ const myRow = () => S.snaps.at(-1)?.p.get(S.me);
 const kit = () => CLASSES[S.cls].kit;
 const fighting = () => S.rooms.some((s) => s === 1);
 
+/** The music for each of the tower's three levels. */
+const LEVEL_MUSIC = ["gameplay", "silent_reach", "hollow_vale"];
+/** Seconds as m:ss. */
+const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+/** A seed typed in the lobby: a number is used as it is, words are turned into one, and nothing means a random tower. */
+function seedOf(text: string): number {
+  const t = text.trim();
+  if (!t) return 0;
+  if (/^\d{1,10}$/.test(t) && +t > 0 && +t <= 0xffffffff) return +t;
+  let h = 2166136261;
+  for (const ch of t.toLowerCase()) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h || 1;
+}
+
 // ---------- screens ----------
 
 function show(which: "front" | "lobby" | "game") {
   for (const id of ["front", "lobby", "game"]) $("#" + id).hidden = id !== which;
-  playMusic(which === "game" ? "gameplay" : "moonlight");
+  playMusic(which === "game" ? LEVEL_MUSIC[S.lvl - 1] ?? "gameplay" : "moonlight");
 }
 
 function toast(text: string) {
@@ -243,6 +263,7 @@ function renderLobby() {
     const r = S.result;
     res.innerHTML = `<h2>${r.how === "won" ? "The tower is yours" : r.how === "left" ? "The climb was called off" : "The party fell"}</h2>
       <p>${r.how === "won" ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `You reached floor ${r.floor} of ${S.lastFloor} in ${fmtTime(r.ms)}.`}${r.players[0]?.heralds ? ` <b class="crown">Herald slain${r.players[0].heralds > 1 ? ` ×${r.players[0].heralds}` : ""}.</b>` : ""}</p>
+      <p class="note">Floors under par: <b>${r.players[0]?.pars ?? 0}</b>. Seed: <b>${r.seed ?? ""}</b>. Type the seed below to climb the same tower again.</p>
       <table><tr><th></th><th>Damage</th><th>Kills</th><th>Healed</th><th>Soaked</th><th>Downs</th><th>Revives</th><th>Gold</th></tr>
       ${r.players.map((p: any) => `<tr><td>${esc(p.name)}, ${CLASSES[p.cls as ClassId]?.name ?? ""}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.healed ?? 0}</td><td>${p.taken}</td><td>${p.downs}</td><td>${p.revives}</td><td>${p.gold ?? 0}</td></tr>`).join("")}</table>`;
   }
@@ -316,6 +337,14 @@ function loadFloor(m: any) {
   // The first floor of each level says where you are.
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
+  S.lvl = m.lvl ?? 1; S.par = m.par ?? 0; S.fl0 = m.fl0 ?? 0; S.seed = m.seed;
+  if (!$("#game").hidden) playMusic(LEVEL_MUSIC[S.lvl - 1] ?? "gameplay");
+  // How the floor below went against its par time.
+  if (m.lastPar && m.no > 1 && S.parTold !== m.no) {
+    S.parTold = m.no;
+    const lp = m.lastPar;
+    setTimeout(() => { toast(lp.won ? `Under par: ${clock(lp.secs)} of ${clock(lp.par)}. Everyone gets ${lp.gold} gold.` : `That floor took ${clock(lp.secs)}. Par was ${clock(lp.par)}.`); if (lp.won) sfx("coins", 0.8); }, 1200);
+  }
   S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.mods = m.mods ?? []; S.clearedAt.clear();
   S.chests = new Map((m.chests ?? []).map((c: any) => [c.id, c])); S.opened.clear();
   S.looks = new Map(Object.entries(m.looks ?? {}));
@@ -385,7 +414,8 @@ function onSnapshot(m: any) {
       if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); const mod = S.mods[ev.id]; if (mod) banner(MOD_NAME[mod][0]); toast(mod ? MOD_NAME[mod][1] : S.rewards[ev.id] === "champion" ? "A champion guards this room!" : "The doors slam shut!"); }
       else if (ev.s === 3) { S.locked.add(ev.id); S.rewards[ev.id] = ""; S.mods[ev.id] = ""; toast("The other door seals shut for good"); }
       else if (S.locked.delete(ev.id)) {
-        sfx("open", 0.8); S.clearedAt.set(ev.id, performance.now()); toast(was === 3 ? "The way on is open" : "Room cleared");
+        sfx("door", 0.8); S.clearedAt.set(ev.id, performance.now());
+        if (ev.id !== S.floor?.hidden?.room) toast(was === 3 ? "The way on is open" : "Room cleared");
         // A level gained in the fight is chosen once the fight is over.
         if (S.pending.some((x) => x.what === "level")) setTimeout(() => { if (!fighting() && !S.picking && S.pending.length) openPick(true); }, 900);
       }
@@ -397,11 +427,14 @@ function onSnapshot(m: any) {
     else if (ev.k === "zmove") { const z = S.zones.get(ev.id); if (z) { z.x = ev.x; z.y = ev.y; } }
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
+    else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "reset") { if (ev.id === S.me) { toast("Every ability is ready again!"); sfx("loot", 0.7, 1.5); } }
     else if (ev.k === "rage") { if (ev.id === S.me) { toast("A friend is down. You are faster and stronger for 6 seconds!"); S.flash = { t0: performance.now(), colour: "#d94b3d" }; } }
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
     else if (ev.k === "dropx") S.drops.delete(ev.id);
     else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
+    else if (ev.k === "hidden") { banner("A hidden room!"); toast(`${ev.by} broke the cracked wall.`); sfx("crack", 1); sfx("bell", 0.5, 1.3); S.shake = Math.max(S.shake, 6); }
+    else if (ev.k === "legend") { if (ev.id === S.me) celebrate(ev.name, !!ev.my); else { toast(`${ev.by} found ${ev.name}!`); sfx("bell", 0.4, 1.2); } }
     else if (ev.k === "level") { banner(`Party level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
     else if (ev.k === "up") S.areas.set(ev.id, ev.area);
     else if (ev.k === "slot") { if (!S.slot || S.slot.said || ev.id !== S.me) S.slot = { reels: ev.reels, t0: performance.now(), said: ev.id !== S.me }; sfx("lock", 0.4, 1.6); }
@@ -422,7 +455,7 @@ function onSnapshot(m: any) {
     for (const ev of m.y.ev) {
       if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
-      else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
+      else if (ev.k === "shop") { if (ev.ok) sfx("coins", 0.7); else toast(ev.text); }
       else if (ev.k === "opened") S.opened = new Set(ev.ids);
       else if (ev.k === "vault") startDash(Math.cos(S.aim), Math.sin(S.aim), ev.d, 0.2);
       else if (ev.k === "chaos") {
@@ -443,6 +476,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "pending") {
         S.pending = ev.list;
         // Opening a chest shows what is inside at once.
+        if (ev.level) sfx("page", 0.8);
         if (ev.fresh) { sfx("open", 0.8); if (!fighting()) openPick(true); }
         else if (ev.level && !fighting() && !S.shop) openPick(true);
         else if (S.picking) renderPick();
@@ -658,12 +692,15 @@ const HOW: Record<AbilityId, [string, string]> = {
 
 /** The second help page: what the things you find are for. */
 const GUIDE: [string, string][] = [
-  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own pick."],
-  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus."],
+  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
+  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
-  ["Secret key", "Opens a teal secret chest: gold and a pick of Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
-  ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, a second pick, a strong bonus with a drawback, or all Legendary."],
-  ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest gives two picks each, and a secret chest is certain."],
+  ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
+  ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
+  ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
+  ["Challenge Room", "A side room you do not have to enter. Three waves, each led by an elite. Win for a rich chest: two or three pieces, Rare or better."],
+  ["Hidden rooms", "Some floors hide a room. Look for a short dead-end passage that ends in a cracked wall. Press F at the wall to break it. The chest inside has gold and two pieces of Rare gear or better."],
+  ["Par time and seeds", "Each floor has a par time, shown under the floor number. Finish under it and everyone gets gold. Every tower has a seed, shown in the menu. Type a seed in the lobby to climb the same tower again."],
   ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
   ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
   ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
@@ -705,6 +742,7 @@ function openMenu(open: boolean) {
   $("#menu").hidden = !open;
   $("#menu-end").textContent = "End the run for everyone";
   $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on";
+  $("#menu-seed").textContent = S.seed ? `This tower's seed is ${S.seed}. Type it in the lobby to climb the same tower again.` : "";
   $("#menu-alone").hidden = S.seats.length > 1;
   $("#menu-party").hidden = S.seats.length <= 1;
   $("#menu-end").hidden = S.seats.length <= 1;
@@ -828,7 +866,7 @@ function interact() {
   if (nearShop() || nearShrine()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   // A chest you have opened but not chosen from opens again.
-  if (S.pending.length && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest))) return openPick(true);
+  if (S.pending.length && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
   send({ t: "act" });
 }
 
@@ -843,11 +881,67 @@ function nearChest() {
 
 const RARITY_COLOUR = ["#6b5d50", "#2f5fc4", "#a8770a", "#d9541f"];
 
+/** A small picture for each gear slot: a sword, a shield, a tunic. */
+const SLOT_ICON: Record<Slot, string> = {
+  weapon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3l2 2-9 10-3-3zM8 13l3 3-2 2-1-1-3 3-2-2 3-3-1-1z"/></svg>',
+  offhand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z"/></svg>',
+  armour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l4 2 4-2 5 4-3 4-2-1v11H8V10l-2 1-3-4z"/></svg>',
+};
+const num = (n: number) => String(Math.round(n * 10) / 10);
+
+/**
+ * One piece of gear as a card: a ribbon in its rarity's colour, its numbers, and what its powers do.
+ * With `compare`, each number shows how it differs from what you wear in that slot: better in green, worse in red.
+ */
 function itemCard(it: Item, compare: boolean) {
   const old = compare ? S.gear[it.slot] : undefined;
-  return `<b style="color:${RARITY_COLOUR[it.rarity]}">${esc(it.name)}</b><small class="kind">${RARITY[it.rarity]} ${it.slot}</small>
-    <ul>${itemLines(it).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
-    ${compare ? `<small class="old">${old ? `Replaces <b>${esc(old.name)}</b>: ${itemLines(old).map(esc).join("; ")}` : "Nothing worn in this slot yet"}</small>` : ""}`;
+  const was = new Map<string, number>(old?.stats ?? []);
+  const rows = it.stats.map(([k, v]) => {
+    const d = Math.round((v - (was.get(k) ?? 0)) * 10) / 10;
+    was.delete(k);
+    const mark = !old ? "" : d > 0 ? `<i class="up">▲ ${num(d)}</i>` : d < 0 ? `<i class="down">▼ ${num(-d)}</i>` : `<i class="same">same</i>`;
+    return `<li><span>${esc(statLine(k, v))}</span>${mark}</li>`;
+  });
+  for (const [k, v] of was) rows.push(`<li class="lost"><span>${esc(statLine(k as keyof Stats, v))}</span><i class="down">lost</i></li>`);
+  const legends = [it.legend, it.legend2].map((id) => LEGENDS.find((l) => l.id === id)).filter((l) => !!l);
+  const powers = legends.filter((l) => l!.text).map((l, i) => `<p class="power${i ? " second" : ""}">${esc(l!.text!)}</p>`).join("");
+  const oldPower = old ? [old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text).filter(Boolean).join(" ") : "";
+  return `<header><span class="sloticon">${SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
+    <b class="name">${esc(it.name)}</b>
+    <ul class="stats">${rows.join("")}</ul>${powers}
+    ${legends[0] ? `<small class="tag">${esc(tagLine(legends[0].tag))}</small>` : ""}
+    ${compare ? `<small class="old">${old ? `Replaces <b style="color:${RARITY_COLOUR[old.rarity]}">${esc(old.name)}</b>${oldPower ? `. You lose: ${esc(oldPower)}` : ""}` : "Nothing worn in this slot yet"}</small>` : ""}`;
+}
+
+/** Finding a Legendary: a fanfare, a flash, a beam of light where you stand, and its name across the screen. */
+function celebrate(name: string, mythic: boolean) {
+  fanfare(mythic);
+  const now = performance.now();
+  S.flash = { t0: now, colour: mythic ? "#b06cff" : "#f2b33d" };
+  S.shake = Math.max(S.shake, mythic ? 9 : 6);
+  S.beam = { x: S.x, y: S.y, t0: now, my: mythic };
+  for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: S.x, y: S.y, t0: now + i * 180, life: 900, r: 2.5 + i * 1.5, colour: mythic ? "#b06cff" : "#f2b33d" });
+  const el = $("#fanfare");
+  const sparks = Array.from({ length: 28 }, (_, i) => `<i style="--a:${Math.round((i / 28) * 360 + Math.random() * 10)}deg;--d:${Math.round(180 + Math.random() * 260)}px;--t:${Math.round(Math.random() * 250)}ms"></i>`).join("");
+  el.className = mythic ? "mythic" : "";
+  el.innerHTML = `<div class="burst">${sparks}</div><b>${mythic ? "Mythic!" : "Legendary!"}</b><small>${esc(name)}</small>`;
+  el.hidden = false;
+  void el.offsetWidth;
+  el.classList.add("go");
+  clearTimeout(celebrate.timer);
+  celebrate.timer = window.setTimeout(() => { el.hidden = true; }, 2200);
+}
+celebrate.timer = 0;
+
+/** Where a reward came from: the name over the window and the colour of its chest. */
+function sourceOf(r: Pending): [string, string] {
+  if (r.title) return [r.title, "#8e4fd0"];
+  if (r.what === "level") return ["Level up!", "#8e4fd0"];
+  if (r.what === "forge") return ["The forge", CHEST_COLOUR.forge];
+  if (r.what === "sigil") return ["A Lesser Blessing", CHEST_COLOUR.sigil];
+  const kd = r.chest === -2 ? "boss" : r.chest === -5 || r.chest === -6 ? "secret" : S.chests.get(r.chest ?? 0)?.kd ?? "gear";
+  const name = r.chest === -6 ? "Hidden chest" : ({ boss: "Boss chest", secret: "Secret chest", champion: "Champion's chest", mystery: "Mystery chest" } as Record<string, string>)[kd] ?? "Gear chest";
+  return [name, CHEST_COLOUR[kd] ?? CHEST_COLOUR.gear];
 }
 
 /** The reward panel: three cards, or the gold. The fight does not wait for it, so it only opens between fights. */
@@ -862,19 +956,40 @@ function openPick(open: boolean) {
 function renderPick() {
   const r = S.pending[0];
   if (!r) return openPick(false);
-  const title = { gear: "Choose your gear", forge: "The forge", sigil: "Choose a Lesser Blessing", level: "Level up!" }[r.what];
-  const note = { gear: "Pick one. It replaces what you wear in that slot.", forge: "Pick one piece you wear. The forge makes it better.", sigil: `A Lesser Blessing lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Pick one. Each is small, and they add up for the whole run." }[r.what];
-  $("#pick").innerHTML = `<h2>${title}</h2>
-    <p class="note">${note}${S.pending.length > 1 ? ` ${S.pending.length - 1} more waiting after this.` : ""}</p>
-    <div class="cards">${r.cards.map((c, i) => {
-      if (c.kind === "gear") return `<button class="lootcard r${c.item.rarity}" data-i="${i}">${itemCard(c.item, true)}</button>`;
-      if (c.kind === "up") return `<button class="lootcard r2" data-i="${i}"><b>${UPS[c.up].name}</b><ul><li>${UPS[c.up].text}</li></ul><small class="old">You have +${S.ups[c.up] * UP_STEP}% so far</small></button>`;
-      const sg = SIGILS.find((x) => x.id === c.id)!;
-      return `<button class="lootcard r1" data-i="${i}"><b>${sg.name}</b><ul><li>${statLine(sg.stat, sg.v)}</li></ul></button>`;
-    }).join("")}</div>
-    <div class="roomline">${r.what === "level" ? "<span></span>" : `<button class="btn" data-i="-1">Take ${r.gold} gold instead</button>`}<button class="btn" id="pick-later">Decide later</button></div>`;
-  for (const b of document.querySelectorAll<HTMLElement>("#pick [data-i]")) b.onclick = () => { send({ t: "pick", id: r.id, i: +b.dataset.i! }); sfx("loot", 0.7, 1.2); };
-  $("#pick-later").onclick = () => openPick(false);
+  const [title, colour] = sourceOf(r);
+  const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, or scrap it for gold." : "It is yours. Wear it, or scrap it for gold.")
+    : { gear: "Choose one. It replaces what you wear in that slot.", forge: "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
+  // Cards deal in once for each reward, not again after every choice.
+  const deal = S.dealt !== r.id ? " deal" : "";
+  S.dealt = r.id;
+  const cards = r.cards.map((c, i) => {
+    const at = `style="--i:${i}"`;
+    if (c.kind === "gear") {
+      const it = c.item, old = S.gear[it.slot];
+      const cls = `lootcard${deal} r${it.rarity}${it.legend2 ? " mythic" : ""}${it.rarity === 3 ? " shine" : ""}`;
+      if (!r.all) return `<button class="${cls}" data-i="${i}" ${at}>${itemCard(it, true)}<span class="choose">Choose</span></button>`;
+      return `<div class="${cls}" ${at}>${itemCard(it, true)}<div class="acts"><button class="btn gold" data-i="${i}">${old ? "Swap" : "Wear"}</button><button class="btn" data-i="${i}" data-sell="1">Scrap for ${scrapGold(it)} gold</button></div></div>`;
+    }
+    if (c.kind === "up") {
+      const have = S.ups[c.up];
+      return `<button class="lootcard boon${deal} r2" data-i="${i}" ${at}><header><span class="sloticon glyph">✦</span><span>Ability upgrade</span></header><b class="name">${UPS[c.up].name}</b><p class="power">${UPS[c.up].text}</p>
+        <span class="pips" aria-label="${have} of ${LEVEL_MAX - 1} taken">${Array.from({ length: LEVEL_MAX - 1 }, (_, n) => `<i${n < have ? ' class="on"' : ""}></i>`).join("")}</span><small class="old">You have +${have * UP_STEP}% so far</small><span class="choose">Choose</span></button>`;
+    }
+    const sg = SIGILS.find((x) => x.id === c.id)!;
+    return `<button class="lootcard boon${deal} r1" data-i="${i}" ${at}><header><span class="sloticon glyph">◆</span><span>Lesser Blessing</span></header><b class="name">${sg.name.replace("Lesser Blessing of ", "")}</b><ul class="stats"><li><span>${statLine(sg.stat, sg.v)}</span></li></ul><small class="old">Lasts the whole run</small><span class="choose">Choose</span></button>`;
+  }).join("");
+  const all = r.cards.reduce((n, c) => n + (c.kind === "gear" ? scrapGold(c.item) : 0), 0);
+  const other = r.all ? (r.cards.length > 1 ? `<button class="btn" data-i="-1" data-sell="1">Scrap everything for ${all} gold</button>` : "<span></span>")
+    : r.what !== "level" && r.gold > 0 ? `<button class="btn" data-i="-1" data-sell="1">Take ${r.gold} gold instead</button>` : "<span></span>";
+  $("#pick").innerHTML = `<header class="pickhead" style="--chest:${colour}"><span class="lid"></span><h2>${esc(title)}</h2>${S.pending.length > 1 ? `<span class="more">${S.pending.length - 1} more after this</span>` : ""}</header>
+    <p class="note">${note}</p>
+    <div class="cards n${r.cards.length}">${cards}</div>
+    <div class="roomline">${other}<button class="btn" id="pick-later">Decide later</button></div>`;
+  for (const b of document.querySelectorAll<HTMLElement>("#pick [data-i]")) b.onclick = () => {
+    send({ t: "pick", id: r.id, i: +b.dataset.i!, sell: b.dataset.sell ? 1 : 0 });
+    if (b.dataset.sell) sfx("coins", 0.8); else sfx("loot", 0.7, 1.2);
+  };
+  $("#pick-later").onclick = () => { sfx("click", 0.5); openPick(false); };
 }
 
 /** What you wear and hold. */
@@ -1141,6 +1256,16 @@ function draw(now: number, dt: number) {
   // Shut doors.
   for (const room of S.locked) for (const [dx, dy] of S.doorTiles.get(room) ?? []) {
     const [ax, ay] = toScreen(dx, dy);
+    if (room === f.hidden?.room) {
+      // A cracked wall: stone like the rest, with a dark split and a glint that gives it away.
+      ctx.fillStyle = "#5d566e"; ctx.fillRect(ax, ay, px, px);
+      ctx.fillStyle = "#746c86"; ctx.fillRect(ax, ay, px, 3 * scale);
+      ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = Math.max(1, scale * 1.2); ctx.beginPath();
+      ctx.moveTo(ax + px * 0.5, ay); ctx.lineTo(ax + px * 0.35, ay + px * 0.35); ctx.lineTo(ax + px * 0.62, ay + px * 0.55); ctx.lineTo(ax + px * 0.42, ay + px);
+      ctx.moveTo(ax + px * 0.62, ay + px * 0.55); ctx.lineTo(ax + px * 0.9, ay + px * 0.7); ctx.stroke();
+      if (Math.sin(now / 260 + dx + dy) > 0.6) { ctx.fillStyle = "#fff6d6"; ctx.fillRect(ax + px * 0.34, ay + px * 0.33, scale * 1.5, scale * 1.5); }
+      continue;
+    }
     ctx.fillStyle = "#6b3f24"; ctx.fillRect(ax, ay, px, px);
     ctx.fillStyle = "#8a5632"; ctx.fillRect(ax + scale, ay + scale, px - 2 * scale, px - 2 * scale);
     ctx.fillStyle = "#3b2a4a"; ctx.fillRect(ax + px / 2 - scale / 2, ay, scale, px);
@@ -1384,6 +1509,17 @@ function drawProps(f: Floor, now: number) {
     ctx.drawImage(img, Math.round(cx - 8 * scale * zoom), Math.round(cy - 16 * scale * zoom), 16 * scale * zoom, 16 * scale * zoom);
   };
   if (f.chest && S.seen.has(f.chest.room)) chest(f.chest.x, f.chest.y, "lesser", !!S.you?.chest, 1.15);
+  if (f.hidden && S.rooms[f.hidden.room] === 2) chest(f.hidden.x, f.hidden.y, "secret", !!S.you?.hid, 1.3);
+  // The beam of light where you found a Legendary.
+  if (S.beam && now - S.beam.t0 < 2600) {
+    const k = (now - S.beam.t0) / 2600, [bx, by] = toScreen(S.beam.x, S.beam.y);
+    const wide = px * (0.5 + 0.9 * Math.sin(Math.min(1, k * 4) * Math.PI / 2)) * (1 - k * 0.5);
+    const g = ctx.createLinearGradient(bx - wide, 0, bx + wide, 0);
+    const tone = S.beam.my ? "176, 108, 255" : "242, 179, 61";
+    g.addColorStop(0, `rgba(${tone}, 0)`); g.addColorStop(0.5, `rgba(255, 246, 214, ${0.75 * (1 - k)})`); g.addColorStop(1, `rgba(${tone}, 0)`);
+    ctx.fillStyle = g; ctx.fillRect(bx - wide, 0, wide * 2, by);
+    ctx.beginPath(); ctx.ellipse(bx, by, wide * 1.2, wide * 0.4, 0, 0, 7); ctx.fillStyle = `rgba(${tone}, ${0.5 * (1 - k)})`; ctx.fill();
+  }
   if (S.secret && S.seen.has(S.secret.room)) {
     // The secret chest: teal, with a keyhole until you have opened it.
     chest(S.secret.x, S.secret.y, "secret", !!S.you?.sec, 1.3);
@@ -1778,10 +1914,12 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     ctx.fillStyle = "#b9a888"; ctx.fillRect(ox + c.x * u, oy + c.y * u, c.w * u, c.h * u);
   }
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `700 ${Math.round(8 * u)}px "Baloo 2", sans-serif`;
-  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"], shrine: ["+", "#8e4fd0"], slots: ["7", "#d94b3d"] };
+  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"], shrine: ["+", "#8e4fd0"], slots: ["7", "#d94b3d"], hidden: ["◆", "#2fa6a0"] };
   for (const r of f.rooms) {
     const seen = S.seen.has(r.id);
     if (!seen && !known.has(r.id)) continue;
+    // A hidden room is not on the map until its wall is broken.
+    if (r.kind === "hidden" && S.rooms[r.id] === 3) continue;
     const mark = MARK[r.kind];
     // A boss room and a peddler are worth knowing about before you walk in.
     const show = seen || r.kind === "boss" || r.kind === "peddler" || r.kind === "shrine" || r.kind === "slots";
@@ -1837,13 +1975,17 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
+  const spent = Math.max(0, (serverNow() - S.fl0) / 1000);
   $("#floorname").textContent = `Floor ${S.floorNo} of ${S.lastFloor}${you.curse ? " (cursed)" : ""}`;
+  $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
+  $("#par").classList.toggle("late", spent > S.par);
   // What a room with a modifier is asking of you, in one line.
   const fight = S.fight;
   const left = fight ? Math.max(0, Math.ceil(fight.secs - (serverNow() - fight.ms0) / 1000)) : 0;
   const rifts = [...snap.e.values()].filter((e) => e[1] === RIFT_TYPE).length;
   const runner = [...snap.e.values()].some((e) => e[7] & 512);
   const goal = !fight ? ""
+    : fight.m === "challenge" ? "Challenge: beat three waves and their elites"
     : fight.m === "rush" ? (left > 0 ? `Clear the room: ${left}s` : "Too slow for the chest")
     : fight.m === "ward" ? (fight.ward > 0 ? `Guard the crystal: ${left}s` : "The crystal broke")
     : fight.m === "hold" ? `Stand in the circle: ${Math.round(fight.hold * 100)}%`
@@ -1902,6 +2044,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (nearDrop() && !fighting()) text = `Press F to take ${nearDrop()!.item.name}`;
   else if (nearShop()) text = "Press F to trade";
   else if (near(S.secret) && !you.sec && S.rooms[S.secret!.room] !== 3) text = (you.keys ?? 0) > 0 ? "Press F to unlock the secret chest" : "A secret chest. It takes a secret key from a shop.";
+  else if (f.hidden && S.rooms[f.hidden.room] === 3 && !fighting() && doorsInto(f, f.hidden.room).some((d) => Math.hypot(S.x - d.x, S.y - d.y) <= HIDDEN.reach)) text = "This wall is cracked. Press F to break it.";
+  else if (near(f.hidden) && !you.hid && S.rooms[f.hidden!.room] === 2) text = "Press F to open the hidden chest";
   else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
   else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
@@ -1910,7 +2054,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
-  else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest))) text = "Press F to choose your reward";
+  else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest) || near(f.hidden))) text = "Press F to see your reward";
   else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
   else if (you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
   const hint = $("#hint");
@@ -1939,7 +2083,7 @@ function start() {
     if (!nameInput.value.trim()) return void nameInput.focus();
     if (/^[A-Z0-9]{5}$/.test(code)) location.href = `/tower/?room=${code}`;
   };
-  $("#start").onclick = () => { unlockSound(); send({ t: "start" }); };
+  $("#start").onclick = () => { unlockSound(); send({ t: "start", seed: seedOf($<HTMLInputElement>("#seed").value) }); };
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };

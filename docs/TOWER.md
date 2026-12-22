@@ -242,3 +242,52 @@ The numbers live at the top of `src/tower/sim.ts`.
   first floor. The shared experience bar now reads "Party level" so it is not mistaken for the tower's level.
 - **Still to do in step 5:** Mythics, challenge rooms, hidden rooms, par times, seeds you can share, level music
   and fuller sound. Nobody has played Levels 2 and 3 through; their numbers are untested.
+
+## Chests that give all they hold, fanfare, and the rest of step 5 (22 December 2026)
+
+**Chests.** A gear chest no longer offers one of three. It holds one piece (60%), two (33%) or three
+(7%), each for a different slot and each rolled by itself, and all of it is the player's: wear a
+piece (what was worn is scrapped for gold), scrap it, or scrap the lot (`lootCount`, `lootCards`,
+`Pending.all`). A champion's, a boss's and a Challenge Room's chest hold two or three; a secret and a
+hidden chest hold two. The message is `{t:"pick", id, i, sell}`. Choosing one of several is kept for
+what is a real choice: Lesser Blessings, the forge, level-ups and the Herald's Vault. A chaos orb's
+Bounty now adds one piece to the chest. Gear odds also start two steps better on each later level.
+
+**The reward window.** Each card has a ribbon in its rarity's colour with the slot's picture, its
+numbers with a green or red mark against what is worn (and a struck-out line for a number that would
+be lost), each power in its own box, the set line, and what it replaces. The header names the chest
+and wears its colour. Cards deal in once per reward.
+
+**Fanfare.** A Legendary in a chest plays a bell and a rising run of notes (made in the browser, no
+file), flashes and shakes the screen, lights a beam where the player stands, bursts sparks, shows
+"Legendary!" with the item's name, and then its card lands last, glowing, with slow rays behind it.
+Friends see a line saying who found what. A Mythic's is purple, lower and longer.
+
+**Mythics.** On Level 3, a Legendary has a 15% chance (`MYTHIC_CHANCE`) of being a Mythic: it also
+carries the power and numbers of a second Legendary for the same slot (`Item.legend2`). Beating a
+herald on Level 3 opens the Herald's Vault: three Mythics, one for each slot, choose one.
+
+**Challenge Room** (modifier, from floor 3, only in a room off the main path): three waves, each led
+by an elite, for a chest of two or three pieces, Rare or better.
+
+**Hidden rooms.** About a third of floors from the second up (`HIDDEN_CHANCE`) have a dead-end room
+behind a cracked wall at the end of a passage. F at the wall breaks it for everyone; the chest inside
+gives each player gold and two pieces of Rare gear or better. It has its own dice, so adding it
+changed no existing floor. It is not on the map until the wall is broken.
+
+**Par time.** Each floor has a par (`PAR`: 45 s, plus 40 s a fight and 80 s for a boss), shown beside
+the floor number. Finishing under it pays everyone 15 gold plus 3 a floor. The results show how many
+floors beat par.
+
+**Seeds.** Anyone can type a seed in the lobby (a number, or words, which are turned into a number);
+the same seed builds the same floors, rooms and chest plan. The seed is shown in the menu and on the
+results.
+
+**Sound.** Each level has its own music (two more Deck Dungeon tracks: `silent_reach` for the Crypt,
+`hollow_vale` for the Ember Crown). New effects from the Kenney packs: coins, a door, a bell, a page,
+a click and breaking stone.
+
+Checked: 186 tests pass; in a browser, a cracked wall was broken, the hidden chest opened with a
+Legendary inside (fanfare seen), one piece worn and one scrapped, and the level-up, pick-one and
+Challenge Room screens looked at. Not checked: the music by ear, a Mythic found in real play, the
+vault after a real herald fight, and every number above, which are first guesses.

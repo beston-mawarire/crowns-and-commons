@@ -558,7 +558,7 @@ interface Projectile {
 /** A Challenge Room's waves. Each is led by an elite. */
 export const CHALLENGE_WAVES = 3;
 /** A hidden room: how near its cracked wall you must stand to break it, and the gold in its chest. */
-export const HIDDEN = { reach: 2.2, gold: 20, goldPerFloor: 6 };
+export const HIDDEN = { reach: 4, gold: 20, goldPerFloor: 6 };
 /** Par time for a floor in seconds: a base, more for each fight and for a boss. Beating it pays gold to everyone. */
 export const PAR = { base: 45, fight: 40, boss: 80, gold: 15, goldPerFloor: 3 };
 /** The par time for a floor: brisk play without dawdling beats it. */
@@ -871,6 +871,7 @@ export class World {
       let cards = lootCards(this.rng, p.cls, floor, least, force, count);
       if (twist === "touched") cards = cards.map((c) => (c.kind === "gear" ? { kind: "gear" as const, item: chaosItem(this.rng, c.item) } : c));
       if (cards.some((c) => c.kind === "gear" && c.item.rarity === 3)) p.sawLegend = true;
+      this.announce(p, cards);
       p.pending.push({ id: this.nextId++, what: "gear", cards, gold: 0, chest, all: true });
     }
     this.tell(p.id, { k: "pending", list: p.pending, fresh: 1 });
@@ -1110,7 +1111,7 @@ export class World {
       for (let i = 0; i < (this.heraldOn ? 2 : 1); i++) this.grant(p, "boss", this.heraldOn && this.rng() < HERALD.legendary ? 3 : 2, -2);
       if (this.heraldOn && p.powers.has("heraldMark")) this.grant(p, "boss", 3, -2, undefined, 1);
       // A herald beaten at the top of the tower opens the vault: one Mythic of three.
-      if (this.heraldOn && this.level >= 3) { p.pending.push({ id: this.nextId++, what: "gear", cards: vaultCards(this.rng, p.cls, this.floorNo), gold: 0, chest: -2, title: "The Herald's Vault" }); this.tell(id, { k: "pending", list: p.pending, fresh: 1 }); }
+      if (this.heraldOn && this.level >= 3) { const vault = vaultCards(this.rng, p.cls, this.floorNo); this.announce(p, vault); p.pending.push({ id: this.nextId++, what: "gear", cards: vault, gold: 0, chest: -2, title: "The Herald's Vault" }); this.tell(id, { k: "pending", list: p.pending, fresh: 1 }); }
     }
   }
 
@@ -1997,6 +1998,7 @@ export class World {
   step(nowMs: number) {
     if (this.over) return;
     this.nowMs = nowMs;
+    if (!this.floorMs0) { this.floorMs0 = nowMs; this.events.push({ k: "fl0", ms: nowMs }); }
     this.time += TICK;
     if (Math.round(this.time / TICK) % 5 === 0) this.fields.clear();
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
@@ -2285,6 +2287,10 @@ export class World {
     this.spawnWave(room, w);
   }
 
+  /** Tell the whole party when someone's chest holds a Legendary or a Mythic. */
+  private announce(p: Player, cards: Card[]) {
+    for (const c of cards) if (c.kind === "gear" && c.item.rarity === 3) this.events.push({ k: "legend", id: p.id, by: p.name, name: c.item.name, my: c.item.legend2 ? 1 : 0 });
+  }
   /** The floor's par time in seconds, for browsers. */
   get par() { return parFor(this.floor); }
   private wavesFor() { return this.level >= 3 ? 3 : 2; }
@@ -2865,7 +2871,8 @@ export class World {
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
     this.hiddenShut = f.hidden && !cleared.includes(f.hidden.room) ? f.hidden.room : -1;
     if (this.hiddenShut >= 0) this.roomState[this.hiddenShut] = 3;
-    this.floorT0 = this.time; this.floorMs0 = this.nowMs;
+    // The floor's clock starts on the server's next tick (0 until then, so a run picked up from a save starts it afresh).
+    this.floorT0 = this.time; this.floorMs0 = 0;
     this.rng = rng32(mix(this.seed, 977, this.floorNo, cleared.length));
     // Fights nearest the entrance come first, so the first room of the run always has the gear chest.
     const fights = f.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
