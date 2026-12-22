@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { itemLines, SLOTS, type Item } from "../src/tower/loot";
+import { itemLines, makeItem, SLOTS, WEAPON_LOOKS, type Item } from "../src/tower/loot";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
@@ -903,30 +903,137 @@ describe("rewards for clearing rooms", () => {
     }
   }
 
-  it("every fight room has a reward decided before anyone walks in, and the first fight of the run pays gear", () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const w = new World(seed, 1, 0);
-      const fights = w.floor.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
-      expect(w.rewards[fights[0].id]).toBe("gear");
-      for (const r of w.floor.rooms) expect(!!w.rewards[r.id]).toBe(r.kind === "combat");
+  it("chests are scarce: every floor has exactly one gear chest, guarded by a champion on floors 2 to 4, and most rooms have none", () => {
+    let withChest = 0, fights = 0;
+    for (let seed = 1; seed <= 40; seed++) for (let floor = 1; floor <= 5; floor++) {
+      const w = new World(seed, floor, 0);
+      const rooms = w.floor.rooms.filter((r) => r.kind === "combat");
+      const gear = rooms.filter((r) => w.rewards[r.id] === "gear" || w.rewards[r.id] === "champion");
+      expect(gear.length).toBe(1);
+      expect(w.rewards[gear[0].id]).toBe(floor >= 2 && floor <= 4 ? "champion" : "gear");
+      fights += rooms.length; withChest += rooms.filter((r) => w.rewards[r.id]).length;
+      if (floor === 1) {
+        const first = rooms.sort((x, y) => x.depth - y.depth || x.id - y.id)[0];
+        expect(w.rewards[first.id]).toBe("gear");
+        expect(w.mods.every((m) => !m)).toBe(true);
+      }
     }
-    expect(new World(3, 5, 0).rewards.filter((x) => x === "boss").length).toBe(1);
+    expect(withChest / fights).toBeLessThan(0.65);
   });
 
-  it("no floor goes without a gear reward", () => {
-    for (let seed = 1; seed <= 40; seed++) for (let floor = 1; floor <= 4; floor++) expect(new World(seed, floor, 0).rewards).toContain("gear");
-  });
-
-  it("clearing a gear room gives every player their own three pieces to choose from, one per slot", () => {
+  it("a cleared room with a reward leaves a chest; each player opens it for their own three pieces, one per slot", () => {
     const t = inFight(2, 7, ["ranger", "wizard"]);
     t.w.rewards[t.room.id] = "gear";
     clear(t);
+    expect(t.w.chests.length).toBe(1);
+    const chest = t.w.chests[0];
     for (const p of t.w.players.values()) {
+      expect(p.pending.length).toBe(0);
+      t.w.act(p.id); // too far away
+      expect(p.pending.length).toBe(0);
+      p.x = chest.x + 1; p.y = chest.y;
+      t.w.act(p.id);
       expect(p.pending.length).toBe(1);
+      expect(p.pending[0].chest).toBe(chest.id);
       expect(p.pending[0].cards.map((c) => (c.kind === "gear" ? c.item.slot : ""))).toEqual(SLOTS);
+      t.w.act(p.id); // once each
+      expect(p.pending.length).toBe(1);
     }
     const [a, b] = [...t.w.players.values()];
     expect(JSON.stringify(a.pending[0].cards)).not.toBe(JSON.stringify(b.pending[0].cards));
+  });
+
+  it("a room with no reward leaves no chest", () => {
+    const t = inFight(1);
+    t.w.rewards[t.room.id] = "";
+    clear(t);
+    expect(t.w.chests.length).toBe(0);
+  });
+
+  it("a champion room is one wave led by an elite with two traits and far more health, and its chest holds Rare or better", () => {
+    const t = inFight(1, 7, [], 2);
+    const w = t.w;
+    // inFight walked into the first fight room; find out what a champion room does by making this one.
+    const w2 = new World(7, 2, 0);
+    const p = w2.addPlayer("a", "A", "crusader");
+    const room = w2.floor.rooms.find((r) => w2.rewards[r.id] === "champion")!;
+    p.x = room.x + room.w / 2 + 2.2; p.y = room.y + room.h / 2 + 0.5;
+    for (let i = 1; i < 30; i++) w2.step(i * 50);
+    const champ = w2.enemies.find((e) => e.champion)!;
+    expect(champ.elite!.length).toBe(2);
+    expect(champ.maxHp).toBeGreaterThan(ENEMIES[champ.type].hp * 5);
+    for (const e of [...w2.enemies]) (w2 as any).killEnemy(e, p);
+    for (let i = 30; i < 80; i++) { for (const e of [...w2.enemies]) (w2 as any).killEnemy(e, p); p.hp = p.maxHp; w2.step(i * 50); }
+    expect(w2.chests[0].kind).toBe("champion");
+    p.x = w2.chests[0].x; p.y = w2.chests[0].y + 1;
+    w2.act("a");
+    expect(p.pending[0].cards.every((c) => c.kind === "gear" && c.item.rarity >= 2)).toBe(true);
+    void w;
+  });
+
+  it("elites: shielded ones take less, swift ones are faster, splitting ones leave sluglings", () => {
+    const { w, p, room } = inFight(1);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    w.locked.add(room.id);
+    const shielded = (w as any).spawnEnemy("orc", p.x + 1.2, p.y, room.id, ["shielded", "splitting"]);
+    expect(shielded.maxHp).toBe(180);
+    shielded.state = "stun"; shielded.until = 1e9; (w as any).history = [];
+    w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(180 - shielded.hp).toBe(Math.round(14 * 0.6 * 1.2));
+    const swift = (w as any).spawnEnemy("goblin", p.x + 5, p.y, room.id, ["swift"]);
+    expect((w as any).paceOf(swift)).toBeCloseTo(3.5 * 1.35);
+    (w as any).killEnemy(shielded, p);
+    expect(w.enemies.filter((e) => e.type === "slugling").length).toBe(2);
+  });
+
+  it("room modifiers: Stampede is all chargers, Third Wave adds a wave and a chest, Volatile enemies burst", () => {
+    const stampede = new World(7, 1, 0);
+    const p = stampede.addPlayer("a", "A", "crusader");
+    const room = stampede.floor.rooms.find((r) => r.kind === "combat")!;
+    stampede.mods[room.id] = "stampede";
+    p.x = room.x + room.w / 2 + 2.2; p.y = room.y + room.h / 2 + 0.5;
+    for (let i = 1; i < 30; i++) stampede.step(i * 50);
+    expect(stampede.enemies.length).toBeGreaterThan(1);
+    expect(stampede.enemies.every((e) => e.type === "orc")).toBe(true);
+
+    const t = inFight(1);
+    alone(t.w);
+    t.w.mods[t.room.id] = "volatile";
+    const e = (t.w as any).spawnEnemy("goblin", t.p.x + 1, t.p.y, t.room.id);
+    (t.w as any).killEnemy(e, t.p);
+    expect(t.w.telegraphs.length).toBe(1);
+    expect(t.w.telegraphs[0].dur).toBeGreaterThanOrEqual(0.8);
+
+    for (let seed = 1; seed <= 60; seed++) for (let floor = 2; floor <= 4; floor++) {
+      const w = new World(seed, floor, 0);
+      w.mods.forEach((m, i) => { if (m === "third") expect(w.rewards[i]).toBeTruthy(); });
+    }
+  });
+
+  it("the shops sell gear for gold: buying wears it and takes it off the shelf", () => {
+    const w = new World(7, 1, 0);
+    const p = w.addPlayer("a", "A", "ranger");
+    expect(p.stock.length).toBe(2);
+    p.x = w.floor.shop!.x + 1; p.y = w.floor.shop!.y + 1;
+    p.gold = 10;
+    w.buy("a", "gear:0");
+    expect(p.stock[0].sold).toBe(false);
+    p.gold = 500;
+    w.buy("a", "gear:0");
+    expect(p.stock[0].sold).toBe(true);
+    expect(p.gold).toBe(500 - p.stock[0].price);
+    expect(p.gear[p.stock[0].item.slot]).toBe(p.stock[0].item);
+    w.buy("a", "gear:0");
+    expect(p.gold).toBe(500 - p.stock[0].price);
+    expect(new World(7, 3, 0).addPlayer("b", "B", "monk").stock.length).toBe(3);
+  });
+
+  it("a new weapon has a look of its own, by class and rarity", () => {
+    for (const cls of ["crusader", "monk", "ranger", "wizard"] as ClassId[]) for (const rarity of [0, 1, 2, 3] as const) {
+      expect(WEAPON_LOOKS[cls][rarity]).toContain(makeItem(() => 0.5, cls, "weapon", rarity, 1).look);
+    }
+    expect(makeItem(() => 0.5, "monk", "armour", 1, 1).look).toBeUndefined();
   });
 
   it("choosing a piece of gear wears it, and its bonuses apply", () => {

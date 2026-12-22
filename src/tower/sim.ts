@@ -11,7 +11,7 @@
 
 import { blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
-import { EASE_CAP, gearCards, LEGENDS, noStats, rewardBag, scrapGold, SIGIL_MAX, SIGILS, sigilCards, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type Slot, type Stats } from "./loot";
+import { EASE_CAP, ELITE_TRAITS, gearCards, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -218,6 +218,13 @@ const NEXT_WAVE = { dead: 0.7, after: 12 };
 /** Seconds everyone must stand on the elevator. */
 const ELEVATOR = { r: 2.2, hold: 1 };
 
+/** Elites: three times the health (a champion six), and what each trait does. */
+const ELITE = { hp: 3, championHp: 6, gold: 4, swift: 1.35, shielded: 0.6, molten: { r: 2.2, warn: 0.8, dmg: 10 }, split: 2 };
+/** Room modifiers: Frenzy's speed and gold, Volatile's burst, Swarm Tide's size. */
+const MODS = { frenzySpeed: 1.2, frenzyGold: 1.5, volatile: { r: 1.5, warn: 0.8, dmg: 6 }, swarm: 1.6 };
+/** A reward chest: how close you must stand to open it. */
+const CHEST_REACH = 1.8;
+
 export type BossPart = "slam" | "sweep" | "charge" | "circles" | "summon" | "pools";
 /**
  * Bosses. Each has three attacks from its body's list: one from the start, a second under two-thirds
@@ -301,6 +308,8 @@ export interface Player {
   powers: Set<PowerId>;
   /** Rewards earned and not yet chosen. */
   pending: Pending[];
+  /** Gear this floor's shopkeeper offers this player. */
+  stock: { item: Item; price: number; sold: boolean }[];
   /** Has a Legendary been offered to this player yet? */
   sawLegend: boolean;
   /** Last Stand has been used in this room. */
@@ -356,6 +365,9 @@ interface Enemy {
   pushUntil: number;
   moved: boolean;
   st: Status;
+  /** An elite's traits; `champion` marks the one that guards a chest. */
+  elite?: EliteTrait[];
+  champion?: boolean;
   boss?: { name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number };
 }
 
@@ -375,6 +387,8 @@ interface Telegraph {
   dmg: number;
   src: number;
   spawn?: EnemyType;
+  elite?: EliteTrait[];
+  champion?: boolean;
   room: number;
   /** After it lands: the enemy hops forward (goblin), dashes along it (charges), stands open, or leaves a pool. */
   hop?: boolean;
@@ -442,6 +456,10 @@ export class World {
   private booming = false;
   /** What each room pays when cleared ("" for rooms that pay nothing). */
   rewards: (RewardKind | "")[] = [];
+  /** Each room's modifier ("" for none). */
+  mods: (RoomMod | "")[] = [];
+  /** Chests that appeared when a room was cleared, and who has opened each. */
+  chests: { id: number; room: number; x: number; y: number; kind: RewardKind; opened: string[] }[] = [];
 
   constructor(public seed: number, floorNo = 1, public ms0 = 0) {
     this.floorNo = floorNo;
@@ -459,11 +477,12 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
     this.place(p, this.players.size - 1);
+    this.restock(p);
     return p;
   }
 
@@ -540,6 +559,14 @@ export class World {
     p.hp = Math.min(p.hp, max);
     p.mana = Math.min(p.mana, this.manaOf(p));
     this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st });
+    this.events.push({ k: "look", id: p.id, w: p.gear.weapon?.look ?? "" });
+  }
+
+  /** What the shopkeeper on this floor has for this player. */
+  private restock(p: Player) {
+    const shop = this.floor.shop;
+    p.stock = shop ? shopStock(this.rng, p.cls, this.floorNo, shop.kind === "peddler") : [];
+    this.tell(p.id, { k: "stock", list: p.stock });
   }
 
   /** Tell a player's browser everything about their gear and waiting rewards (after joining or coming back). */
@@ -548,15 +575,17 @@ export class World {
     if (!p) return;
     this.tell(id, { k: "gear", gear: p.gear, sigils: p.sigils, st: p.st });
     this.tell(id, { k: "pending", list: p.pending });
+    this.tell(id, { k: "stock", list: p.stock });
+    this.tell(id, { k: "opened", ids: this.chests.filter((c) => c.opened.includes(id)).map((c) => c.id) });
   }
 
   /** Pay a player a reward of some kind. Gear and Sigils wait for the player to choose; gold is paid at once. */
-  private grant(p: Player, kind: RewardKind, atLeast: Rarity = 0): void {
+  private grant(p: Player, kind: RewardKind, atLeast: Rarity = 0, chest = 0): void {
     const gold = (n: number) => Math.round(n * (1 + p.st.fortune / 100));
     if (kind === "mystery") {
       const roll = this.rng();
-      if (roll < 0.5) return this.grant(p, "gear", 1);
-      if (roll < 0.8) return this.grant(p, "sigil");
+      if (roll < 0.5) return this.grant(p, "gear", 1, chest);
+      if (roll < 0.8) return this.grant(p, "sigil", 0, chest);
       const n = gold(2 * (20 + 8 * this.floorNo));
       p.gold += n;
       return void this.tell(p.id, { k: "loot", text: `a heap of ${n} gold` });
@@ -570,13 +599,13 @@ export class World {
       return void this.tell(p.id, { k: "loot", text: `${n} gold and a ${health ? "health" : "mana"} potion` });
     }
     const alt = 15 + 5 * this.floorNo;
-    if (kind === "sigil") p.pending.push({ id: this.nextId++, what: "sigil", cards: sigilCards(this.rng), gold: alt });
+    if (kind === "sigil") p.pending.push({ id: this.nextId++, what: "sigil", cards: sigilCards(this.rng), gold: alt, chest });
     else {
       // Everyone is offered one Legendary by the end of floor 2; a boss is generous too.
       const force = (this.floorNo >= 2 && !p.sawLegend) || (kind === "boss" && this.rng() < 0.3);
-      const cards = gearCards(this.rng, p.cls, this.floorNo, kind === "boss" ? 2 : atLeast, force);
+      const cards = gearCards(this.rng, p.cls, this.floorNo, kind === "boss" || kind === "champion" ? 2 : atLeast, force);
       if (cards.some((c) => c.kind === "gear" && c.item.rarity === 3)) p.sawLegend = true;
-      p.pending.push({ id: this.nextId++, what: "gear", cards, gold: alt });
+      p.pending.push({ id: this.nextId++, what: "gear", cards, gold: alt, chest });
     }
     this.tell(p.id, { k: "pending", list: p.pending, fresh: 1 });
   }
@@ -662,20 +691,27 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
+    // A reward chest left by a cleared room: each player opens it for their own reward.
+    const chest = this.chests.find((c) => !c.opened.includes(id) && Math.hypot(p.x - c.x, p.y - c.y) <= CHEST_REACH);
+    if (chest) {
+      chest.opened.push(id);
+      this.tell(id, { k: "opened", ids: this.chests.filter((c) => c.opened.includes(id)).map((c) => c.id) });
+      return this.grant(p, chest.kind, 0, chest.id);
+    }
     if (near(f.chest) && !p.gotChest) {
       p.gotChest = true;
-      const gold = int(this.rng, GOLD.chest[0], GOLD.chest[1]);
+      const gold = Math.round(int(this.rng, GOLD.chest[0], GOLD.chest[1]) * (1 + p.st.fortune / 100));
       p.gold += gold;
       const health = this.rng() < 0.5;
       if (health) p.potions = Math.min(POTION.max, p.potions + 1); else p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: `${gold} gold and a ${health ? "health" : "mana"} potion` });
-      this.grant(p, "gear", 1);
     } else if (near(f.bossChest) && !p.gotBossChest && this.roomState[f.bossChest!.room] !== 3) {
       p.gotBossChest = true;
       p.gold += GOLD.bossChest;
       p.potions = Math.min(POTION.max, p.potions + 1);
       p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: `${GOLD.bossChest} gold and a potion of each kind` });
+      this.grant(p, "boss", 2, -2);
     }
   }
 
@@ -684,6 +720,18 @@ export class World {
     const p = this.players.get(id);
     const shop = this.floor.shop;
     if (!p || p.state !== "alive" || !shop || Math.hypot(p.x - shop.x, p.y - shop.y) > 3) return;
+    if (item.startsWith("gear:")) {
+      const offer = p.stock[+item.slice(5)];
+      if (!offer || offer.sold) return;
+      if (p.gold < offer.price) return void this.tell(id, { k: "shop", ok: 0, text: "Not enough gold." });
+      p.gold -= offer.price; offer.sold = true;
+      const old = p.gear[offer.item.slot];
+      if (old) p.gold += scrapGold(old);
+      p.gear[offer.item.slot] = offer.item;
+      this.recalc(p);
+      this.tell(id, { k: "stock", list: p.stock });
+      return void this.tell(id, { k: "shop", ok: 1 });
+    }
     const price = SHOP[shop.kind][item];
     if (price === undefined) return;
     const full = item === "hp" ? p.potions >= POTION.max : item === "mp" ? p.manaPots >= POTION.max : p.feather;
@@ -990,6 +1038,7 @@ export class World {
   /** Stun. Bosses shrug it off. */
   private stun(e: Enemy, secs: number) {
     if (e.boss) return;
+    if (e.champion) secs *= 0.5;
     this.cancelTelegraphs(e);
     e.state = "stun";
     e.until = Math.max(e.until, this.time + secs);
@@ -1038,6 +1087,7 @@ export class World {
   private hitEnemy(e: Enemy, base: number, by: Player, tint: Tint = 0, dot = false) {
     if (!this.enemies.includes(e)) return;
     if (e.boss && this.time < e.boss.roarUntil) return;
+    if (e.elite?.includes("shielded")) base *= ELITE.shielded;
     const crit = !dot && this.rng() < CRIT.chance;
     const power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
     const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
@@ -1059,10 +1109,17 @@ export class World {
     const share = 1 / COUNT_BY_PLAYERS[this.partySize - 1];
     for (const p of this.players.values()) {
       if (p.state === "ghost") continue;
-      const gold = e.boss ? GOLD.boss : Math.floor(ENEMIES[e.type].cost * (GOLD.perCost[0] + this.rng() * (GOLD.perCost[1] - GOLD.perCost[0])) * share + this.rng());
+      const bonus = (e.elite ? ELITE.gold : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzyGold : 1);
+      const gold = e.boss ? GOLD.boss : Math.floor(ENEMIES[e.type].cost * bonus * (GOLD.perCost[0] + this.rng() * (GOLD.perCost[1] - GOLD.perCost[0])) * share + this.rng());
       const got = Math.round(gold * (1 + p.st.fortune / 100));
       if (got > 0) p.gold += got;
-      if (e.boss) { this.tell(p.id, { k: "loot", text: `${got} gold from the boss's purse` }); this.grant(p, "boss"); }
+      if (e.boss) this.tell(p.id, { k: "loot", text: `${got} gold from the boss's purse` });
+    }
+    if (!e.boss && this.locked.has(e.room)) {
+      // What some enemies leave behind: a molten elite's blast, a splitting elite's brood, a volatile room's burst.
+      if (e.elite?.includes("molten")) this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: ELITE.molten.r, dur: ELITE.molten.warn, dmg: this.scaleDmg(ELITE.molten.dmg), room: e.room }));
+      else if (this.mods[e.room] === "volatile") this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: MODS.volatile.r, dur: MODS.volatile.warn, dmg: this.scaleDmg(MODS.volatile.dmg), room: e.room }));
+      if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) this.spawnEnemy("slugling", e.x + (i ? 0.4 : -0.4), e.y, e.room);
     }
     if (by?.powers.has("boom") && !e.boss && !this.booming) {
       // Powderkeg Plate. One blast never sets off another.
@@ -1238,9 +1295,14 @@ export class World {
         this.waves.delete(id);
         this.locked.delete(id);
         this.setRoom(id, 2);
-        // Every player still in the run is paid what the door promised. (A boss pays when it dies.)
+        // If the door promised a chest, it appears in the middle of the room. (A boss's chest is in the reward room.)
         const pay = this.rewards[id];
-        if (pay && pay !== "boss") for (const p of this.players.values()) if (p.state !== "ghost") this.grant(p, pay);
+        if (pay && pay !== "boss") {
+          const room = f.rooms[id];
+          const chest = { id: this.nextId++, room: id, x: room.x + room.w / 2, y: room.y + room.h / 2, kind: pay, opened: [] as string[] };
+          this.chests.push(chest);
+          this.events.push({ k: "chest", id: chest.id, x: chest.x, y: chest.y, kd: pay });
+        }
         // A dead boss opens the reward room behind it.
         if (f.rooms[id].kind === "boss" && this.sealed >= 0) { this.setRoom(this.sealed, 0); this.sealed = -1; }
         this.refreshShut();
@@ -1289,7 +1351,8 @@ export class World {
       this.telegraphs.push(this.newTelegraph({ shape: "portal", x: room.x + room.w / 2, y: room.y + room.h / 2, r: 1.6, dur: PORTAL * 1.5, spawn: type, room: room.id }));
       return;
     }
-    const w = { left: this.wavesFor(), size: 0, started: this.time, pending: 0 };
+    const w = { left: this.wavesFor() + (this.mods[room.id] === "third" ? 1 : 0), size: 0, started: this.time, pending: 0 };
+    if (this.rewards[room.id] === "champion") w.left = 1;
     this.waves.set(room.id, w);
     this.spawnWave(room, w);
   }
@@ -1301,21 +1364,32 @@ export class World {
   private spawnWave(room: Room, w: { left: number; size: number; started: number; pending: number }) {
     const inLevel = ((this.floorNo - 1) % 5) + 1;
     const budget = ((10 + 3 * inLevel + 12 * (this.level - 1)) * COUNT_BY_PLAYERS[this.partySize - 1]) / this.wavesFor();
+    const mod = this.mods[room.id];
+    const champion = this.rewards[room.id] === "champion";
+    const second = w.left < this.wavesFor() + (mod === "third" ? 1 : 0);
     const types: EnemyType[] = [];
     let spent = 0;
-    // Every wave has something that hangs back, so there is a choice of what to kill first.
-    if (budget >= 5) { types.push("shaman"); spent += ENEMIES.shaman.cost; }
-    while (spent < budget - 0.25) {
-      const roll = this.rng(), left = budget - spent;
+    const fill = (limit: number, choose: () => EnemyType) => { while (spent < limit - 0.25) { const t = choose(); types.push(t); spent += ENEMIES[t].cost; } };
+    if (mod === "stampede") fill(Math.max(6, budget), () => "orc");
+    else if (mod === "swarm" && second) fill(budget * MODS.swarm, () => (this.rng() < 0.4 ? "slime" : "slugling"));
+    else {
+      // Every wave has something that hangs back, so there is a choice of what to kill first.
+      if (budget >= 5) { types.push("shaman"); spent += ENEMIES.shaman.cost; }
       // Mostly things that simply run at you; fewer that wind up an attack.
-      const t: EnemyType = left >= 3 && roll < 0.2 ? pick(this.rng, ["orc", "shaman"] as const) : roll < 0.4 ? "goblin" : roll < 0.7 ? "slime" : "slugling";
-      types.push(t);
-      spent += ENEMIES[t].cost;
+      fill(champion ? budget * 0.8 : budget, () => { const roll = this.rng(); return budget - spent >= 3 && roll < 0.2 ? pick(this.rng, ["orc", "shaman"] as const) : roll < 0.4 ? "goblin" : roll < 0.7 ? "slime" : "slugling"; });
     }
     w.left--; w.size = types.length; w.started = this.time; w.pending = types.length;
     for (const t of types) {
       const at = this.spawnPoint(room);
       this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: 0.6, dur: PORTAL, spawn: t, room: room.id }));
+    }
+    // A champion guards its chest; an Elite Vanguard leads the second wave.
+    if (champion || (mod === "vanguard" && second)) {
+      const traits = [...ELITE_TRAITS];
+      const elite = [0, 1].slice(0, champion ? 2 : 1).map(() => traits.splice(int(this.rng, 0, traits.length - 1), 1)[0]);
+      const at = this.spawnPoint(room);
+      w.pending++; w.size++;
+      this.telegraphs.push(this.newTelegraph({ shape: "portal", x: at.x, y: at.y, r: champion ? 1.1 : 0.8, dur: PORTAL, spawn: pick(this.rng, ["orc", "goblin", "shaman"] as const), elite, champion, room: room.id }));
     }
   }
 
@@ -1354,11 +1428,11 @@ export class World {
   }
   private scaleDmg(base: number) { return base * DMG_PER_FLOOR ** (this.floorNo - 1); }
 
-  private spawnEnemy(type: EnemyType, x: number, y: number, room: number): Enemy {
-    const hp = this.scaleHp(type);
+  private spawnEnemy(type: EnemyType, x: number, y: number, room: number, elite?: EliteTrait[], champion = false): Enemy {
+    const hp = this.scaleHp(type) * (champion ? ELITE.championHp : elite ? ELITE.hp : 1);
     const e: Enemy = {
       id: this.nextId++, type, x, y, hp, maxHp: hp, room, state: "rest", until: this.time + 0.4, face: 0, target: null, retarget: 0,
-      taunt: null, tauntUntil: 0, ready: this.time + 0.6 + this.rng(), touchAt: 0, hitBy: new Map(), vx: 0, vy: 0, pushUntil: 0, moved: false, st: newStatus(),
+      taunt: null, tauntUntil: 0, ready: this.time + 0.6 + this.rng(), touchAt: 0, hitBy: new Map(), vx: 0, vy: 0, pushUntil: 0, moved: false, st: newStatus(), elite, champion: champion || undefined,
     };
     if (ENEMIES[type].boss) {
       const [first, second] = BOSS.names[type];
@@ -1441,7 +1515,7 @@ export class World {
 
   /** How fast an enemy moves right now: slower when chilled or poisoned, faster in a boss's last phase. */
   private paceOf(e: Enemy) {
-    return ENEMIES[e.type].speed * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1);
+    return ENEMIES[e.type].speed * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1) * (e.elite?.includes("swift") ? ELITE.swift : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzySpeed : 1);
   }
 
   /** The radius an enemy uses against walls: big bodies are narrowed so they fit between pillars. */
@@ -1627,7 +1701,7 @@ export class World {
       if (t.shape === "portal") {
         const w = this.waves.get(t.room);
         if (w) w.pending = Math.max(0, w.pending - 1);
-        this.spawnEnemy(t.spawn!, t.x, t.y, t.room);
+        this.spawnEnemy(t.spawn!, t.x, t.y, t.room, t.elite, t.champion);
         continue;
       }
       const e = this.enemies.find((o) => o.id === t.src);
@@ -1736,6 +1810,7 @@ export class World {
       if (p.state === "ghost" && p.conn) { p.state = "alive"; p.hp = Math.round(p.maxHp * GHOST_HP); }
       p.downs = 0; p.gotChest = false; p.gotBossChest = false; p.chan = null;
       this.place(p, slot++);
+      this.restock(p);
     }
     this.dirty = true;
   }
@@ -1748,11 +1823,13 @@ export class World {
     this.sealed = f.boss && f.bossChest && !cleared.includes(f.boss.room) ? f.bossChest.room : -1;
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
     this.rng = rng32(mix(this.seed, 977, this.floorNo, cleared.length));
-    // Fights nearest the entrance come first, so the first room of the run always pays gear.
+    // Fights nearest the entrance come first, so the first room of the run always has the gear chest.
     const fights = f.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
-    const bag = rewardBag(rng32(mix(this.seed, 4242, this.floorNo)), fights.length, this.floorNo);
+    const plan = planFloor(rng32(mix(this.seed, 4242, this.floorNo)), fights.length, this.floorNo);
     this.rewards = f.rooms.map((r) => (r.kind === "boss" ? "boss" : ""));
-    fights.forEach((r, i) => (this.rewards[r.id] = bag[i]));
+    this.mods = f.rooms.map(() => "");
+    fights.forEach((r, i) => { this.rewards[r.id] = plan[i].reward; this.mods[r.id] = plan[i].mod; });
+    this.chests = [];
     this.enemies = []; this.telegraphs = []; this.zones = []; this.traps = []; this.shots = []; this.timers = [];
     this.locked.clear(); this.waves.clear(); this.fields.clear(); this.history = [];
     this.refreshShut();
@@ -1765,7 +1842,9 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards,
+      t: "floor", seed: this.seed, no: this.floorNo, last: LAST_FLOOR, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
+      looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, p.gear.weapon?.look ?? ""])),
       tg: this.telegraphs.map((t) => this.telegraphEvent(t)),
       zones: this.zones.map((z) => this.zoneEvent(z)),
       traps: this.traps.map((t) => ({ id: t.id, x: round2(t.x), y: round2(t.y) })),
@@ -1788,7 +1867,7 @@ export class World {
       ]),
       e: this.enemies.map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
-        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0),
+        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0),
       ]),
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),

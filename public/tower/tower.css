@@ -168,3 +168,7 @@ button.lootcard:focus-visible { outline: 4px solid var(--blue); outline-offset: 
 #reward { position: absolute; right: 16px; bottom: 16px; animation: nudge 1.2s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: translateY(-5px); } }
 @media (prefers-reduced-motion: reduce) { #reward { animation: none; } }
+.gearbuy { grid-template-columns: 1fr auto; padding: 6px 14px 6px 6px; }
+.gearbuy .lootcard { box-shadow: none; padding: 6px 10px; border-width: 2px; border-top-width: 8px; }
+.gearbuy .lootcard b { font-size: 16px; } .gearbuy .lootcard ul { font-size: 13px; margin: 0; } .gearbuy .old { display: none; }
+#shop { max-height: 90vh; overflow: auto; width: min(94vw, 520px); }

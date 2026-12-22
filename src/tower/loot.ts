@@ -96,7 +96,17 @@ export interface Item {
   stats: [StatId, number][];
   /** A Legendary's id in LEGENDS. */
   legend?: string;
+  /** For weapons: the sprite the player holds. */
+  look?: string;
 }
+
+/** What a weapon of each class and rarity looks like in the hand (sprites from the tile sheet). */
+export const WEAPON_LOOKS: Record<ClassId, string[][]> = {
+  crusader: [["weapon_rusty_sword", "weapon_regular_sword"], ["weapon_knight_sword", "weapon_duel_sword", "weapon_machete"], ["weapon_red_gem_sword", "weapon_katana", "weapon_saw_sword", "weapon_anime_sword"], ["weapon_golden_sword", "weapon_lavish_sword"]],
+  monk: [["weapon_spear"], ["weapon_baton_with_spikes"], ["weapon_mace", "weapon_hammer"], ["weapon_big_hammer"]],
+  ranger: [["weapon_bow"], ["weapon_bow"], ["weapon_bow_2"], ["weapon_bow_2"]],
+  wizard: [["weapon_red_magic_staff"], ["weapon_red_magic_staff"], ["weapon_green_magic_staff"], ["weapon_green_magic_staff"]],
+};
 
 /** The lines on an item's card. */
 export function itemLines(it: Item): string[] {
@@ -146,7 +156,7 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
     const pre = chosen.map((s) => AFFIX[s].prefix).find(Boolean), suf = chosen.map((s) => AFFIX[s].suffix).find(Boolean);
     name = `${pre ? pre + " " : ""}${base}${suf ? " " + suf : ""}`;
   }
-  return { slot, rarity, name, stats, legend };
+  return { slot, rarity, name, stats, legend, look: slot === "weapon" ? pick(r, WEAPON_LOOKS[cls][rarity]) : undefined };
 }
 
 /** Gold an item you replace turns into. */
@@ -167,22 +177,69 @@ export const SIGILS: { id: string; name: string; stat: StatId; v: number }[] = [
   { id: "fortune", name: "Sigil of Fortune", stat: "fortune", v: 20 },
 ];
 
-/** What a fight room pays, shown on its door before anyone walks in. */
-export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss";
-export const REWARD_NAME: Record<RewardKind, string> = { gear: "Gear", sigil: "A Sigil", gold: "Gold and a potion", mystery: "A mystery", boss: "The boss's hoard" };
+/** What the chest in a cleared room holds, shown on the room's door before anyone walks in. Most rooms have no chest. */
+export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion";
+export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Sigil chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest" };
+/** The colour of each kind of chest. */
+export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d" };
 
 export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string };
-/** A reward waiting for its owner to choose: one of the cards, or the gold. */
-export interface Pending { id: number; what: "gear" | "sigil"; cards: Card[]; gold: number }
+/** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
+export interface Pending { id: number; what: "gear" | "sigil"; cards: Card[]; gold: number; chest?: number }
 
-/** Hand out a floor's rewards from a shuffled bag, so no floor goes without gear. */
-export function rewardBag(r: Rng, fights: number, floorNo: number): RewardKind[] {
-  const bag: RewardKind[] = ["gear"];
-  const more: RewardKind[] = ["sigil", "gold", "gear", "mystery", "sigil", "gear"];
-  for (let i = 0; bag.length < fights; i++) bag.push(more[i % more.length]);
-  // Shuffle everything after the first: on the very first floor the first fight always pays gear.
-  for (let i = bag.length - 1; i > (floorNo === 1 ? 1 : 0); i--) { const j = int(r, floorNo === 1 ? 1 : 0, i); [bag[i], bag[j]] = [bag[j], bag[i]]; }
-  return bag;
+/** Ways a fight room can differ, shown on its door. */
+export type RoomMod = "frenzy" | "swarm" | "stampede" | "vanguard" | "third" | "volatile";
+export const MOD_NAME: Record<RoomMod, [string, string]> = {
+  frenzy: ["Frenzy", "Enemies are faster. Gold is up by half."],
+  swarm: ["Swarm Tide", "The second wave is a flood of slimes and sluglings."],
+  stampede: ["Stampede", "Chargers, and nothing but chargers."],
+  vanguard: ["Elite Vanguard", "An elite leads the second wave."],
+  third: ["Third Wave", "A third wave, and a chest for surviving it."],
+  volatile: ["Volatile", "Enemies burst a moment after they die."],
+};
+/** What makes an elite different. */
+export type EliteTrait = "swift" | "shielded" | "molten" | "splitting";
+export const ELITE_TRAITS: EliteTrait[] = ["swift", "shielded", "molten", "splitting"];
+
+export interface FightPlan { reward: RewardKind | ""; mod: RoomMod | ""; champion: boolean }
+
+/**
+ * Decide what a floor's fight rooms hold. Chests are scarce on purpose, so gold and the shops matter:
+ * one gear chest a floor (on floors 2 to 4 it is guarded by a champion), sometimes a Sigil chest,
+ * now and then a mystery. From floor 2 about half the other fights have a modifier.
+ * `fights` is in order of distance from the entrance; on floor 1 the first fight has the gear chest.
+ */
+export function planFloor(r: Rng, fights: number, floorNo: number): FightPlan[] {
+  const plan: FightPlan[] = Array.from({ length: fights }, () => ({ reward: "", mod: "", champion: false }));
+  if (!fights) return plan;
+  const inLevel = ((floorNo - 1) % 5) + 1;
+  const free = plan.map((_, i) => i);
+  const take = () => free.splice(int(r, 0, free.length - 1), 1)[0];
+  const gearAt = floorNo === 1 ? free.shift()! : take();
+  if (inLevel >= 2 && inLevel <= 4) { plan[gearAt].champion = true; plan[gearAt].reward = "champion"; } else plan[gearAt].reward = "gear";
+  if (free.length && r() < 0.6) plan[take()].reward = "sigil";
+  if (free.length > 1 && r() < 0.25) plan[take()].reward = "mystery";
+  if (floorNo >= 2) {
+    const mods = (Object.keys(MOD_NAME) as RoomMod[]);
+    for (let i = 0; i < fights; i++) {
+      if (plan[i].champion || r() >= 0.5 || !mods.length) continue;
+      plan[i].mod = mods.splice(int(r, 0, mods.length - 1), 1)[0];
+      // A third wave always earns a chest.
+      if (plan[i].mod === "third" && !plan[i].reward) plan[i].reward = "mystery";
+    }
+  }
+  return plan;
+}
+
+/** Gear a shopkeeper offers one player: a couple of pieces at the entrance, more and better from the peddler. */
+export function shopStock(r: Rng, cls: ClassId, floorNo: number, peddler: boolean): { item: Item; price: number; sold: boolean }[] {
+  const out = [];
+  for (let i = 0; i < (peddler ? 3 : 2); i++) {
+    const rarity: Rarity = peddler ? (r() < 0.12 ? 3 : r() < 0.55 ? 2 : 1) : r() < 0.4 ? 1 : 0;
+    const item = makeItem(r, cls, SLOTS[i % 3], rarity, floorNo);
+    out.push({ item, price: Math.round([30, 55, 110, 260][rarity] * (1 + 0.1 * (floorNo - 1))), sold: false });
+  }
+  return out;
 }
 
 /** Three pieces of gear to choose from, each for a different slot. */

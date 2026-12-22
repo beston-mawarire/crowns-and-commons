@@ -96,3 +96,20 @@ The items, Sigils and chances live in `src/tower/loot.ts`.
   place; friends fight on with fewer enemies in the next wave. Anyone can end the run for everyone.
 
 The numbers live at the top of `src/tower/sim.ts`.
+
+## Chests, shops and tougher rooms (22 December 2026)
+
+- **Reward chests are scarce.** A cleared fight room only sometimes leaves a chest. Each floor has one gear chest
+  (from floor 2 a champion guards it), a Sigil chest on about 6 floors in 10, and a mystery chest on about 1 in 4.
+  Other fight rooms pay gold from kills only. `planFloor` in `src/tower/loot.ts` decides this from the floor's seed.
+- **Chests replace the C key.** The chest appears in the middle of the room when the fight ends. Each player opens it
+  with F and gets their own pick of three. F at the chest opens an unfinished pick again.
+- **Chest colours** (`CHEST_COLOUR`): brown = small gold chest, blue = gear, purple = Sigil, green = mystery,
+  red = champion, gold = boss. The boss chest is bigger and glows until you open it.
+- **Shops sell gear.** The gatekeeper sells 2 pieces (Common or Magic); the peddler sells 3 (Magic, Rare, rarely
+  Legendary). Prices rise 10% per floor. Each player has their own stock, made for their class.
+- **Weapons change what you hold.** Each class has one weapon sprite per rarity (`WEAPON_LOOKS`).
+- **Elites and champions.** Elites have a gold ring, more health, and one trait (swift, shielded, molten, splitting).
+  A champion is a much bigger elite with two traits and an escort.
+- **Room modifiers** (from floor 2, about half the plain fight rooms): Frenzy, Swarm, Stampede, Vanguard,
+  Third Wave, Volatile. The door and map show a red spark; the name shows when the doors lock.

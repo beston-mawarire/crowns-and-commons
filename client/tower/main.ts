@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type Slot, type Stats } from "../../src/tower/loot";
+import { CHEST_COLOUR, MOD_NAME, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
@@ -113,6 +113,11 @@ const S = {
   swings: new Map<string, number>(),
   /** What each room pays, your gear and Sigils, and rewards waiting for you to choose. */
   rewards: [] as (RewardKind | "")[],
+  mods: [] as (RoomMod | "")[],
+  chests: new Map<number, { x: number; y: number; kd: RewardKind }>(),
+  opened: new Set<number>(),
+  looks: new Map<string, string>(),
+  stock: [] as { item: Item; price: number; sold: boolean }[],
   gear: {} as Partial<Record<Slot, Item>>,
   sigils: [] as string[],
   st: null as Stats | null,
@@ -203,7 +208,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>C</kbd>", "Choose a waiting reward"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -248,7 +253,7 @@ function onMessage(m: any) {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
     const mine = S.seats.find((s) => s.id === S.me);
     if (mine) S.cls = mine.cls;
-    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; }
+    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; S.looks.clear(); S.chests.clear(); }
   } else if (m.t === "floor") {
     loadFloor(m);
   } else if (m.t === "error") {
@@ -262,7 +267,9 @@ function loadFloor(m: any) {
   S.floor = makeFloor(m.seed, m.no);
   S.map = paintFloor(S.floor);
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
-  S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.clearedAt.clear();
+  S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.mods = m.mods ?? []; S.clearedAt.clear();
+  S.chests = new Map((m.chests ?? []).map((c: any) => [c.id, c])); S.opened.clear();
+  S.looks = new Map(Object.entries(m.looks ?? {}));
   S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
   S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
   S.snaps = []; S.tgs.clear(); S.zones.clear(); S.traps.clear(); S.shots = []; S.fx = [];
@@ -317,9 +324,11 @@ function onSnapshot(m: any) {
       const was = S.rooms[ev.id];
       S.rooms[ev.id] = ev.s;
       if (ev.s === 1 || ev.s === 2) S.seen.add(ev.id);
-      if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); toast("The doors slam shut!"); }
+      if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); const mod = S.mods[ev.id]; if (mod) banner(MOD_NAME[mod][0]); toast(mod ? MOD_NAME[mod][1] : S.rewards[ev.id] === "champion" ? "A champion guards this room!" : "The doors slam shut!"); }
       else if (S.locked.delete(ev.id)) { sfx("open", 0.8); S.clearedAt.set(ev.id, performance.now()); toast(was === 3 ? "The way on is open" : "Room cleared"); }
-    } else if (ev.k === "boss") { S.boss = { id: ev.id, name: ev.name }; banner(ev.name); sfx("smite", 0.7, 0.5); }
+    } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast("A chest appears!"); }
+    else if (ev.k === "look") S.looks.set(ev.id, ev.w);
+    else if (ev.k === "boss") { S.boss = { id: ev.id, name: ev.name }; banner(ev.name); sfx("smite", 0.7, 0.5); }
     else snap.ev.push(ev);
   }
   S.snaps.push(snap);
@@ -330,11 +339,14 @@ function onSnapshot(m: any) {
       if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
       else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
+      else if (ev.k === "opened") S.opened = new Set(ev.ids);
+      else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
       else if (ev.k === "gear") { S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; if (S.bag) renderBag(); }
       else if (ev.k === "pending") {
         S.pending = ev.list;
-        if (ev.fresh) { sfx("loot", 0.8, 0.9); toast("A reward is waiting. Press C to choose."); }
-        if (S.picking) renderPick();
+        // Opening a chest shows what is inside at once.
+        if (ev.fresh) { sfx("open", 0.8); if (!fighting()) openPick(true); }
+        else if (S.picking) renderPick();
       }
     }
     if (!S.epoch) {
@@ -473,7 +485,6 @@ addEventListener("keydown", (e) => {
   else if (k === "1") send({ t: "pot", k: "hp" });
   else if (k === "2") send({ t: "pot", k: "mp" });
   else if (k === "f") interact();
-  else if (k === "c") openPick(!S.picking);
   else if (k === "i") openBag(!S.bag);
   else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
 });
@@ -547,7 +558,9 @@ function renderShop() {
     Object.entries(SHOP[shop.kind]).map(([item, price]) => {
       const it = SHOP_ITEMS[item];
       return `<button class="btn buy" data-item="${item}" ${you.gold < price ? "disabled" : ""}><span class="${it.icon}"></span><span><b>${it.name}</b><small>${it.text} You carry ${have[item]}.</small></span><em>${price}</em></button>`;
-    }).join("") + `<p class="note">Walk away or press F to close.</p>`;
+    }).join("") +
+    S.stock.map((o, i) => `<button class="btn buy gearbuy" data-item="gear:${i}" ${o.sold || you.gold < o.price ? "disabled" : ""}><span class="lootcard r${o.item.rarity}">${itemCard(o.item, true)}</span><em>${o.sold ? "Sold" : o.price}</em></button>`).join("") +
+    `<p class="note">Walk away or press F to close.</p>`;
   if (html === shopHtml) return;
   $("#shop").innerHTML = shopHtml = html;
   for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => send({ t: "buy", item: b.dataset.item });
@@ -557,10 +570,19 @@ function renderShop() {
 function interact() {
   if (S.shop) return openShop(false);
   if (nearShop()) return openShop(true);
+  // A chest you have opened but not chosen from opens again.
+  if (S.pending.length && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest))) return openPick(true);
   send({ t: "act" });
 }
 
 // ---------- rewards and gear ----------
+
+const near2 = (o: { x: number; y: number } | null | undefined, d = 1.8) => !!o && Math.hypot(S.x - o.x, S.y - o.y) < d;
+/** The reward chest you are standing at, if any. */
+function nearChest() {
+  for (const [id, c] of S.chests) if (near2(c)) return { id, ...c };
+  return null;
+}
 
 const RARITY_COLOUR = ["#6b5d50", "#2f5fc4", "#a8770a", "#d9541f"];
 
@@ -909,30 +931,36 @@ function drawExits(f: Floor, now: number) {
       ctx.fillStyle = g; ctx.fillRect(ax - px * 1.2, ay - px * 1.2, px * 3.4, px * 3.4);
     }
     for (const d of room.doors) {
-      const kind = S.rewards[d.to];
-      if (!kind || S.rooms[d.to] !== 0) continue;
+      const kind = S.rewards[d.to], mod = S.mods[d.to];
+      if ((!kind && !mod) || S.rooms[d.to] !== 0) continue;
       // The door itself is two tiles out from this spot, away from the room's middle.
       const side = Number.isInteger(d.y);
       const wx = d.x + (side ? 0 : d.x > room.x + room.w / 2 ? 1.2 : -1.2), wy = d.y + (side ? (d.y > room.y + room.h / 2 ? 1.2 : -1.2) : 0);
       const [bx, by] = toScreen(wx, wy - 0.2 + 0.08 * Math.sin(now / 300));
-      rewardIcon(kind, bx, by, px * 0.62);
+      rewardIcon(kind, bx, by, px * 0.62, !!mod);
     }
   }
 }
 
-/** A round parchment badge with a picture of a reward: sword for gear, diamond for a Sigil, coin, question mark, skull. */
-function rewardIcon(kind: RewardKind, x: number, y: number, r: number) {
-  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = "#f4e9d0"; ctx.fill(); ctx.lineWidth = Math.max(2, r * 0.14); ctx.strokeStyle = "#3b2a4a"; ctx.stroke();
+/**
+ * A round badge for what a room holds, ringed in its chest's colour: a sword for gear, a diamond for a Sigil,
+ * a question mark for a mystery, a skull for a champion or the boss. A red spark means the fight has a modifier;
+ * a room with a modifier and no chest shows only the spark.
+ */
+function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod = false) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = "#f4e9d0"; ctx.fill();
+  ctx.lineWidth = Math.max(2, r * 0.2); ctx.strokeStyle = kind ? CHEST_COLOUR[kind] ?? "#3b2a4a" : "#3b2a4a"; ctx.stroke();
   const z = r / 9;
+  const spark = (sx: number, sy: number, size: number) => { ctx.beginPath(); ctx.moveTo(sx, sy - size); ctx.lineTo(sx + size * 0.6, sy); ctx.lineTo(sx, sy + size); ctx.lineTo(sx - size * 0.6, sy); ctx.closePath(); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.08); ctx.strokeStyle = "#3b2a4a"; ctx.stroke(); };
   if (kind === "gear") spriteTurned(ctx, "weapon_regular_sword", x - r * 0.35, y + r * 0.35, z * 0.75, Math.PI / 4, 0);
-  else if (kind === "gold") sprite(ctx, "coin_anim_f0", x, y + r * 0.45, z * 1.4);
-  else if (kind === "boss") sprite(ctx, "skull", x, y + r * 0.7, z * 0.85);
+  else if (kind === "boss" || kind === "champion") sprite(ctx, "skull", x, y + r * 0.7, z * 0.85);
   else if (kind === "sigil") {
     ctx.beginPath(); ctx.moveTo(x, y - r * 0.6); ctx.lineTo(x + r * 0.45, y); ctx.lineTo(x, y + r * 0.6); ctx.lineTo(x - r * 0.45, y); ctx.closePath();
-    ctx.fillStyle = "#3a6fd8"; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.1); ctx.stroke();
-  } else {
-    ctx.font = `700 ${Math.round(r * 1.3)}px "Baloo 2", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#7a2f6a"; ctx.fillText("?", x, y + r * 0.08);
-  }
+    ctx.fillStyle = CHEST_COLOUR.sigil; ctx.fill();
+  } else if (kind === "mystery") {
+    ctx.font = `700 ${Math.round(r * 1.3)}px "Baloo 2", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = CHEST_COLOUR.mystery; ctx.fillText("?", x, y + r * 0.08);
+  } else spark(x, y, r * 0.6);
+  if (mod && kind) spark(x + r * 0.75, y - r * 0.75, r * 0.42);
 }
 
 function drawElevator(f: Floor, held: number, now: number) {
@@ -952,16 +980,43 @@ function drawElevator(f: Floor, held: number, now: number) {
   ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 
+const tints = new Map<string, HTMLCanvasElement>();
+/** A sprite washed with a colour, so each kind of chest can be told apart at a glance. Made once and kept. */
+function tinted(name: string, colour: string): HTMLCanvasElement {
+  const key = name + colour;
+  let c = tints.get(key);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = c.height = 16;
+  const g = c.getContext("2d")!;
+  sprite(g, name, 8, 16, 1);
+  g.globalCompositeOperation = "source-atop";
+  g.globalAlpha = 0.55; g.fillStyle = colour; g.fillRect(0, 0, 16, 16);
+  tints.set(key, c);
+  return c;
+}
+
 /** Chests and shopkeepers. */
 function drawProps(f: Floor, now: number) {
   const px = tilePx();
-  if (f.chest && S.seen.has(f.chest.room)) {
-    const [cx, cy] = toScreen(f.chest.x, f.chest.y + 0.4);
-    sprite(ctx, S.you?.chest ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", cx, cy, scale * 1.25);
-  }
+  const chest = (x: number, y: number, kind: string, open: boolean, zoom: number) => {
+    const [cx, cy] = toScreen(x, y + 0.4);
+    if (!open) { ctx.beginPath(); ctx.ellipse(cx, cy - px * 0.1, px * 0.7 * zoom, px * 0.28 * zoom, 0, 0, 7); ctx.fillStyle = CHEST_COLOUR[kind] + "55"; ctx.fill(); }
+    const img = tinted(open ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", CHEST_COLOUR[kind]);
+    ctx.drawImage(img, Math.round(cx - 8 * scale * zoom), Math.round(cy - 16 * scale * zoom), 16 * scale * zoom, 16 * scale * zoom);
+  };
+  if (f.chest && S.seen.has(f.chest.room)) chest(f.chest.x, f.chest.y, "lesser", !!S.you?.chest, 1.15);
+  for (const [id, c] of S.chests) chest(c.x, c.y, c.kd, S.opened.has(id) && !S.pending.some((x) => x.chest === id), c.kd === "champion" ? 1.5 : 1.3);
   if (f.bossChest && S.seen.has(f.bossChest.room)) {
-    const [cx, cy] = toScreen(f.bossChest.x, f.bossChest.y + 0.5);
-    sprite(ctx, S.you?.bchest ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", cx, cy, scale * 1.7);
+    // The boss's chest: big, gold, and glowing until you have opened it.
+    const [gx, gy] = toScreen(f.bossChest.x, f.bossChest.y);
+    if (!S.you?.bchest) {
+      const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, px * 3);
+      g.addColorStop(0, `rgba(255, 222, 110, ${0.75 + 0.2 * Math.sin(now / 250)})`); g.addColorStop(1, "rgba(255, 214, 90, 0)");
+      ctx.fillStyle = g; ctx.fillRect(gx - px * 3, gy - px * 3, px * 6, px * 6);
+      for (let i = 0; i < 6; i++) { const an = now / 700 + i * 1.047; ctx.fillStyle = "#fff6d6"; ctx.fillRect(gx + Math.cos(an) * px * 1.5 - scale, gy + Math.sin(an) * px * 0.7 - scale - px * 0.3, scale * 2, scale * 2); }
+    }
+    chest(f.bossChest.x, f.bossChest.y + 0.3, "boss", !!S.you?.bchest, 2.4);
   }
   if (f.shop && S.seen.has(f.shop.room)) {
     const [sx, sy] = toScreen(f.shop.x, f.shop.y + 0.4);
@@ -1066,10 +1121,13 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
 function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(x, y);
-  const art = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
+  const base = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
+  // Elites are bigger and wear a gold ring; a champion is bigger still.
+  const art = st & 384 ? { ...base, zoom: base.zoom * (st & 256 ? 1.7 : 1.3), r: base.r * 1.2 } : base;
   const feet = sy + Math.min(0.6, art.r) * px;
   const tall = px * 1.3 * art.zoom;
   shadow(sx, feet, px * (0.3 + art.r * 0.5));
+  if (st & 384) { ctx.beginPath(); ctx.ellipse(sx, feet, px * (0.55 + art.r * 0.5), px * (0.22 + art.r * 0.2), 0, 0, 7); ctx.lineWidth = scale * 2; ctx.strokeStyle = st & 256 ? "#ff5a3c" : "#f2b33d"; ctx.setLineDash([scale * 3, scale * 2]); ctx.lineDashOffset = now / 50; ctx.stroke(); ctx.setLineDash([]); }
   const moving = !!ra && Math.hypot(rb[2] - ra[2], rb[3] - ra[3]) > 0.02 && !(st & 16);
   // Winding up: the enemy crouches, so you can read it from the body as well as the floor.
   const squash = state === 1 ? 0.8 + 0.06 * Math.sin(now / 40) : 1;
@@ -1089,7 +1147,7 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   // What ails it, as small coloured pips: poison, bleed, burn, chill, shock.
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
-  if (rb[4] < 1 && rb[0] !== S.boss?.id) bar(sx, feet - tall - scale * 2, px * 0.9, rb[4], "#d94b3d");
+  if ((rb[4] < 1 || st & 384) && rb[0] !== S.boss?.id) bar(sx, feet - tall - scale * 2, px * (st & 256 ? 1.6 : 0.9), rb[4], st & 384 ? "#f2b33d" : "#d94b3d");
 }
 
 function drawPlayer(p: Drawn, now: number) {
@@ -1134,8 +1192,9 @@ function drawPlayer(p: Drawn, now: number) {
     const since = now - (p.mine ? S.swingAt : S.swings.get(p.id) ?? 0);
     const sweep = since < 160 ? (since / 160 - 0.5) * 1.8 : 0;
     const hx = sx + Math.cos(p.aim) * px * 0.35, hy = feet - px * 0.5 + Math.sin(p.aim) * px * 0.35;
-    if (cls === "ranger") spriteTurned(ctx, art.weapon, hx, hy, scale * art.weaponScale, p.aim, 13);
-    else spriteTurned(ctx, art.weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4);
+    const weapon = S.looks.get(p.id) || art.weapon;
+    if (cls === "ranger") spriteTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim, 13);
+    else spriteTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4);
   }
   ctx.globalAlpha = 1;
   if (flags & 32) { ctx.fillStyle = "#8fe07a"; for (let i = 0; i < 3; i++) ctx.fillRect(sx + Math.sin(now / 200 + i * 2) * px * 0.3, feet - px * (0.6 + ((now / 600 + i / 3) % 1)), scale * 2, scale * 2); }
@@ -1308,7 +1367,7 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#3b2a4a"; ctx.strokeRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     const pays = S.rewards[r.id];
-    if (pays && pays !== "boss" && S.rooms[r.id] === 0) rewardIcon(pays, ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u, Math.max(7 * dpr, Math.min(r.w, r.h) * u * 0.42));
+    if (((pays && pays !== "boss") || S.mods[r.id]) && S.rooms[r.id] === 0) rewardIcon(pays, ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u, Math.max(7 * dpr, Math.min(r.w, r.h) * u * 0.42), !!S.mods[r.id]);
     else {
       ctx.fillStyle = show ? "#fff6d6" : "#3b2a4a";
       ctx.fillText(show ? mark?.[0] ?? "" : "?", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
@@ -1348,7 +1407,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#manatext").textContent = `${you.mana} / ${you.mm || c.mana}`;
   const badge = $("#reward");
   badge.hidden = !S.pending.length || S.picking;
-  badge.textContent = S.pending.length > 1 ? `${S.pending.length} rewards waiting: press C` : "A reward is waiting: press C";
+  badge.textContent = S.pending.length > 1 ? `${S.pending.length} rewards unclaimed: click to choose` : "A reward unclaimed: click to choose";
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
@@ -1387,10 +1446,12 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   let text = "";
   if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
   else if (state === 2) text = "You will return at the next floor.";
-  else if (S.shop) text = "";
+  else if (S.shop || S.picking) text = "";
   else if (nearShop()) text = "Press F to trade";
+  else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
+  else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest))) text = "Press F to choose your reward";
   else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
   else if (you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
   const hint = $("#hint");
