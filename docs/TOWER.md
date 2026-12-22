@@ -537,3 +537,15 @@ Swift Dash 15 to 20, Spike Traps 25 to 30, Focus Shot 40 to 50, Blink 20 to 25, 
 The held spells drain faster: Flame Thrower 8 to 10 a second, Zip Zap 6 to 8. Basic attacks stay
 free, and Justice Avatar and Resurrection still cost no mana (they are held back by their long
 cooldowns). Mana pools, the 1.2 a second regeneration and the 4 mana a basic hit gives are unchanged.
+
+## Quicker elites and bosses, a lighter Crusader (22 December 2026)
+
+**Warnings.** Elites and champions wind up in 55% of the usual time (was 70%). Boss warnings:
+slam 0.8 to 0.65 s, sweep 0.65 to 0.5, charge 0.6 to 0.45, circles 0.8 to 0.65, pools 0.7 to 0.55,
+Crossfire 0.85 to 0.7 (and 0.6 between its two sets), Cataclysm 1.8 to 1.5, Shared Doom 2.4 to 2.0,
+Chain Spark 2.2 to 1.8, Stunning Roar 0.9 to 0.7, Grasping Chains 0.8 to 0.65, Silencing Hex 0.9
+to 0.7. An elite that is also the molten kind bursts after 0.65 s (was 0.8).
+
+**Crusader.** Armour 40 to 28 and block chance 25% to 15%; health stays 150. On floor 1 that is
+about 19% off each hit instead of 26%, before gear. Shield Bash, which hits for half his armour,
+does a little less.

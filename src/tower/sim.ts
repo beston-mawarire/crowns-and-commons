@@ -38,7 +38,7 @@ export type AbilityId =
  * percentages are taken from. `kit` is the abilities on left mouse, right mouse, Q, E and R.
  */
 export const CLASSES: Record<ClassId, { name: string; role: string; hp: number; mana: number; armour: number; speed: number; power: number; threat: number; block: number; kit: AbilityId[] }> = {
-  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 40, speed: 4.4, power: 14, threat: 2, block: 0.25, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
+  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 28, speed: 4.4, power: 14, threat: 2, block: 0.15, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
   monk: { name: "Monk", role: "Melee healer", hp: 110, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
   ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.0, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus"] },
   wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 4.6, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption"] },
@@ -307,7 +307,7 @@ const NEXT_WAVE = { dead: 0.7, after: 12 };
 const ELEVATOR = { r: 2.2, hold: 1 };
 
 /** Elites: their attacks wind up in 70% of the time, three times the health (a champion six), and what each trait does. */
-const ELITE = { warn: 0.7, hp: 3, championHp: 6, gold: 4, swift: 1.35, shielded: 0.6, molten: { r: 2.2, warn: 0.8, dmg: 10 }, split: 2 };
+const ELITE = { warn: 0.55, hp: 3, championHp: 6, gold: 4, swift: 1.35, shielded: 0.6, molten: { r: 2.2, warn: 0.65, dmg: 10 }, split: 2 };
 /** Room modifiers: Frenzy's speed and gold, Volatile's burst, Swarm Tide's size. */
 const MODS = { frenzySpeed: 1.2, frenzyGold: 1.5, volatile: { r: 1.5, warn: 0.8, dmg: 6 }, swarm: 1.6 };
 /** Bounty: seconds the imp stays, and the gold for catching it (plus so much a floor). Treasure Thief: seconds it stays. */
@@ -365,26 +365,26 @@ const BOSS = {
   /** Seconds the boss roars, untouchable, when a phase begins. */
   roar: 1.5,
   phaseSpeed: 1.15,
-  slam: { r: 5, warn: 0.8, dmg: 18, open: 2.4 },
-  sweep: { r: 6, half: Math.PI / 2, warn: 0.65, dmg: 15 },
-  charge: { len: 18, width: 3, warn: 0.6, dmg: 20, time: 0.4 },
-  circles: { r: 3.2, warn: 0.8, dmg: 15 },
+  slam: { r: 5, warn: 0.65, dmg: 18, open: 2.4 },
+  sweep: { r: 6, half: Math.PI / 2, warn: 0.5, dmg: 15 },
+  charge: { len: 18, width: 3, warn: 0.45, dmg: 20, time: 0.4 },
+  circles: { r: 3.2, warn: 0.65, dmg: 15 },
   summon: { base: 2, warn: 1.0 },
-  pools: { base: 3, r: 2.8, warn: 0.7, dmg: 8, tick: 5, dur: 6 },
+  pools: { base: 3, r: 2.8, warn: 0.55, dmg: 8, tick: 5, dur: 6 },
   /** Every this-many attacks, the boss uses a mechanic the party must answer together. */
   mechEvery: 3,
   /** Stunning Roar, Grasping Chains and Silencing Hex: light damage, and a stun, a root or a silence for those caught. */
-  roarHit: { r: 6.5, warn: 0.9, dmg: 8 },
-  chains: { r: 2.4, warn: 0.8, dmg: 8 },
-  hex: { r: 9, half: Math.PI / 3, warn: 0.9, dmg: 8 },
+  roarHit: { r: 6.5, warn: 0.7, dmg: 8 },
+  chains: { r: 2.4, warn: 0.65, dmg: 8 },
+  hex: { r: 9, half: Math.PI / 3, warn: 0.7, dmg: 8 },
   /** Crossfire: four lines out from the boss, then four more between them. Stand in a gap, then move. */
-  cross: { len: 16, width: 2.6, warn: 0.85, gap: 0.75, dmg: 16 },
+  cross: { len: 16, width: 2.6, warn: 0.7, gap: 0.6, dmg: 16 },
   /** Cataclysm (from phase 2): a huge blast around the boss. Run out of it or roll through the moment it lands. It hits very hard. */
-  nova: { r: 10, warn: 1.8, dmg: 36, open: 2 },
+  nova: { r: 10, warn: 1.5, dmg: 36, open: 2 },
   /** Shared Doom (two players or more): a circle follows one player. Its damage is `each` times the party, split between everyone inside: bundle up. */
-  stack: { r: 3.6, warn: 2.4, each: 13 },
+  stack: { r: 3.6, warn: 2.0, each: 13 },
   /** Chain Spark (two players or more, from phase 2): a circle follows every player and hurts everyone in it if two or more are inside: spread out. */
-  spread: { r: 3.4, warn: 2.2, dmg: 18 },
+  spread: { r: 3.4, warn: 1.8, dmg: 18 },
   /** The caster body keeps this far away and teleports this often. */
   hexer: { near: 4, far: 8, blink: 6 },
 };

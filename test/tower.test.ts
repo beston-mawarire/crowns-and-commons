@@ -267,7 +267,7 @@ describe("the Crusader", () => {
     (w as any).rng = () => 0.99; // no critical hit
     (w as any).history = [];
     w.cast("p0", "bash", 0, e.x, e.y, 0);
-    expect(500 - e.hp).toBe(Math.round(14 * 0.8 + 40 * 0.5));
+    expect(500 - e.hp).toBe(Math.round(14 * 0.8 + CLASSES.crusader.armour * 0.5));
     expect(e.state).toBe("stun");
     const x0 = e.x;
     w.step(1e6); w.step(1e6 + 50); w.step(1e6 + 100);
@@ -869,7 +869,7 @@ describe("bosses", () => {
     expect(close[0]).toBeGreaterThan(0); expect(close[1]).toBeGreaterThan(0);
   });
 
-  it("every boss attack shows a warning for at least 0.6 seconds", () => {
+  it("every boss attack shows a warning for at least 0.45 seconds", () => {
     for (let seed = 1; seed <= 6; seed++) {
       const { w, p, step, boss } = bossFight(1, seed);
       p.invulnUntil = 1e9;
@@ -877,7 +877,7 @@ describe("bosses", () => {
       const seen = new Set<number>();
       for (let i = 0; i < 600; i++) {
         step(1);
-        for (const t of w.telegraphs) if (t.shape !== "portal" && !seen.has(t.id)) { seen.add(t.id); expect(t.dur).toBeGreaterThanOrEqual(0.6); }
+        for (const t of w.telegraphs) if (t.shape !== "portal" && !seen.has(t.id)) { seen.add(t.id); expect(t.dur).toBeGreaterThanOrEqual(0.45); }
       }
       expect(seen.size).toBeGreaterThanOrEqual(4);
     }
@@ -3052,7 +3052,7 @@ describe("Legendaries", () => {
     expect(bursts).toBeGreaterThanOrEqual(1 + 2 + 2);
   });
 
-  it("an elite's attack winds up in 70% of the usual time", () => {
+  it("an elite's attack winds up in 55% of the usual time", () => {
     const run = (elite: boolean) => {
       const t = duel();
       const e = (t.w as any).spawnEnemy("goblin", t.p.x + 1.2, t.p.y, t.room.id, elite ? ["shielded"] : undefined);
@@ -3062,7 +3062,7 @@ describe("Legendaries", () => {
     };
     const plain = run(false);
     expect(plain).toBeGreaterThan(0);
-    expect(run(true) / plain).toBeCloseTo(0.7);
+    expect(run(true) / plain).toBeCloseTo(0.55);
   });
 
   it("the last fifteen: oaths, mirrors, marks and a dodge that gives the dash back", () => {
