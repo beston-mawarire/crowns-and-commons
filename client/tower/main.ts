@@ -101,7 +101,9 @@ type ERow = [number, number, number, number, number, number, number, number];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string }
-interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number }
+interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string }
+/** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
+const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
 interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
@@ -435,7 +437,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
       const own = ev.o === S.me && !ev.c ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
-      if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range });
+      if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range, tint: ev.o ? legendTint(ev.o) : "" });
     } else if (ev.k === "pjx") {
       const i = S.shots.findIndex((s) => s.id === ev.id);
       if (i >= 0) {
@@ -650,7 +652,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "blink") { S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }); synth("blink", mine ? 0.45 : 0.25); }
     else if (!mine && (ev.a === "swing" || ev.a === "staff")) {
       S.swings.set(ev.id, now);
-      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: 0.9, r: ev.a === "swing" ? 1.9 : 2.2 });
+      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: 0.9, r: ev.a === "swing" ? 1.9 : 2.2, colour: legendTint(ev.id) });
       sfx("swing", 0.3);
     } else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
     else if (!mine && (ev.a === "shot" || ev.a === "venom")) sfx("swing", 0.25, 1.5);
@@ -1243,7 +1245,7 @@ function fire(k: AbilityId, ch = 0) {
   const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
   send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS, ch });
   // Arrows and spells leave at once on this screen; the server's copy starts as far along.
-  if (k in SHOT) S.shots.push({ id: 0, mine: true, kd: k, x: S.x + Math.cos(S.aim) * 0.4, y: S.y + Math.sin(S.aim) * 0.4, vx: Math.cos(S.aim) * SHOT[k].speed, vy: Math.sin(S.aim) * SHOT[k].speed, ms0: serverNow(), range: SHOT[k].range });
+  if (k in SHOT) S.shots.push({ id: 0, mine: true, kd: k, x: S.x + Math.cos(S.aim) * 0.4, y: S.y + Math.sin(S.aim) * 0.4, vx: Math.cos(S.aim) * SHOT[k].speed, vy: Math.sin(S.aim) * SHOT[k].speed, ms0: serverNow(), range: SHOT[k].range, tint: legendTint(S.me) });
 }
 
 function tryCast(k: AbilityId) {
@@ -1268,7 +1270,7 @@ function tryCast(k: AbilityId) {
   else if (k === "swing" || k === "staff") {
     S.swingAt = now;
     const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0;
-    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2 });
+    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2, colour: legendTint(S.me) });
     sfx("swing", 0.4);
   } else if (k === "avatar") ultimateFx("avatar", S.x, S.y, now);
   else if (k === "eruption") {
@@ -2121,6 +2123,14 @@ function drawShots(f: Floor, sNow: number) {
     if (t < 0) return true;
     const [sx, sy] = toScreen(x, y);
     const an = Math.atan2(s.vy, s.vx);
+    // A shot from a Legendary weapon trails the weapon's colour and glows.
+    if (s.tint && s.kd !== "shield") {
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, px * 0.7);
+      g.addColorStop(0, s.tint); g.addColorStop(1, "transparent");
+      ctx.globalAlpha = 0.7; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, px * 0.7, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 1.6, sy - Math.sin(an) * px * 1.6);
+      ctx.lineWidth = scale * 2.5; ctx.strokeStyle = s.tint; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt"; ctx.globalAlpha = 1;
+    }
     if (s.kd === "wave") {
       // A wave of light: a bright crescent, open side behind.
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
@@ -2135,12 +2145,13 @@ function drawShots(f: Floor, sNow: number) {
       ctx.restore();
     } else if (s.kd === "icicle") {
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
-      ctx.fillStyle = "#a9e4ff"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.6;
+      ctx.fillStyle = s.tint || "#a9e4ff"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.6;
       ctx.beginPath(); ctx.moveTo(px * 0.45, 0); ctx.lineTo(0, px * 0.16); ctx.lineTo(-px * 0.3, 0); ctx.lineTo(0, -px * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
     } else if (s.kd === "focus") {
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 3, sy - Math.sin(an) * px * 3);
-      ctx.lineWidth = scale * 3; ctx.strokeStyle = "rgba(255, 246, 214, 0.9)"; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      ctx.lineWidth = scale * 3; ctx.strokeStyle = s.tint || "rgba(255, 246, 214, 0.9)"; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      if (s.tint) { ctx.lineWidth = scale; ctx.strokeStyle = "#ffffff"; ctx.stroke(); }
     } else {
       if (s.kd === "venom") { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 0.9, sy - Math.sin(an) * px * 0.9); ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(143, 224, 122, 0.8)"; ctx.stroke(); }
       spriteTurned(ctx, "weapon_arrow", sx, sy, scale * 0.8, an + Math.PI / 2, 10);
@@ -2165,7 +2176,11 @@ function drawFx(now: number) {
     const [x, y] = toScreen(e.x, e.y);
     if (e.kind === "slash") {
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * (0.75 + 0.25 * k), e.a! - e.half!, e.a! + e.half!);
-      ctx.lineWidth = px * 0.35 * (1 - k); ctx.strokeStyle = `rgba(255, 246, 214, ${0.9 * (1 - k)})`; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+      ctx.lineCap = "round";
+      // A Legendary weapon's slash is in the weapon's colour, wider, with a white edge inside it.
+      if (e.colour) { ctx.globalAlpha = 0.9 * (1 - k); ctx.lineWidth = px * 0.5 * (1 - k); ctx.strokeStyle = e.colour; ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = px * 0.14 * (1 - k); ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * (1 - k)})`; ctx.stroke(); }
+      else { ctx.lineWidth = px * 0.35 * (1 - k); ctx.strokeStyle = `rgba(255, 246, 214, ${0.9 * (1 - k)})`; ctx.stroke(); }
+      ctx.lineCap = "butt";
     } else if (e.kind === "num") {
       label(e.text!, x, y - k * px * 0.9, e.colour!, (e.big ? 1.5 : 1.05) * (k < 0.15 ? 0.6 + k * 4 : 1));
     } else if (e.kind === "puff") {

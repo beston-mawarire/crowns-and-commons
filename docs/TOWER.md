@@ -596,3 +596,12 @@ are left; riding up anyway loses the quest. The quest log shows rooms left, then
 the lift". The three stories were reworded to match.
 
 Checked: 212 tests pass. Not looked at in a browser.
+
+## Legendary weapons colour your shots and slashes (22 December 2026)
+
+A player holding a Legendary weapon attacks in that weapon's colour (the colour of its glow, which
+comes from the item's style): sword and staff slashes are drawn in it, wider, with a white edge;
+arrows, icicles and Focus Shots trail it and glow, and the icicle itself takes the colour. Everyone
+sees it, since weapon looks are already shared. Other rarities are unchanged.
+
+Checked in a browser: a blue slash for a Crusader and a teal icicle and arrow trail.
