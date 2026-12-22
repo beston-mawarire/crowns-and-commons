@@ -13,7 +13,7 @@ export const GRID = 5;
 export const MAP_W = CELL_W * GRID;
 export const MAP_H = CELL_H * GRID;
 
-export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler";
+export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine";
 
 export interface Room {
   id: number;
@@ -64,7 +64,15 @@ export interface Floor {
   /** On the fifth floor of a level: the boss room, and the reward room behind it with each player's boss chest. */
   boss: { x: number; y: number; room: number } | null;
   bossChest: { x: number; y: number; room: number } | null;
+  /** A shrine where players trade gold or health for a boon. On some second and fourth floors of a level. */
+  shrine: { x: number; y: number; room: number } | null;
+  /** Two dead-end fight rooms off the same room: walking into one seals the other. */
+  fork: [number, number] | null;
 }
+
+/** How often a floor that can have a shrine has one, and how often a floor from the second up has a fork. */
+const SHRINE_CHANCE = 0.6;
+const FORK_CHANCE = 0.5;
 
 const idx = (x: number, y: number) => x + y * MAP_W;
 
@@ -157,6 +165,20 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   // A chest room only where it leaves at least three fights on the floor.
   if (leaves.length && rooms.filter((room) => room.kind === "combat").length > 3) pick(r, leaves).kind = "chest";
 
+  // A shrine in its own dead end, on some second and fourth floors of a level.
+  if ((inLevel === 2 || inLevel === 4) && r() < SHRINE_CHANCE) attach("shrine");
+  // A fork: two new dead-end fights off the same room. The party can only take one.
+  let fork: [number, number] | null = null;
+  if (no >= 2 && inLevel !== 5 && r() < FORK_CHANCE) {
+    const freeNextTo = (a: Room) => DIRS.filter(([dx, dy]) => a.gx + dx >= 0 && a.gy + dy >= 0 && a.gx + dx < GRID && a.gy + dy < GRID && !cells.has(a.gx + dx + (a.gy + dy) * GRID)).length;
+    const parents = rooms.filter((a) => a.kind === "combat" && a.links.length <= 2 && freeNextTo(a) >= 2);
+    if (parents.length) {
+      const parent = pick(r, parents);
+      const a = attach("combat", parent), b = attach("combat", parent);
+      if (a && b) fork = [a.id, b.id];
+    }
+  }
+
   // Three floors in ten get one extra corridor that makes a loop.
   if (r() < 0.3) {
     const pairs: [Room, Room][] = [];
@@ -164,7 +186,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
       const other = cells.get(a.gx + dx + (a.gy + dy) * GRID);
       if (a.gx + dx >= GRID || other === undefined) continue;
       const b = rooms[other];
-      if (!a.links.includes(b.id) && a.links.length < 3 && b.links.length < 3 && a.kind === "combat" && b.kind === "combat") pairs.push([a, b]);
+      if (!a.links.includes(b.id) && a.links.length < 3 && b.links.length < 3 && a.kind === "combat" && b.kind === "combat" && !fork?.includes(a.id) && !fork?.includes(b.id)) pairs.push([a, b]);
     }
     if (pairs.length) { const [a, b] = pick(r, pairs); a.links.push(b.id); b.links.push(a.id); }
   }
@@ -232,6 +254,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   const chestRoom = rooms.find((room) => room.kind === "chest");
   const peddler = rooms.find((room) => room.kind === "peddler");
   const bossRoom = rooms.find((room) => room.kind === "boss");
+  const shrineRoom = rooms.find((room) => room.kind === "shrine");
   const lift = mid(liftRoom);
   return {
     seed, no, solid, door, region, rooms, corridors, pillars,
@@ -242,6 +265,8 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
       : no === 1 ? { x: rooms[0].x + 2.5, y: rooms[0].y + 2.5, room: 0, kind: "entrance" } : null,
     boss: bossRoom ? { ...mid(bossRoom), room: bossRoom.id } : null,
     bossChest: bossRoom ? { x: lift.x - 4, y: lift.y, room: liftRoom.id } : null,
+    shrine: shrineRoom ? { ...mid(shrineRoom), room: shrineRoom.id } : null,
+    fork,
   };
 }
 

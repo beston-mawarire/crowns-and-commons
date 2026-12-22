@@ -1,8 +1,9 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { itemLines, makeItem, SLOTS, WEAPON_LOOKS, type Item } from "../src/tower/loot";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { rng32 } from "../src/tower/rng";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, shrinePrice, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -131,7 +132,7 @@ describe("fight rooms", () => {
 
 describe("enemy attacks", () => {
   it("every enemy attack that is not a touch shows a warning for at least 0.8 seconds on Level 1", () => {
-    for (const def of Object.values(ENEMIES)) if (!def.touch) expect(def.warn).toBeGreaterThanOrEqual(0.8);
+    for (const def of Object.values(ENEMIES)) if (!def.touch && (def.dmg > 0 || def.boss)) expect(def.warn).toBeGreaterThanOrEqual(0.8);
   });
 
   it("a player standing in a warning when it ends is hurt; one who stepped out is not", () => {
@@ -908,7 +909,8 @@ describe("rewards for clearing rooms", () => {
     for (let seed = 1; seed <= 40; seed++) for (let floor = 1; floor <= 5; floor++) {
       const w = new World(seed, floor, 0);
       const rooms = w.floor.rooms.filter((r) => r.kind === "combat");
-      const gear = rooms.filter((r) => w.rewards[r.id] === "gear" || w.rewards[r.id] === "champion");
+      // A fork's rooms and a Cursed Bargain may promise gear too: those are extra, and cost something.
+      const gear = rooms.filter((r) => (w.rewards[r.id] === "gear" || w.rewards[r.id] === "champion") && !w.floor.fork?.includes(r.id) && w.mods[r.id] !== "cursed");
       expect(gear.length).toBe(1);
       expect(w.rewards[gear[0].id]).toBe(floor >= 2 && floor <= 4 ? "champion" : "gear");
       fights += rooms.length; withChest += rooms.filter((r) => w.rewards[r.id]).length;
@@ -1135,5 +1137,364 @@ describe("rewards for clearing rooms", () => {
 
   it("items read in plain words", () => {
     expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage"]);
+  });
+});
+
+/** A world with players in the first fight room, which has the given modifier and no chest promised. Doors shut, first wave out. */
+function modRoom(mod: RoomMod, players = 1, floorNo = 2, classes: ClassId[] = [], seed = 7) {
+  const w = new World(seed, floorNo, 0);
+  for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, classes[i] ?? "crusader");
+  const room = w.floor.rooms.find((r) => r.kind === "combat")!;
+  w.mods = w.mods.map(() => "");
+  w.rewards[room.id] = ""; w.mods[room.id] = mod;
+  let ms = 0;
+  const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
+  const p = w.players.get("p0")!;
+  const cx = room.x + room.w / 2, cy = room.y + room.h / 2;
+  p.x = cx + 6; p.y = cy + 0.5;
+  step(24);
+  /** Kill everything that has to die, tick by tick, until the room opens or `ticks` run out. */
+  const purge = (ticks = 4000, spare: (e: any) => boolean = (e) => !!e.runner) => {
+    for (let i = 0; i < ticks && w.locked.size; i++) {
+      for (const e of [...w.enemies]) if (!spare(e)) (w as any).killEnemy(e, p);
+      for (const q of w.players.values()) q.hp = q.maxHp;
+      step(1);
+    }
+  };
+  return { w, step, room, p, cx, cy, purge, state: () => (w as any).modState.get(room.id) };
+}
+
+describe("forks and shrines", () => {
+  it("a fork is two dead-end fights off the same room, never on floor 1; a shrine only on the second and fourth floor of a level", () => {
+    let forks = 0, shrines = 0;
+    for (let seed = 1; seed <= 120; seed++) for (let floor = 1; floor <= 5; floor++) {
+      const f = makeFloor(seed, floor);
+      if (f.fork) {
+        forks++;
+        expect(floor).toBeGreaterThan(1);
+        const [a, b] = f.fork.map((id) => f.rooms[id]);
+        expect(a.kind).toBe("combat"); expect(b.kind).toBe("combat");
+        expect(a.links.length).toBe(1); expect(b.links.length).toBe(1);
+        expect(a.links[0]).toBe(b.links[0]);
+        expect(f.elevator.room !== a.id && f.elevator.room !== b.id).toBe(true);
+      }
+      if (f.shrine) { shrines++; expect(floor === 2 || floor === 4).toBe(true); expect(f.rooms[f.shrine.room].kind).toBe("shrine"); }
+      const seen = reachable(f);
+      for (const r of f.rooms) expect(seen.has(r.x + 1 + (r.y + 1) * MAP_W)).toBe(true);
+    }
+    expect(forks).toBeGreaterThan(60);
+    expect(shrines).toBeGreaterThan(60);
+  });
+
+  /** The first world with a fork. */
+  function forked() {
+    for (let seed = 1; ; seed++) { const w = new World(seed, 2, 0); if (w.floor.fork) return w; }
+  }
+
+  it("the two rooms of a fork promise different chests, and walking into one seals the other for good", () => {
+    const w = forked();
+    const [a, b] = w.floor.fork!;
+    expect(w.rewards[a]).toBeTruthy(); expect(w.rewards[b]).toBeTruthy();
+    expect(w.rewards[a]).not.toBe(w.rewards[b]);
+    const p = w.addPlayer("p0", "P", "crusader");
+    const room = w.floor.rooms[a];
+    p.x = room.x + room.w / 2 + 2.2; p.y = room.y + room.h / 2 + 0.5;
+    let ms = 0;
+    w.step((ms += 50));
+    expect(w.roomState[a]).toBe(1);
+    expect(w.roomState[b]).toBe(3);
+    expect(w.rewards[b]).toBe("");
+    const other = w.floor.rooms[b], door = other.doors[0];
+    // The sealed room's doorway cannot be walked through.
+    const i = [...w.floor.door].findIndex((d) => d === b);
+    expect(blocked(w.floor, w.shut, (i % MAP_W) + 0.5, Math.floor(i / MAP_W) + 0.5)).toBe(true);
+    expect(door).toBeTruthy();
+    for (let n = 0; n < 4000 && w.locked.size; n++) { for (const e of [...w.enemies]) (w as any).killEnemy(e, p); p.hp = p.maxHp; w.step((ms += 50)); }
+    expect(w.roomState[b]).toBe(3);
+    // A run picked up from a save keeps the fork taken.
+    const again = World.load(JSON.parse(JSON.stringify(w.save())));
+    expect(again.roomState[b]).toBe(3);
+    expect(again.shut.has(b)).toBe(true);
+  });
+
+  /** A world whose floor has a shrine, with one player standing at it. */
+  function atShrine(cls: ClassId = "crusader") {
+    for (let seed = 1; ; seed++) {
+      const w = new World(seed, 2, 0);
+      if (!w.floor.shrine) continue;
+      const p = w.addPlayer("p0", "P", cls);
+      p.x = w.floor.shrine.x; p.y = w.floor.shrine.y + 1;
+      return { w, p };
+    }
+  }
+
+  it("a shrine trades gold for a choice of Sigils, once", () => {
+    const { w, p } = atShrine();
+    p.gold = 30;
+    w.buy("p0", "shrine:gold");
+    expect(p.pending.length).toBe(0);
+    p.gold = 200;
+    w.buy("p0", "shrine:gold");
+    expect(p.gold).toBe(200 - shrinePrice(2));
+    expect(p.pending[0].what).toBe("sigil");
+    w.buy("p0", "shrine:blood");
+    expect(p.pending.length).toBe(1);
+  });
+
+  it("a shrine trades a quarter of your health for Magic gear or better, but never your last health", () => {
+    const { w, p } = atShrine();
+    p.hp = Math.round(p.maxHp * 0.2);
+    w.buy("p0", "shrine:blood");
+    expect(p.pending.length).toBe(0);
+    p.hp = p.maxHp;
+    w.buy("p0", "shrine:blood");
+    expect(p.hp).toBe(p.maxHp - Math.round(p.maxHp * 0.25));
+    expect(p.pending[0].what).toBe("gear");
+    for (const c of p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(1);
+    // The next floor's shrine is a new one.
+    (w as any).nextFloor();
+    expect(p.shrineUsed).toBe(false);
+  });
+});
+
+describe("the forge", () => {
+  const sword: Item = { slot: "weapon", rarity: 0, name: "Arming Sword", stats: [["basic", 4]] };
+
+  it("Common and Magic gear goes up a rarity and gains a bonus, keeping what it had", () => {
+    const magic = forgeItem(rng32(1), "crusader", sword, 1)!;
+    expect(magic.rarity).toBe(1);
+    expect(magic.stats.length).toBe(2);
+    expect(magic.stats[0]).toEqual(["basic", 4]);
+    expect(WEAPON_LOOKS.crusader[1]).toContain(magic.look);
+    const rare = forgeItem(rng32(2), "crusader", magic, 1)!;
+    expect(rare.rarity).toBe(2);
+    expect(rare.stats.length).toBe(3);
+  });
+
+  it("Rare and Legendary gear is tempered once: every number grows by a quarter", () => {
+    const rare: Item = { slot: "armour", rarity: 2, name: "Mosswatch, Chainmail", stats: [["hp", 10], ["haste", 4]] };
+    const better = forgeItem(rng32(1), "crusader", rare, 1)!;
+    expect(better.name).toBe("Tempered Mosswatch, Chainmail");
+    expect(better.stats).toEqual([["hp", 12.5], ["haste", 5]]);
+    expect(better.rarity).toBe(2);
+    expect(forgeItem(rng32(1), "crusader", better, 1)).toBeNull();
+  });
+
+  it("a forge chest offers one card for each piece you wear; with nothing to work on it holds gear instead", () => {
+    const { w, p } = inFight(1);
+    (w as any).grant(p, "forge");
+    expect(p.pending[0].what).toBe("gear");
+    p.pending.length = 0;
+    p.gear = { weapon: { ...sword }, armour: { slot: "armour", rarity: 1, name: "Chainmail of Haste", stats: [["hp", 5], ["haste", 4]] } };
+    (w as any).grant(p, "forge");
+    expect(p.pending[0].what).toBe("forge");
+    expect(p.pending[0].cards.length).toBe(2);
+    const gold = p.gold;
+    w.pick("p0", p.pending[0].id, 0);
+    expect(p.gear.weapon!.rarity).toBe(1);
+    expect(p.gold).toBe(gold); // the old piece was improved, not sold
+  });
+
+  it("from floor 3 a floor's Sigil chest is sometimes a forge chest instead, never earlier", () => {
+    let forges = 0;
+    for (let seed = 1; seed <= 200; seed++) for (let floor = 1; floor <= 5; floor++) {
+      const plan = planFloor(rng32(seed * 31 + floor), 4, floor);
+      const n = plan.filter((x) => x.reward === "forge").length;
+      if (floor < 3) expect(n).toBe(0);
+      forges += n;
+    }
+    expect(forges).toBeGreaterThan(20);
+  });
+});
+
+/** Ticks that are sure to see a rift let something through. */
+const RIFT_WAIT = 130;
+
+describe("room modifiers", () => {
+  it("each modifier waits for its floor, a room has at most one, and a floor never repeats one", () => {
+    for (let seed = 1; seed <= 300; seed++) for (let floor = 1; floor <= 5; floor++) {
+      const plan = planFloor(rng32(seed * 17 + floor), 4, floor, { optional: [false, true, false, true] });
+      const mods = plan.map((x) => x.mod).filter(Boolean) as RoomMod[];
+      expect(new Set(mods).size).toBe(mods.length);
+      for (const m of mods) expect(MOD_FROM[m]).toBeLessThanOrEqual(floor);
+      plan.forEach((x, i) => {
+        if (x.mod === "cursed") { expect(i % 2).toBe(1); expect(x.reward).toBe("gear"); }
+        if (x.mod === "rush" || x.mod === "ward") expect(x.reward).toBe("");
+        if (x.champion) expect(x.mod).toBe("");
+      });
+    }
+  });
+
+  it("Caster Nest: the room is casters and sluglings", () => {
+    const t = modRoom("nest");
+    expect(t.w.enemies.length).toBeGreaterThan(1);
+    expect(t.w.enemies.every((e) => e.type === "shaman" || e.type === "slugling")).toBe(true);
+    expect(t.w.enemies.some((e) => e.type === "shaman")).toBe(true);
+  });
+
+  it("Ambush: the second wave's portals open right around a player", () => {
+    const t = modRoom("ambush");
+    for (let i = 0; i < 200 && !t.w.telegraphs.some((x) => x.shape === "portal"); i++) { for (const e of [...t.w.enemies]) (t.w as any).killEnemy(e, t.p); t.step(1); }
+    const portals = t.w.telegraphs.filter((x) => x.shape === "portal");
+    expect(portals.length).toBeGreaterThan(1);
+    for (const x of portals) expect(Math.hypot(x.x - t.p.x, x.y - t.p.y)).toBeLessThanOrEqual(4);
+  });
+
+  it("Timed Rush: clearing the room before the clock runs out leaves a chest; too slow leaves none", () => {
+    const quick = modRoom("rush");
+    expect(quick.state().end - quick.state().t0).toBeCloseTo(60);
+    quick.purge();
+    expect(quick.w.chests.map((c) => c.kind)).toEqual(["mystery"]);
+    const slow = modRoom("rush");
+    (slow.w as any).time += 100;
+    slow.purge();
+    expect(slow.w.locked.size).toBe(0);
+    expect(slow.w.chests.length).toBe(0);
+  });
+
+  it("Closing Ring: nothing burns at first; once it has closed, standing by the wall burns and the middle is safe", () => {
+    const run = (corner: boolean) => {
+      const t = modRoom("ring");
+      alone(t.w);
+      const stand = () => { t.p.x = corner ? t.room.x + 1.5 : t.cx + 1; t.p.y = corner ? t.room.y + 1.5 : t.cy; };
+      stand(); t.step(Math.round((RING.wait - 2) / TICK));
+      expect(t.p.hp).toBe(t.p.maxHp);
+      for (let i = 0; i < (RING.close + 4) / TICK; i++) { stand(); t.p.hp = t.p.maxHp; t.step(1); }
+      t.p.hp = t.p.maxHp; stand(); t.step(20);
+      return t.p.maxHp - t.p.hp;
+    };
+    expect(run(true)).toBeGreaterThan(0);
+    expect(run(false)).toBe(0);
+  });
+
+  it("Spike Floor: plates warn for at least 0.8 seconds, and the two halves take turns", () => {
+    const t = modRoom("spikes");
+    alone(t.w);
+    t.step(10);
+    const first = [...t.w.telegraphs];
+    expect(first.length).toBeGreaterThan(2);
+    const plates = spikePlates(t.room);
+    for (const x of first) { expect(x.shape).toBe("circle"); expect(x.dur).toBeGreaterThanOrEqual(0.8); expect(plates.some((pl) => pl.x === x.x && pl.y === x.y)).toBe(true); }
+    t.step(32);
+    const second = t.w.telegraphs.filter((x) => !first.includes(x));
+    expect(second.length).toBeGreaterThan(2);
+    for (const x of second) expect(first.some((y) => y.x === x.x && y.y === x.y)).toBe(false);
+  });
+
+  it("Bounty: the imp runs instead of fighting, need not die for the room to open, pays gold if caught and is gone after 20 seconds", () => {
+    const t = modRoom("bounty");
+    const imp = t.w.enemies.find((e) => e.runner)!;
+    expect(imp.type).toBe("imp");
+    const far = Math.hypot(imp.x - t.p.x, imp.y - t.p.y);
+    t.p.invulnUntil = 1e9;
+    t.p.x = imp.x + 1; t.p.y = imp.y;
+    t.step(30);
+    expect(Math.hypot(imp.x - t.p.x, imp.y - t.p.y)).toBeGreaterThan(2);
+    expect(far).toBeGreaterThan(0);
+    const gold = t.p.gold;
+    (t.w as any).killEnemy(imp, t.p);
+    expect(t.p.gold).toBeGreaterThanOrEqual(gold + 25);
+
+    const late = modRoom("bounty");
+    late.purge();
+    expect(late.w.locked.size).toBe(0);
+    expect(late.w.enemies.some((e) => e.runner)).toBe(true);
+    const lateGold = late.p.gold;
+    late.step(21 / TICK);
+    expect(late.w.enemies.length).toBe(0);
+    expect(late.p.gold).toBe(lateGold);
+  });
+
+  it("Treasure Thief: the imp comes with the second wave and drops a chest where it is caught", () => {
+    const t = modRoom("thief");
+    expect(t.w.enemies.some((e) => e.runner)).toBe(false);
+    for (let i = 0; i < 400 && !t.w.enemies.some((e) => e.runner); i++) { for (const e of [...t.w.enemies]) (t.w as any).killEnemy(e, t.p); t.step(1); }
+    const imp = t.w.enemies.find((e) => e.runner)!;
+    (t.w as any).killEnemy(imp, t.p);
+    expect(t.w.chests.length).toBe(1);
+    expect(t.w.chests[0].x).toBeCloseTo(imp.x);
+  });
+
+  it("Hold the Circle: killing is not enough; the room opens when someone has stood in the circle for 20 seconds", () => {
+    const t = modRoom("hold");
+    t.purge(600);
+    expect(t.w.locked.size).toBe(1);
+    expect(t.state().hold).toBe(0);
+    t.p.x = t.cx + 1; t.p.y = t.cy;
+    t.p.invulnUntil = 1e9;
+    t.step(HOLD_ZONE.secs / TICK - 5);
+    expect(t.w.locked.size).toBe(1);
+    t.step(12);
+    expect(t.w.locked.size).toBe(0);
+    expect(t.w.enemies.length).toBe(0);
+  });
+
+  it("Portal Siege: rifts cannot be shoved and keep letting enemies through until they are broken", () => {
+    const t = modRoom("portals");
+    const rifts = t.w.enemies.filter((e) => e.type === "rift");
+    expect(rifts.length).toBe(2);
+    const at = rifts.map((e) => [e.x, e.y]);
+    for (const e of rifts) (t.w as any).push(e, e.x + 1, e.y, 3);
+    let came = 0;
+    for (let i = 0; i < 400; i++) {
+      for (const e of [...t.w.enemies]) if (e.type !== "rift") { (t.w as any).killEnemy(e, t.p); came++; }
+      t.p.hp = t.p.maxHp; t.step(1);
+    }
+    expect(t.w.locked.size).toBe(1);
+    expect(came).toBeGreaterThan(8);
+    // What a rift lets through carries no gold, so a rift is not a gold mine.
+    t.step(RIFT_WAIT);
+    const gold = t.p.gold;
+    for (const e of [...t.w.enemies]) if (e.type !== "rift") { expect(e.poor).toBe(true); (t.w as any).killEnemy(e, t.p); }
+    expect(t.p.gold).toBe(gold);
+    expect(rifts.map((e) => [e.x, e.y])).toEqual(at);
+    t.purge();
+    expect(t.w.locked.size).toBe(0);
+  });
+
+  it("Ward the Crystal: slimes gnaw the crystal instead of chasing players; a crystal that lasts 30 seconds earns a chest, a broken one does not", () => {
+    const kept = modRoom("ward", 1, 5);
+    const slime = (kept.w as any).spawnEnemy("slime", kept.cx + 3, kept.cy, kept.room.id);
+    expect(slime.sieger).toBe(true);
+    const full = kept.state().ward;
+    kept.p.invulnUntil = 1e9;
+    for (let i = 0; i < 60; i++) { for (const e of [...kept.w.enemies]) if (e !== slime) (kept.w as any).killEnemy(e, kept.p); kept.step(1); }
+    expect(Math.hypot(slime.x - kept.cx, slime.y - kept.cy)).toBeLessThan(1.6);
+    expect(kept.state().ward).toBeLessThan(full);
+    for (let i = 0; i < WARD_SECS / TICK && kept.w.locked.size; i++) { for (const e of [...kept.w.enemies]) (kept.w as any).killEnemy(e, kept.p); kept.step(1); }
+    expect(kept.w.locked.size).toBe(0);
+    expect(kept.w.chests.map((c) => c.kind)).toEqual(["mystery"]);
+
+    const lost = modRoom("ward", 1, 5);
+    lost.state().ward = 2;
+    lost.p.invulnUntil = 1e9;
+    (lost.w as any).spawnEnemy("slime", lost.cx + 1, lost.cy, lost.room.id);
+    lost.step(60);
+    expect(lost.state().ward).toBe(0);
+    lost.purge();
+    expect(lost.w.locked.size).toBe(0);
+    expect(lost.w.chests.length).toBe(0);
+  });
+
+  it("Cursed Bargain: you take a quarter more damage until the next floor, and the chest holds Rare or better", () => {
+    const t = modRoom("cursed", 1, 3, ["wizard"]);
+    t.w.rewards[t.room.id] = "gear";
+    expect(t.p.cursed).toBe(true);
+    alone(t.w);
+    const hit = () => { t.p.hp = t.p.maxHp; (t.w as any).hurt(t.p, 40, t.p.x + 1, t.p.y); return t.p.maxHp - t.p.hp; };
+    const cursed = hit();
+    t.p.cursed = false;
+    const plain = hit();
+    expect(cursed / plain).toBeCloseTo(1.25, 1);
+    t.p.cursed = true;
+    const again = modRoom("cursed", 1, 3, ["wizard"]);
+    again.w.rewards[again.room.id] = "gear";
+    again.purge();
+    const chest = again.w.chests[0];
+    again.p.x = chest.x; again.p.y = chest.y + 1;
+    again.w.act("p0");
+    for (const c of again.p.pending[0].cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
+    (again.w as any).nextFloor();
+    expect(again.p.cursed).toBe(false);
   });
 });

@@ -7,6 +7,7 @@
 
 import { int, pick, type Rng } from "./rng";
 import type { ClassId } from "./sim";
+import type { Room } from "./floor";
 
 export type Slot = "weapon" | "offhand" | "armour";
 export const SLOTS: Slot[] = ["weapon", "offhand", "armour"];
@@ -178,17 +179,20 @@ export const SIGILS: { id: string; name: string; stat: StatId; v: number }[] = [
 ];
 
 /** What the chest in a cleared room holds, shown on the room's door before anyone walks in. Most rooms have no chest. */
-export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion";
-export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Sigil chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest" };
+export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion" | "forge";
+export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Sigil chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest" };
 /** The colour of each kind of chest. */
-export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d" };
+export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b" };
 
 export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string };
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
-export interface Pending { id: number; what: "gear" | "sigil"; cards: Card[]; gold: number; chest?: number }
+export interface Pending { id: number; what: "gear" | "sigil" | "forge"; cards: Card[]; gold: number; chest?: number }
 
 /** Ways a fight room can differ, shown on its door. */
-export type RoomMod = "frenzy" | "swarm" | "stampede" | "vanguard" | "third" | "volatile";
+export type RoomMod =
+  | "frenzy" | "swarm" | "stampede" | "vanguard" | "third" | "volatile"
+  | "nest" | "ambush" | "rush" | "spikes" | "dark" | "bounty" | "thief" | "ring" | "hold" | "portals" | "ward" | "cursed";
+/** Each modifier's name and the one line shown when the doors lock. */
 export const MOD_NAME: Record<RoomMod, [string, string]> = {
   frenzy: ["Frenzy", "Enemies are faster. Gold is up by half."],
   swarm: ["Swarm Tide", "The second wave is a flood of slimes and sluglings."],
@@ -196,39 +200,128 @@ export const MOD_NAME: Record<RoomMod, [string, string]> = {
   vanguard: ["Elite Vanguard", "An elite leads the second wave."],
   third: ["Third Wave", "A third wave, and a chest for surviving it."],
   volatile: ["Volatile", "Enemies burst a moment after they die."],
+  nest: ["Caster Nest", "A room full of casters. Keep moving."],
+  ambush: ["Ambush", "The second wave lands right on top of you."],
+  rush: ["Timed Rush", "Clear the room before the clock runs out to win a chest."],
+  spikes: ["Spike Floor", "The floor plates stab on a beat. Watch them."],
+  dark: ["Darkness", "You cannot see far in here."],
+  bounty: ["Bounty", "Catch the marked imp before it gets away for bonus gold."],
+  thief: ["Treasure Thief", "An imp is running off with a chest. Catch it!"],
+  ring: ["Closing Ring", "Fire creeps in from the walls. Stay in the middle."],
+  hold: ["Hold the Circle", "Stand in the circle until it fills. They keep coming until it does."],
+  portals: ["Portal Siege", "Enemies pour out of the rifts until you break them."],
+  ward: ["Ward the Crystal", "Slimes go for the crystal. Keep it alive to win a chest."],
+  cursed: ["Cursed Bargain", "You take more damage until the next floor. The chest is better."],
 };
+/** The first floor each modifier can appear on, so new kinds of room keep turning up as the run goes on. */
+export const MOD_FROM: Record<RoomMod, number> = {
+  frenzy: 2, swarm: 2, stampede: 2, vanguard: 2, third: 2, volatile: 2, nest: 2, ambush: 2,
+  rush: 3, spikes: 3, dark: 3, bounty: 3, cursed: 3, thief: 4, ring: 4, hold: 4, portals: 4, ward: 5,
+};
+/** Modifiers that bring their own chest, so they only go in rooms with no chest promised. */
+const OWN_CHEST: RoomMod[] = ["rush", "ward", "cursed"];
+
+/** Timed Rush: seconds on the clock for each wave the room has. */
+export const RUSH_PER_WAVE = 30;
+/** Closing Ring: seconds before it moves, seconds it takes to close, and the radius it stops at. */
+export const RING = { wait: 4, close: 40, min: 5 };
+/** How big the safe middle of a Closing Ring room is, `secs` after the doors shut. */
+export function ringRadius(room: { w: number; h: number }, secs: number): number {
+  const start = Math.hypot(room.w, room.h) / 2;
+  const t = Math.min(1, Math.max(0, (secs - RING.wait) / RING.close));
+  return start + (RING.min - start) * t;
+}
+/** Spike Floor: seconds between stabs, and the warning each plate gives. */
+export const SPIKES = { beat: 3.2, warn: 1.1, r: 1.1, gap: 4 };
+/** Where a Spike Floor room's plates are. `half` 0 and 1 are the two groups that take turns. */
+export function spikePlates(room: Room): { x: number; y: number; half: number }[] {
+  const out = [];
+  for (let j = 0, y = room.y + 3; y <= room.y + room.h - 3; y += SPIKES.gap, j++)
+    for (let i = 0, x = room.x + 3; x <= room.x + room.w - 3; x += SPIKES.gap, i++) out.push({ x, y, half: (i + j) % 2 });
+  return out;
+}
+/** Darkness: how far you can see, in metres. */
+export const DARK_SIGHT = 5.5;
+/** Hold the Circle: the circle's radius and the seconds someone must stand in it. */
+export const HOLD_ZONE = { r: 3.2, secs: 20 };
+/** Ward the Crystal: seconds it must survive. */
+export const WARD_SECS = 30;
+
 /** What makes an elite different. */
 export type EliteTrait = "swift" | "shielded" | "molten" | "splitting";
 export const ELITE_TRAITS: EliteTrait[] = ["swift", "shielded", "molten", "splitting"];
 
 export interface FightPlan { reward: RewardKind | ""; mod: RoomMod | ""; champion: boolean }
 
+/** What planFloor needs to know about the floor's shape. Indexes are into the list of fights. */
+export interface FloorShape { optional?: boolean[]; fork?: [number, number] | null }
+
 /**
  * Decide what a floor's fight rooms hold. Chests are scarce on purpose, so gold and the shops matter:
- * one gear chest a floor (on floors 2 to 4 it is guarded by a champion), sometimes a Sigil chest,
- * now and then a mystery. From floor 2 about half the other fights have a modifier.
+ * one gear chest a floor (on floors 2 to 4 it is guarded by a champion), sometimes a Sigil chest
+ * (from floor 3 it may be a forge chest instead), now and then a mystery. From floor 2 about half
+ * the other fights have a modifier. The two rooms of a fork each promise a different chest.
  * `fights` is in order of distance from the entrance; on floor 1 the first fight has the gear chest.
  */
-export function planFloor(r: Rng, fights: number, floorNo: number): FightPlan[] {
+export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorShape = {}): FightPlan[] {
   const plan: FightPlan[] = Array.from({ length: fights }, () => ({ reward: "", mod: "", champion: false }));
   if (!fights) return plan;
   const inLevel = ((floorNo - 1) % 5) + 1;
-  const free = plan.map((_, i) => i);
+  const fork = shape.fork ?? null;
+  const free = plan.map((_, i) => i).filter((i) => !fork?.includes(i));
   const take = () => free.splice(int(r, 0, free.length - 1), 1)[0];
-  const gearAt = floorNo === 1 ? free.shift()! : take();
-  if (inLevel >= 2 && inLevel <= 4) { plan[gearAt].champion = true; plan[gearAt].reward = "champion"; } else plan[gearAt].reward = "gear";
-  if (free.length && r() < 0.6) plan[take()].reward = "sigil";
+  if (free.length) {
+    const gearAt = floorNo === 1 ? free.shift()! : take();
+    if (inLevel >= 2 && inLevel <= 4) { plan[gearAt].champion = true; plan[gearAt].reward = "champion"; } else plan[gearAt].reward = "gear";
+  }
+  if (free.length && r() < 0.6) plan[take()].reward = floorNo >= 3 && r() < 0.35 ? "forge" : "sigil";
   if (free.length > 1 && r() < 0.25) plan[take()].reward = "mystery";
+  if (fork) {
+    // Two doors, two different chests; walking into one room seals the other.
+    const pool: RewardKind[] = floorNo >= 3 ? ["gear", "sigil", "mystery", "forge"] : ["gear", "sigil", "mystery"];
+    for (const i of fork) plan[i].reward = pool.splice(int(r, 0, pool.length - 1), 1)[0];
+  }
   if (floorNo >= 2) {
-    const mods = (Object.keys(MOD_NAME) as RoomMod[]);
+    const mods = (Object.keys(MOD_NAME) as RoomMod[]).filter((m) => MOD_FROM[m] <= floorNo);
     for (let i = 0; i < fights; i++) {
-      if (plan[i].champion || r() >= 0.5 || !mods.length) continue;
-      plan[i].mod = mods.splice(int(r, 0, mods.length - 1), 1)[0];
-      // A third wave always earns a chest.
-      if (plan[i].mod === "third" && !plan[i].reward) plan[i].reward = "mystery";
+      if (plan[i].champion || fork?.includes(i) || r() >= 0.5) continue;
+      // A Cursed Bargain must be a choice, so it only goes in a room off the main path.
+      const fits = mods.filter((m) => (!OWN_CHEST.includes(m) || !plan[i].reward) && (m !== "cursed" || shape.optional?.[i]));
+      if (!fits.length) continue;
+      const mod = fits[int(r, 0, fits.length - 1)];
+      mods.splice(mods.indexOf(mod), 1);
+      plan[i].mod = mod;
+      // A third wave always earns a chest, and a curse buys a good one.
+      if (mod === "third" && !plan[i].reward) plan[i].reward = "mystery";
+      if (mod === "cursed") plan[i].reward = "gear";
     }
   }
   return plan;
+}
+
+/**
+ * The forge improves a piece you wear. Common and Magic gear gains a bonus and goes up a rarity;
+ * Rare and Legendary gear is tempered once: every number on it grows by a quarter.
+ * Returns null for a piece that has already been tempered.
+ */
+export function forgeItem(r: Rng, cls: ClassId, it: Item, floorNo: number): Item | null {
+  if (it.rarity >= 2) {
+    if (it.name.startsWith("Tempered ")) return null;
+    return { ...it, name: `Tempered ${it.name}`, stats: it.stats.map(([s, v]) => [s, Math.round(v * 1.25 * 10) / 10] as [StatId, number]) };
+  }
+  const options = (Object.keys(AFFIX) as (keyof typeof AFFIX)[]).filter((s) => AFFIX[s].slots.includes(it.slot) && !it.stats.some((x) => x[0] === s));
+  const stats = it.stats.map((x) => [...x] as [StatId, number]);
+  const add = options.length ? options[int(r, 0, options.length - 1)] : null;
+  if (add) stats.push([add, AFFIX[add].tiers[tierOf(floorNo)]]); else stats[0][1] = Math.round(stats[0][1] * 1.5 * 10) / 10;
+  const rarity = (it.rarity + 1) as Rarity;
+  const base = BASE_NAME[cls][it.slot];
+  const name = rarity === 2 ? `${pick(r, RARE_WORDS[0])}${pick(r, RARE_WORDS[1])}, ${base}` : add ? (AFFIX[add].prefix ? `${AFFIX[add].prefix} ${base}` : `${base} ${AFFIX[add].suffix}`) : `Fine ${base}`;
+  return { ...it, rarity, name, stats, look: it.slot === "weapon" ? pick(r, WEAPON_LOOKS[cls][rarity]) : undefined };
+}
+
+/** One card for each piece the player wears that the forge can still improve. */
+export function forgeCards(r: Rng, cls: ClassId, gear: Partial<Record<Slot, Item>>, floorNo: number): Card[] {
+  return SLOTS.flatMap((slot) => { const made = gear[slot] ? forgeItem(r, cls, gear[slot]!, floorNo) : null; return made ? [{ kind: "gear" as const, item: made }] : []; });
 }
 
 /** Gear a shopkeeper offers one player: a couple of pieces at the entrance, more and better from the peddler. */

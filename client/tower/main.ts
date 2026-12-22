@@ -3,8 +3,8 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { CHEST_COLOUR, MOD_NAME, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, POTION, ROLL, SHOP, SHRINE, shrinePrice, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
@@ -38,7 +38,12 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
   { sprite: "ogre", r: 1.0, zoom: 1.3, two: true },
   { sprite: "orc_warrior", r: 0.8, zoom: 2.1, two: true },
   { sprite: "orc_shaman", r: 0.8, zoom: 2.3, two: true },
+  { sprite: "imp", r: 0.35, zoom: 1, two: true },
+  // A rift is drawn by hand (see drawRift); this entry only gives its size.
+  { sprite: "imp", r: 0.8, zoom: 1.2, two: true },
 ];
+/** The place of a rift in the list of enemy kinds. */
+const RIFT_TYPE = 9;
 /** Colours of damage numbers: plain, critical, poison, bleed, burn, cold, lightning. */
 const TINTS = ["#ffffff", "#ffe066", "#8fe07a", "#ff9aa8", "#ffb04a", "#a9e4ff", "#d9c2ff"];
 /** Speed and reach of the shots this browser draws ahead of the server's word. */
@@ -114,6 +119,8 @@ const S = {
   /** What each room pays, your gear and Sigils, and rewards waiting for you to choose. */
   rewards: [] as (RewardKind | "")[],
   mods: [] as (RoomMod | "")[],
+  /** The fight under way in a room with a modifier: its clock, circle or crystal. */
+  fight: null as null | { room: number; m: RoomMod; ms0: number; secs: number; hold: number; ward: number },
   chests: new Map<number, { x: number; y: number; kd: RewardKind }>(),
   opened: new Set<number>(),
   looks: new Map<string, string>(),
@@ -125,7 +132,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -270,6 +277,7 @@ function loadFloor(m: any) {
   S.rooms = m.rooms; S.rewards = m.rewards ?? []; S.mods = m.mods ?? []; S.clearedAt.clear();
   S.chests = new Map((m.chests ?? []).map((c: any) => [c.id, c])); S.opened.clear();
   S.looks = new Map(Object.entries(m.looks ?? {}));
+  S.fight = m.fights?.[0] ?? null;
   S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
   S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
   S.snaps = []; S.tgs.clear(); S.zones.clear(); S.traps.clear(); S.shots = []; S.fx = [];
@@ -325,9 +333,18 @@ function onSnapshot(m: any) {
       S.rooms[ev.id] = ev.s;
       if (ev.s === 1 || ev.s === 2) S.seen.add(ev.id);
       if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); const mod = S.mods[ev.id]; if (mod) banner(MOD_NAME[mod][0]); toast(mod ? MOD_NAME[mod][1] : S.rewards[ev.id] === "champion" ? "A champion guards this room!" : "The doors slam shut!"); }
+      else if (ev.s === 3) { S.locked.add(ev.id); S.rewards[ev.id] = ""; S.mods[ev.id] = ""; toast("The other door seals shut for good"); }
       else if (S.locked.delete(ev.id)) { sfx("open", 0.8); S.clearedAt.set(ev.id, performance.now()); toast(was === 3 ? "The way on is open" : "Room cleared"); }
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast("A chest appears!"); }
     else if (ev.k === "look") S.looks.set(ev.id, ev.w);
+    else if (ev.k === "mod") S.fight = ev;
+    else if (ev.k === "hold") { if (S.fight) S.fight.hold = ev.p; }
+    else if (ev.k === "ward") { if (S.fight) { S.fight.ward = ev.p; if (ev.hit) S.shake = Math.max(S.shake, 2); if (ev.p <= 0) { toast("The crystal broke. No chest this time."); sfx("die", 0.8, 0.5); } } }
+    else if (ev.k === "modx") {
+      S.fight = null;
+      if (ev.m === "rush") toast(ev.won ? "You beat the clock!" : "Too slow. No chest this time.");
+      else if (ev.m === "ward" && ev.won) toast("The crystal held!");
+    }
     else if (ev.k === "boss") { S.boss = { id: ev.id, name: ev.name }; banner(ev.name); sfx("smite", 0.7, 0.5); }
     else snap.ev.push(ev);
   }
@@ -407,6 +424,7 @@ function playEvent(ev: any, now: number) {
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
     if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
   } else if (ev.k === "die") {
+    if (ev.fled) toast("The imp got away!");
     S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 });
     sfx("die", 0.4);
   } else if (ev.k === "hurt") {
@@ -543,8 +561,13 @@ function nearShop() {
   return !!shop && Math.hypot(S.x - shop.x, S.y - shop.y) < 2.6 && myRow()?.[6] === 0;
 }
 
+function nearShrine() {
+  const at = S.floor?.shrine;
+  return !!at && Math.hypot(S.x - at.x, S.y - at.y) < SHRINE.reach && myRow()?.[6] === 0;
+}
+
 function openShop(open: boolean) {
-  S.shop = open && nearShop();
+  S.shop = open && (nearShop() || nearShrine());
   $("#shop").hidden = !S.shop;
   if (S.shop) renderShop();
 }
@@ -552,6 +575,19 @@ function openShop(open: boolean) {
 let shopHtml = "";
 function renderShop() {
   const shop = S.floor?.shop, you = S.you;
+  if (you && !nearShop() && nearShrine()) {
+    // The shrine: one trade each.
+    const price = shrinePrice(S.floorNo), me = myRow();
+    const blood = me ? Math.round(me[5] * SHRINE.blood) : 0;
+    const html = `<h2>The shrine</h2><p class="note">${you.shr ? "The shrine has taken your offering. It is quiet now." : `One offering each. You have <b>${you.gold} gold</b>.`}</p>` +
+      `<button class="btn buy" data-item="shrine:gold" ${you.shr || you.gold < price ? "disabled" : ""}><span class="flask yellow"></span><span><b>Offer gold</b><small>Choose one of three Sigils.</small></span><em>${price}</em></button>` +
+      `<button class="btn buy" data-item="shrine:blood" ${you.shr || !me || me[4] <= blood ? "disabled" : ""}><span class="flask red"></span><span><b>Offer blood</b><small>Lose ${blood} health. Choose one of three pieces of gear, Magic or better.</small></span><em>${blood} hp</em></button>` +
+      `<p class="note">Walk away or press F to close.</p>`;
+    if (html === shopHtml) return;
+    $("#shop").innerHTML = shopHtml = html;
+    for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => send({ t: "buy", item: b.dataset.item });
+    return;
+  }
   if (!shop || !you) return;
   const have: Record<string, string> = { hp: `${you.pot}/${POTION.max}`, mp: `${you.mpot}/${POTION.max}`, feather: you.feather ? "1/1" : "0/1" };
   const html = `<h2>${shop.kind === "peddler" ? "The peddler" : "The gatekeeper's stall"}</h2><p class="note">You have <b>${you.gold} gold</b>.</p>` +
@@ -569,7 +605,7 @@ function renderShop() {
 /** The F key: trade if a shopkeeper is close, otherwise open a chest. */
 function interact() {
   if (S.shop) return openShop(false);
-  if (nearShop()) return openShop(true);
+  if (nearShop() || nearShrine()) return openShop(true);
   // A chest you have opened but not chosen from opens again.
   if (S.pending.length && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest))) return openPick(true);
   send({ t: "act" });
@@ -605,8 +641,8 @@ function openPick(open: boolean) {
 function renderPick() {
   const r = S.pending[0];
   if (!r) return openPick(false);
-  $("#pick").innerHTML = `<h2>${r.what === "gear" ? "Choose your gear" : "Choose a Sigil"}</h2>
-    <p class="note">${r.what === "gear" ? "Pick one. It replaces what you wear in that slot." : `A Sigil lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`}${S.pending.length > 1 ? ` ${S.pending.length - 1} more waiting after this.` : ""}</p>
+  $("#pick").innerHTML = `<h2>${r.what === "gear" ? "Choose your gear" : r.what === "forge" ? "The forge" : "Choose a Sigil"}</h2>
+    <p class="note">${r.what === "gear" ? "Pick one. It replaces what you wear in that slot." : r.what === "forge" ? "Pick one piece you wear. The forge makes it better." : `A Sigil lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`}${S.pending.length > 1 ? ` ${S.pending.length - 1} more waiting after this.` : ""}</p>
     <div class="cards">${r.cards.map((c, i) => {
       if (c.kind === "gear") return `<button class="lootcard r${c.item.rarity}" data-i="${i}">${itemCard(c.item, true)}</button>`;
       const sg = SIGILS.find((x) => x.id === c.id)!;
@@ -793,7 +829,7 @@ function loop(now: number) {
     if (S.held.has(0) && ABILITY[kit()[0]].how === "press") tryCast(kit()[0]);
     // The server ends a held spell when the mana is gone.
     if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
-    if (S.shop && !nearShop()) openShop(false);
+    if (S.shop && !nearShop() && !nearShrine()) openShop(false);
     if (S.picking && fighting()) openPick(false);
   }
   if (now - lastInput > 1000 / INPUT_HZ && S.epoch) {
@@ -886,6 +922,7 @@ function draw(now: number, dt: number) {
   drawExits(f, now);
   drawElevator(f, b.el, now);
   drawProps(f, now);
+  drawFight(f, sNow, now);
   drawZones(sNow, now);
   for (const t of S.traps.values()) { const [x, y] = toScreen(t.x, t.y + 0.4); sprite(ctx, "floor_spikes_anim_f3", x, y, scale * 0.8); }
   drawTelegraphs(sNow, now);
@@ -907,6 +944,14 @@ function draw(now: number, dt: number) {
   drawShots(f, sNow);
   drawFx(now);
   ctx.restore();
+  // Darkness: only what is close to you can be seen.
+  if (S.fight?.m === "dark" && watch && roomAt(f, watch.x, watch.y) === S.fight.room) {
+    const [dx, dy] = toScreen(watch.x, watch.y);
+    const sight = DARK_SIGHT * px;
+    const g = ctx.createRadialGradient(dx, dy, sight * 0.55, dx, dy, sight);
+    g.addColorStop(0, "rgba(20, 12, 30, 0)"); g.addColorStop(1, "rgba(20, 12, 30, 0.96)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
   const wash = 1 - (now - S.flash.t0) / 280;
   if (wash > 0) { ctx.globalAlpha = 0.3 * wash; ctx.fillStyle = S.flash.colour; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
@@ -953,6 +998,7 @@ function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod 
   const z = r / 9;
   const spark = (sx: number, sy: number, size: number) => { ctx.beginPath(); ctx.moveTo(sx, sy - size); ctx.lineTo(sx + size * 0.6, sy); ctx.lineTo(sx, sy + size); ctx.lineTo(sx - size * 0.6, sy); ctx.closePath(); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.08); ctx.strokeStyle = "#3b2a4a"; ctx.stroke(); };
   if (kind === "gear") spriteTurned(ctx, "weapon_regular_sword", x - r * 0.35, y + r * 0.35, z * 0.75, Math.PI / 4, 0);
+  else if (kind === "forge") spriteTurned(ctx, "weapon_hammer", x - r * 0.3, y + r * 0.4, z * 0.7, Math.PI / 5, 0);
   else if (kind === "boss" || kind === "champion") sprite(ctx, "skull", x, y + r * 0.7, z * 0.85);
   else if (kind === "sigil") {
     ctx.beginPath(); ctx.moveTo(x, y - r * 0.6); ctx.lineTo(x + r * 0.45, y); ctx.lineTo(x, y + r * 0.6); ctx.lineTo(x - r * 0.45, y); ctx.closePath();
@@ -997,8 +1043,68 @@ function tinted(name: string, colour: string): HTMLCanvasElement {
 }
 
 /** Chests and shopkeepers. */
+/** What a room with a modifier puts on the floor: the closing ring, the spike plates, the circle to hold, the crystal to guard. */
+function drawFight(f: Floor, sNow: number, now: number) {
+  const fight = S.fight;
+  if (!fight) return;
+  const room = f.rooms[fight.room], px = tilePx();
+  const [cx, cy] = toScreen(room.x + room.w / 2, room.y + room.h / 2);
+  if (fight.m === "ring") {
+    const safe = ringRadius(room, (sNow - fight.ms0) / 1000) * px;
+    const [x0, y0] = toScreen(room.x, room.y);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, y0, room.w * px, room.h * px); ctx.arc(cx, cy, safe, 0, 2 * Math.PI, true);
+    ctx.fillStyle = `rgba(255, 96, 40, ${0.34 + 0.08 * Math.sin(now / 130)})`; ctx.fill("evenodd");
+    ctx.beginPath(); ctx.arc(cx, cy, safe, 0, 7); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#ffb04a"; ctx.stroke();
+    ctx.restore();
+  } else if (fight.m === "spikes") {
+    for (const plate of spikePlates(room)) {
+      if (blocked(f, S.locked, plate.x, plate.y)) continue;
+      const [x, y] = toScreen(plate.x, plate.y + 0.5);
+      sprite(ctx, "floor_spikes_anim_f0", x, y, scale * 1.4);
+    }
+  } else if (fight.m === "hold") {
+    const r = HOLD_ZONE.r * px;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = "rgba(242, 179, 61, 0.14)"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * fight.hold); ctx.closePath(); ctx.fillStyle = "rgba(242, 179, 61, 0.4)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2b33d"; ctx.setLineDash([scale * 5, scale * 3]); ctx.lineDashOffset = -now / 60; ctx.stroke(); ctx.setLineDash([]);
+  } else if (fight.m === "ward") {
+    const alive = fight.ward > 0, bob = alive ? Math.sin(now / 400) * px * 0.08 : px * 0.35;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, px * 2.2);
+    glow.addColorStop(0, alive ? "rgba(120, 220, 255, 0.45)" : "rgba(120, 120, 130, 0.2)"); glow.addColorStop(1, "rgba(120, 220, 255, 0)");
+    ctx.fillStyle = glow; ctx.fillRect(cx - px * 2.2, cy - px * 2.2, px * 4.4, px * 4.4);
+    ctx.beginPath(); ctx.ellipse(cx, cy + px * 0.45, px * 0.5, px * 0.18, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx, cy - px * 1.1 + bob); ctx.lineTo(cx + px * 0.45, cy - px * 0.3 + bob); ctx.lineTo(cx, cy + px * 0.4 + bob); ctx.lineTo(cx - px * 0.45, cy - px * 0.3 + bob); ctx.closePath();
+    ctx.fillStyle = alive ? "#7fdcff" : "#77707f"; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "#3b2a4a"; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - px * 1.1 + bob); ctx.lineTo(cx + px * 0.15, cy - px * 0.3 + bob); ctx.lineTo(cx, cy + px * 0.4 + bob); ctx.fillStyle = alive ? "#d6f5ff" : "#99939f"; ctx.fill();
+    if (alive) bar(cx, cy - px * 1.5, px * 1.6, fight.ward, "#7fdcff");
+  }
+}
+
+/** A rift: a tear in the air that enemies climb out of. */
+function drawRift(sx: number, sy: number, hp: number, now: number) {
+  const px = tilePx();
+  for (let i = 3; i >= 0; i--) {
+    ctx.beginPath(); ctx.ellipse(sx, sy - px * 0.5, px * (0.3 + i * 0.16) * (1 + 0.06 * Math.sin(now / 200 + i)), px * (0.55 + i * 0.2), Math.sin(now / 900 + i) * 0.25, 0, 7);
+    ctx.fillStyle = ["#1a0b2e", "#5b2a9e", "#8e4fd0", "rgba(142, 79, 208, 0.3)"][i]; ctx.fill();
+  }
+  for (let i = 0; i < 5; i++) { const an = now / 300 + i * 1.257; ctx.fillStyle = "#e9d6ff"; ctx.fillRect(sx + Math.cos(an) * px * 0.7 - scale, sy - px * 0.5 + Math.sin(an) * px * 1.0 - scale, scale * 2, scale * 2); }
+  bar(sx, sy - px * 1.8, px * 1.4, hp, "#8e4fd0");
+}
+
 function drawProps(f: Floor, now: number) {
   const px = tilePx();
+  if (f.shrine && S.seen.has(f.shrine.room)) {
+    // The shrine: a winged statue on a column, glowing until you have made your offering.
+    const [x, y] = toScreen(f.shrine.x, f.shrine.y);
+    if (!S.you?.shr) {
+      const g = ctx.createRadialGradient(x, y - px, 0, x, y - px, px * 2.4);
+      g.addColorStop(0, `rgba(190, 140, 255, ${0.4 + 0.12 * Math.sin(now / 300)})`); g.addColorStop(1, "rgba(190, 140, 255, 0)");
+      ctx.fillStyle = g; ctx.fillRect(x - px * 2.4, y - px * 3.4, px * 4.8, px * 4.8);
+    }
+    sprite(ctx, "column", x, y + px * 0.5, scale);
+    sprite(ctx, frame("angel", "idle", now, 0), x, y - px * 1.2 + Math.sin(now / 500) * scale * 2, scale);
+  }
   const chest = (x: number, y: number, kind: string, open: boolean, zoom: number) => {
     const [cx, cy] = toScreen(x, y + 0.4);
     if (!open) { ctx.beginPath(); ctx.ellipse(cx, cy - px * 0.1, px * 0.7 * zoom, px * 0.28 * zoom, 0, 0, 7); ctx.fillStyle = CHEST_COLOUR[kind] + "55"; ctx.fill(); }
@@ -1121,6 +1227,7 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
 function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(x, y);
+  if (rb[1] === RIFT_TYPE) return drawRift(sx, sy + 0.4 * px, rb[4], now);
   const base = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
   // Elites are bigger and wear a gold ring; a champion is bigger still.
   const art = st & 384 ? { ...base, zoom: base.zoom * (st & 256 ? 1.7 : 1.3), r: base.r * 1.2 } : base;
@@ -1139,6 +1246,8 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
     ctx.fillStyle = "rgba(170, 228, 255, 0.55)"; ctx.strokeStyle = "#e8f8ff"; ctx.lineWidth = scale;
     ctx.beginPath(); ctx.roundRect(sx - px * 0.55 * art.zoom, feet - tall, px * 1.1 * art.zoom, tall + scale * 2, scale * 2); ctx.fill(); ctx.stroke();
   }
+  // A runner carries a coin over its head, so you can pick it out of the crowd.
+  if (st & 512) sprite(ctx, `coin_anim_f${Math.floor(now / 120) % 4}`, sx, feet - tall - scale * 2 + Math.sin(now / 150) * scale, scale * 1.5);
   if (st & 64) { ctx.beginPath(); ctx.arc(sx, feet - tall / 2, px * (1 + art.r) * (1 + 0.1 * Math.sin(now / 60)), 0, 7); ctx.strokeStyle = "#ff5a3c"; ctx.lineWidth = scale * 2; ctx.stroke(); }
   if (state === 4 && !(st & 16)) for (let i = 0; i < 3; i++) {
     const an = now / 150 + (i * 2 * Math.PI) / 3;
@@ -1356,18 +1465,22 @@ function drawMinimap(f: Floor, players: Drawn[]) {
     ctx.fillStyle = "#b9a888"; ctx.fillRect(ox + c.x * u, oy + c.y * u, c.w * u, c.h * u);
   }
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `700 ${Math.round(8 * u)}px "Baloo 2", sans-serif`;
-  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"] };
+  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"], shrine: ["+", "#8e4fd0"] };
   for (const r of f.rooms) {
     const seen = S.seen.has(r.id);
     if (!seen && !known.has(r.id)) continue;
     const mark = MARK[r.kind];
     // A boss room and a peddler are worth knowing about before you walk in.
-    const show = seen || r.kind === "boss" || r.kind === "peddler";
+    const show = seen || r.kind === "boss" || r.kind === "peddler" || r.kind === "shrine";
+    const sealed = !!f.fork?.includes(r.id) && S.rooms[r.id] === 3;
     ctx.fillStyle = S.rooms[r.id] === 1 ? "#d94b3d" : show && mark ? mark[1] : seen ? "#8c7b62" : "rgba(59, 42, 74, 0.15)";
     ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#3b2a4a"; ctx.strokeRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     const pays = S.rewards[r.id];
-    if (((pays && pays !== "boss") || S.mods[r.id]) && S.rooms[r.id] === 0) rewardIcon(pays, ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u, Math.max(7 * dpr, Math.min(r.w, r.h) * u * 0.42), !!S.mods[r.id]);
+    if (sealed) {
+      ctx.fillStyle = "rgba(43, 29, 58, 0.55)"; ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
+      ctx.fillStyle = "#f4e9d0"; ctx.fillText("×", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
+    } else if (((pays && pays !== "boss") || S.mods[r.id]) && S.rooms[r.id] === 0) rewardIcon(pays, ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u, Math.max(7 * dpr, Math.min(r.w, r.h) * u * 0.42), !!S.mods[r.id]);
     else {
       ctx.fillStyle = show ? "#fff6d6" : "#3b2a4a";
       ctx.fillText(show ? mark?.[0] ?? "" : "?", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
@@ -1411,6 +1524,22 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
+  $("#floorname").textContent = `Floor ${S.floorNo} of ${S.lastFloor}${you.curse ? " (cursed)" : ""}`;
+  // What a room with a modifier is asking of you, in one line.
+  const fight = S.fight;
+  const left = fight ? Math.max(0, Math.ceil(fight.secs - (serverNow() - fight.ms0) / 1000)) : 0;
+  const rifts = [...snap.e.values()].filter((e) => e[1] === RIFT_TYPE).length;
+  const runner = [...snap.e.values()].some((e) => e[7] & 512);
+  const goal = !fight ? ""
+    : fight.m === "rush" ? (left > 0 ? `Clear the room: ${left}s` : "Too slow for the chest")
+    : fight.m === "ward" ? (fight.ward > 0 ? `Guard the crystal: ${left}s` : "The crystal broke")
+    : fight.m === "hold" ? `Stand in the circle: ${Math.round(fight.hold * 100)}%`
+    : fight.m === "portals" ? (rifts ? `Break the rifts: ${rifts} left` : "")
+    : (fight.m === "bounty" || fight.m === "thief") && runner ? "Catch the imp with the coin!"
+    : fight.m === "ring" ? "Stay inside the ring" : "";
+  const goalEl = $("#goal");
+  if (goalEl.textContent !== goal) goalEl.textContent = goal;
+  goalEl.hidden = !goal;
   kit().forEach((k, i) => {
     const el = $("#s-" + i), def = ABILITY[k];
     const left = i === 0 ? 0 : cdLeft(k);
@@ -1448,6 +1577,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (state === 2) text = "You will return at the next floor.";
   else if (S.shop || S.picking) text = "";
   else if (nearShop()) text = "Press F to trade";
+  else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
+  else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";
   else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";

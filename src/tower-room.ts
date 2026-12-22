@@ -6,6 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ABILITY, CLASS_IDS, LAST_FLOOR, MAX_PLAYERS, TICK, World, type ClassId, type Save } from "./tower/sim";
 import { versionOf, type Env } from "./worker";
+import { MOD_NAME, type RoomMod } from "./tower/loot";
 
 interface Seat { id: string; token: string; name: string; cls: ClassId }
 interface Stored { code: string; phase: "lobby" | "run" | "over"; seats: Seat[]; save?: Save; result?: unknown }
@@ -193,12 +194,17 @@ export class TowerRoom extends DurableObject<Env> {
       d.phase = "run";
       d.result = undefined;
       // On a developer's machine only (DEV_TOOLS in .dev.vars), a run may start on a later floor.
-      const firstFloor = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1" && m.floor >= 1 && m.floor <= LAST_FLOOR ? Math.floor(m.floor) : 1;
-      this.world = new World(crypto.getRandomValues(new Uint32Array(1))[0], firstFloor, Date.now());
+      const dev = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1";
+      const firstFloor = dev && m.floor >= 1 && m.floor <= LAST_FLOOR ? Math.floor(m.floor) : 1;
+      this.world = new World(dev && m.seed > 0 ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0], firstFloor, Date.now());
+      // Developer's machine only: every fight room gets one modifier, for looking at it.
+      if (dev && typeof m.mod === "string" && m.mod in MOD_NAME) this.world.mods = this.world.floor.rooms.map((r, i) => (r.kind === "combat" && this.world!.rewards[i] !== "champion" ? (m.mod as RoomMod) : ""));
+      // Developer's machine only: every fight but a fork's is already won, for walking straight to a shrine or a fork.
+      if (dev && m.open) this.world.floor.rooms.forEach((r, i) => { if (r.kind === "combat" && !this.world!.floor.fork?.includes(i)) this.world!.roomState[i] = 2; });
       for (const s of d.seats) {
         const p = this.world.addPlayer(s.id, s.name, s.cls);
         // Developer's machine only: a tough test player, for looking at late floors.
-        if (firstFloor > 1 && m.tough) { p.taken = 0.25; p.takenUntil = 1e9; }
+        if (dev && m.tough) { p.taken = 0.25; p.takenUntil = 1e9; }
       }
       if (firstFloor > 1 && m.boss) this.world.toBossDoor();
       this.world.newFloor = false;

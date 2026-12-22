@@ -113,3 +113,22 @@ The numbers live at the top of `src/tower/sim.ts`.
   A champion is a much bigger elite with two traits and an escort.
 - **Room modifiers** (from floor 2, about half the plain fight rooms): Frenzy, Swarm, Stampede, Vanguard,
   Third Wave, Volatile. The door and map show a red spark; the name shows when the doors lock.
+
+## Forks, shrines, the forge and twelve more room modifiers (22 December 2026)
+
+- **Forks.** From floor 2, about half the floors that have room for it get a fork: two dead-end fight rooms off the same
+  room, each promising a different chest. Walking into one seals the other for good (`Floor.fork`, `World.forkShut`).
+- **Shrines.** About 6 in 10 of the second and fourth floors of a level have a shrine in its own dead end. Each player
+  may make one offering: gold (70, rising 10% a floor) for a pick of three Sigils, or a quarter of their health for a
+  pick of three pieces of gear, Magic or better. Sent as `{t:"buy", item:"shrine:gold"|"shrine:blood"}`.
+- **The forge.** From floor 3 a floor's Sigil chest is sometimes an orange forge chest instead, and a fork may offer one.
+  It shows one card per piece you wear: Common and Magic gear goes up a rarity and gains a bonus; Rare and Legendary
+  gear is tempered once (every number up by a quarter). With nothing to improve, it holds gear instead.
+- **Modifiers** (`MOD_NAME`, and `MOD_FROM` for the first floor each can appear on):
+  floor 2 Caster Nest, Ambush; floor 3 Timed Rush, Spike Floor, Darkness, Bounty, Cursed Bargain; floor 4 Treasure
+  Thief, Closing Ring, Hold the Circle, Portal Siege; floor 5 Ward the Crystal.
+  Timed Rush and Ward the Crystal pay a mystery chest only if you succeed. A Cursed Bargain is only ever in a room off
+  the main path. Enemies from rifts and from the endless waves of Hold the Circle and Ward the Crystal carry no gold.
+- **Not built:** Divided Hall (needs walls that move) and Elemental Surge (damage has no elements yet).
+- **Local testing only** (`DEV_TOOLS=1`): `{t:"start", floor, seed, mod, open, tough}`. `mod` gives every fight room
+  that modifier; `open` clears every fight but a fork's.

@@ -172,3 +172,4 @@ button.lootcard:focus-visible { outline: 4px solid var(--blue); outline-offset: 
 .gearbuy .lootcard { box-shadow: none; padding: 6px 10px; border-width: 2px; border-top-width: 8px; }
 .gearbuy .lootcard b { font-size: 16px; } .gearbuy .lootcard ul { font-size: 13px; margin: 0; } .gearbuy .old { display: none; }
 #shop { max-height: 90vh; overflow: auto; width: min(94vw, 520px); }
+#goal { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--gold); border: 3px solid var(--gold); border-radius: 12px; padding: 4px 16px; font: 700 20px "Baloo 2", sans-serif; white-space: nowrap; pointer-events: none; }
