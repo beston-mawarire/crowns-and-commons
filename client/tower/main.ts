@@ -78,9 +78,9 @@ type PRow = [string, number, number, number, number, number, number, number, num
 type ERow = [number, number, number, number, number, number, number, number];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number }
-interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number }
+interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number }
-interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks"; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -116,7 +116,7 @@ const S = {
   fx: [] as Fx[],
   boss: null as null | { id: number; name: string },
   swings: new Map<string, number>(),
-  /** What each room pays, your gear and Sigils, and rewards waiting for you to choose. */
+  /** What each room pays, your gear and Lesser Blessings, and rewards waiting for you to choose. */
   rewards: [] as (RewardKind | "")[],
   mods: [] as (RoomMod | "")[],
   /** This floor's locked secret chest, whether the boss is a herald, and gear friends have put down. */
@@ -129,6 +129,8 @@ const S = {
   ups: { area: 0, cd: 0, dur: 0 } as Record<UpId, number>,
   /** The party's shared level and experience. */
   xp: { xp: 0, need: 40, lv: 1, max: 0 },
+  /** Players whose Flame Thrower is a long narrow jet (Dragon's Breath). */
+  jets: new Set<string>(),
   /** How much wider than normal each player's abilities are. */
   areas: new Map<string, number>(),
   /** The slot machine's last spin: where the reels stop, when it began, and what to say when they do. */
@@ -229,7 +231,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Sigils"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -298,6 +300,7 @@ function loadFloor(m: any) {
   S.drops = new Map((m.drops ?? []).map((d: any) => [d.id, d]));
   if (m.xp) S.xp = m.xp;
   S.areas = new Map(Object.entries(m.areas ?? {}));
+  S.jets = new Set(m.jets ?? []);
   S.slot = null;
   S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
   S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
@@ -361,7 +364,9 @@ function onSnapshot(m: any) {
         if (S.pending.some((x) => x.what === "level")) setTimeout(() => { if (!fighting() && !S.picking && S.pending.length) openPick(true); }, 900);
       }
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast("A chest appears!"); }
-    else if (ev.k === "look") S.looks.set(ev.id, ev.w);
+    else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
+    else if (ev.k === "arc") { S.fx.push({ kind: "arc", x: ev.pts[0][0], y: ev.pts[0][1], pts: ev.pts, t0: performance.now(), life: 180 }); }
+    else if (ev.k === "zmove") { const z = S.zones.get(ev.id); if (z) { z.x = ev.x; z.y = ev.y; } }
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "reset") { if (ev.id === S.me) { toast("Every ability is ready again!"); sfx("loot", 0.7, 1.5); } }
@@ -542,6 +547,7 @@ const KEY_SLOT: Record<string, number> = { q: 2, e: 3, r: 4 };
 addEventListener("keydown", (e) => {
   if ($("#game").hidden || e.repeat) return;
   const k = e.key.toLowerCase();
+  if (k === "escape" && !$("#help").hidden) { e.preventDefault(); return openHelp(null); }
   if (k === "escape") { e.preventDefault(); if (S.picking) return openPick(false); if (S.bag) return openBag(false); if (S.shop) return openShop(false); return openMenu(!S.menu); }
   if (S.menu) return;
   if (k === "tab") { e.preventDefault(); S.bigMap = true; return; }
@@ -575,6 +581,73 @@ addEventListener("mouseup", (e) => { if (e.button === 0) release(0); else if (e.
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /** Open or close the Esc menu. Keys and clicks stop reaching your character while it is open. */
+// ---------- how to play ----------
+
+/** How each ability is used, in a few words (the tag) and a sentence. */
+const HOW: Record<AbilityId, [string, string]> = {
+  swing: ["Arc in front", "Click to swing. It hits every enemy in an arc toward your cursor."],
+  bash: ["Arc in front", "Hits every enemy in an arc toward your cursor, shoves them back and stuns them."],
+  aegis: ["Around you", "A dome appears where you stand. Stay inside it: it does not move."],
+  smite: ["One target", "Needs an enemy under your cursor and within reach. With nothing under the cursor, nothing happens and nothing is spent."],
+  avatar: ["Around you", "Your ultimate. Use it when the party is in trouble: you cannot be hurt and everything near turns on you."],
+  staff: ["Arc in front", "Click, click, click: a combo of three. The third hit is the strongest and knocks back. Wait too long and the combo starts again."],
+  sanctuary: ["Around you", "A circle appears where you stand and pulses once a second. Friends must stand in it to be healed."],
+  mend: ["One target", "Heals the friend under your cursor, within 8 metres. With no friend under the cursor, it heals you."],
+  palm: ["Dash", "You dash toward your cursor. What it does happens where the dash ends."],
+  resurrect: ["One target", "Your ultimate. Brings a fallen friend back, once on each level of the tower. With nobody down, it heals you to full instead."],
+  shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall."],
+  venom: ["Shot", "An arrow toward your cursor. Each one adds a stack of poison, so keep them on one enemy."],
+  backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood."],
+  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Lead enemies over them."],
+  focus: ["Charge", "Hold the key to charge for up to 1.5 seconds, then let go to fire. A full charge does more than double. It goes through everything in its line."],
+  icicle: ["Shot", "Click to throw an icicle toward your cursor. Five hits on one enemy freeze it."],
+  flame: ["Hold", "Hold the key for a cone of fire toward your cursor. It drains mana while held; let go to stop."],
+  zap: ["Hold", "Hold the key for a beam toward your cursor. It hits only the first enemy in its line and grows stronger the longer you hold it."],
+  blink: ["Dash", "You vanish and appear up to 6 metres toward your cursor. It passes over enemies and gaps, not walls."],
+  eruption: ["At your cursor", "Your ultimate. The blast lands where your cursor is, up to 9 metres away, and leaves lava."],
+};
+
+/** The second help page: what the things you find are for. */
+const GUIDE: [string, string][] = [
+  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own pick."],
+  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus."],
+  ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
+  ["Secret key", "Opens a teal secret chest: gold and a pick of Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
+  ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, a second pick, a strong bonus with a drawback, or all Legendary."],
+  ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest gives two picks each, and a secret chest is certain."],
+  ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
+  ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. Blessings from a shrine are strong but wear off after 5 fights."],
+  ["Slot machine", "Costs gold each spin. It can pay gold, potions, a blessing or, rarely, a Lesser Blessing. Often it pays nothing."],
+  ["The forge", "An orange chest. It makes one piece you already wear better."],
+  ["Levels", "The whole party shares the purple bar at the top. When it fills, everyone picks one small upgrade to their abilities: wider, quicker or longer."],
+  ["Doors and the map", "A door's badge shows the chest behind it. A red spark means the fight has a twist; its name shows when the doors shut. Two doors side by side with different chests are a fork: take one and the other seals."],
+  ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
+  ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
+];
+
+let helpTab = "";
+/** The how-to-play window: a page for each class, and a page for everything you find. */
+function openHelp(tab: string | null) {
+  $("#help").hidden = tab === null;
+  if (tab === null) return;
+  helpTab = tab;
+  const tabs = [...CLASS_IDS.map((c) => [c, CLASSES[c].name]), ["guide", "Keys, chests and shops"]];
+  let body: string;
+  if (tab === "guide") body = `<dl class="guide">${GUIDE.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
+  else {
+    const cls = tab as ClassId, def = CLASSES[cls];
+    body = `<p class="note"><b>${def.name}: ${def.role}.</b> Aim with the mouse; every ability goes toward your cursor. Basic attacks cost nothing and give back 4 mana when they land.</p>` +
+      `<ul class="kitlist">${def.kit.map((k, i) => {
+        const a = ABILITY[k];
+        const cost = [a.how === "hold" ? `${a.drain} mana a second` : a.mana ? `${a.mana} mana` : "No mana", i === 0 ? "" : `${a.cd} s cooldown`].filter(Boolean).join(", ");
+        return `<li><span class="slot static${i === 4 ? " ult" : ""}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span><div><b>${a.name}</b> <em class="tag">${HOW[k][0]}</em> <small>${cost}</small><p>${a.text}</p><p class="howto">${HOW[k][1]}</p></div></li>`;
+      }).join("")}</ul>` +
+      `<p class="note">Space is a dodge roll: nothing can hit you during it. Red shapes on the floor are attacks about to land.</p>`;
+  }
+  $("#help-body").innerHTML = `<div class="tabs">${tabs.map(([id, name]) => `<button class="btn${id === tab ? " gold" : ""}" data-tab="${id}">${name}</button>`).join("")}</div>${body}`;
+  for (const b of document.querySelectorAll<HTMLElement>("#help [data-tab]")) b.onclick = () => openHelp(b.dataset.tab!);
+}
+
 function openMenu(open: boolean) {
   S.menu = open;
   S.keys.clear(); S.bigMap = false;
@@ -641,7 +714,7 @@ function renderShop() {
       S.offers.map((o, i) => {
         const blood = me ? Math.round((me[5] * o.price) / 100) : 0;
         const cant = you.shr || (o.pay === "gold" ? you.gold < o.price : !me || me[4] <= blood) || (o.what === "sigil" && S.sigils.length >= SIGIL_MAX);
-        const [name, text] = o.what === "sigil" ? ["A Sigil", "Choose one of three. It lasts the whole run."] : [BLESSINGS[o.what].name, `${BLESSINGS[o.what].text} for your next 5 fights.`];
+        const [name, text] = o.what === "sigil" ? ["A Lesser Blessing", "Choose one of three. It lasts the whole run."] : [BLESSINGS[o.what].name, `${BLESSINGS[o.what].text} for your next 5 fights.`];
         return `<button class="btn buy" data-item="shrine:${i}" ${cant ? "disabled" : ""}><span class="flask ${o.pay === "gold" ? "yellow" : "red"}"></span><span><b>${name}</b><small>${text}</small></span><em>${o.pay === "gold" ? o.price : `${blood} health`}</em></button>`;
       }).join("") + `<p class="note">Walk away or press F to close.</p>`;
     if (html === shopHtml) return;
@@ -739,8 +812,8 @@ function openPick(open: boolean) {
 function renderPick() {
   const r = S.pending[0];
   if (!r) return openPick(false);
-  const title = { gear: "Choose your gear", forge: "The forge", sigil: "Choose a Sigil", level: "Level up!" }[r.what];
-  const note = { gear: "Pick one. It replaces what you wear in that slot.", forge: "Pick one piece you wear. The forge makes it better.", sigil: `A Sigil lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Pick one. Each is small, and they add up for the whole run." }[r.what];
+  const title = { gear: "Choose your gear", forge: "The forge", sigil: "Choose a Lesser Blessing", level: "Level up!" }[r.what];
+  const note = { gear: "Pick one. It replaces what you wear in that slot.", forge: "Pick one piece you wear. The forge makes it better.", sigil: `A Lesser Blessing lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Pick one. Each is small, and they add up for the whole run." }[r.what];
   $("#pick").innerHTML = `<h2>${title}</h2>
     <p class="note">${note}${S.pending.length > 1 ? ` ${S.pending.length - 1} more waiting after this.` : ""}</p>
     <div class="cards">${r.cards.map((c, i) => {
@@ -769,7 +842,7 @@ function renderBag() {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
-  <h3>Sigils, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Sigil of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
+  <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   <h3>Level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Blessings</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
@@ -1093,7 +1166,7 @@ function drawExits(f: Floor, now: number) {
 }
 
 /**
- * A round badge for what a room holds, ringed in its chest's colour: a sword for gear, a diamond for a Sigil,
+ * A round badge for what a room holds, ringed in its chest's colour: a sword for gear, a diamond for a Lesser Blessing,
  * a question mark for a mystery, a skull for a champion or the boss. A red spark means the fight has a modifier;
  * a room with a modifier and no chest shows only the spark.
  */
@@ -1304,7 +1377,9 @@ function drawZones(sNow: number, now: number) {
   for (const [id, z] of S.zones) {
     const left = 1 - (sNow - z.ms0) / (z.dur * 1000);
     if (left <= 0) { S.zones.delete(id); continue; }
-    const [zx, zy] = toScreen(z.x, z.y);
+    // A zone that follows its owner is drawn where that player is on this screen.
+    const who = z.f ? (z.f === S.me ? { x: S.x, y: S.y } : (() => { const row = S.snaps.at(-1)?.p.get(z.f); return row ? { x: row[1], y: row[2] } : null; })()) : null;
+    const [zx, zy] = toScreen(who ? who.x : z.x, who ? who.y : z.y);
     const circle = (r: number) => { ctx.beginPath(); ctx.arc(zx, zy, r * px, 0, 7); };
     if (z.kd === "aegis") {
       circle(z.r); ctx.fillStyle = "rgba(150, 205, 255, 0.20)"; ctx.fill();
@@ -1489,8 +1564,9 @@ function drawHeld(p: Drawn, now: number) {
   const chan = p.mine ? (S.chan === "flame" ? 1 : S.chan === "zap" ? 2 : 0) : p.row[10];
   if (chan === 1) {
     for (let i = 0; i < 26; i++) {
-      const u = ((now / 420 + i / 26) % 1), an = p.aim + (((i * 7919) % 100) / 100 - 0.5) * 2 * FLAME.half * u;
-      const d = u * FLAME.range * (S.areas.get(p.id) ?? 1) * px, size = scale * (2 + 5 * u);
+      const jet = S.jets.has(p.id);
+      const u = ((now / 420 + i / 26) % 1), an = p.aim + (((i * 7919) % 100) / 100 - 0.5) * 2 * FLAME.half * (jet ? POWER.dragonBreath.half : 1) * u;
+      const d = u * FLAME.range * (S.areas.get(p.id) ?? 1) * (jet ? POWER.dragonBreath.range : 1) * px, size = scale * (2 + 5 * u);
       ctx.fillStyle = `rgba(255, ${Math.round(220 - 130 * u)}, 60, ${0.85 * (1 - u * 0.7)})`;
       ctx.fillRect(sx + Math.cos(an) * d - size / 2, sy + Math.sin(an) * d - size / 2, size, size);
     }
@@ -1529,7 +1605,19 @@ function drawShots(f: Floor, sNow: number) {
     if (t < 0) return true;
     const [sx, sy] = toScreen(x, y);
     const an = Math.atan2(s.vy, s.vx);
-    if (s.kd === "icicle") {
+    if (s.kd === "wave") {
+      // A wave of light: a bright crescent, open side behind.
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
+      ctx.beginPath(); ctx.arc(-px * 0.5, 0, px * 1.0, -1.0, 1.0); ctx.lineWidth = scale * 3; ctx.strokeStyle = "rgba(255, 240, 170, 0.95)"; ctx.lineCap = "round"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(-px * 0.8, 0, px * 1.0, -0.8, 0.8); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "rgba(255, 255, 255, 0.6)"; ctx.stroke(); ctx.lineCap = "butt";
+      ctx.restore();
+    } else if (s.kd === "shield") {
+      // The thrown shield, spinning.
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(sNow / 60);
+      ctx.beginPath(); ctx.arc(0, 0, px * 0.45, 0, 7); ctx.fillStyle = "#6fb6ff"; ctx.fill(); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#f4e9d0"; ctx.stroke();
+      ctx.fillStyle = "#f2b33d"; ctx.fillRect(-scale, -px * 0.3, scale * 2, px * 0.6); ctx.fillRect(-px * 0.3, -scale, px * 0.6, scale * 2);
+      ctx.restore();
+    } else if (s.kd === "icicle") {
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
       ctx.fillStyle = "#a9e4ff"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.6;
       ctx.beginPath(); ctx.moveTo(px * 0.45, 0); ctx.lineTo(0, px * 0.16); ctx.lineTo(-px * 0.3, 0); ctx.lineTo(0, -px * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1599,6 +1687,15 @@ function drawFx(now: number) {
         const size = scale * (2 + (i % 3)) * (1 - k);
         ctx.fillStyle = `rgba(${e.colour}, ${1 - k * k})`;
         ctx.fillRect(x + Math.cos(an) * far - size / 2, y + Math.sin(an) * far * 0.8 - size / 2 - Math.sin(k * Math.PI) * px * 0.6, size, size);
+      }
+    } else if (e.kind === "arc" && e.pts) {
+      // Lightning jumping from the first point to each of the others, jagged and quick to fade.
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = `rgba(190, 225, 255, ${1 - k})`;
+      for (const [tx, ty] of e.pts.slice(1)) {
+        const [ex, ey] = toScreen(tx, ty);
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(x + ((ex - x) * i) / 4 + Math.sin(i * 7 + e.t0) * px * 0.25, y + ((ey - y) * i) / 4 + Math.cos(i * 5 + e.t0) * px * 0.25);
+        ctx.lineTo(ex, ey); ctx.stroke();
       }
     } else if (e.kind === "bolt") {
       ctx.fillStyle = `rgba(255, 236, 150, ${1 - k})`; ctx.fillRect(x - scale * 2, y - px * 6, scale * 4, px * 6);
@@ -1795,6 +1892,11 @@ function start() {
   $("#leave").onclick = leaveRoom;
   $("#reward").onclick = () => openPick(true);
   $("#menu-resume").onclick = () => openMenu(false);
+  $("#menu-help").onclick = () => { openMenu(false); openHelp(S.cls); };
+  $("#lobby-help").onclick = () => openHelp(S.cls);
+  $("#help-close").onclick = () => openHelp(null);
+  // Esc closes the help window from the lobby too, where the game's own keys are not listening.
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#help").hidden && S.phase !== "run") openHelp(null); });
   $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };
   $("#menu-leave").onclick = leaveRoom;
   // Ending the run for everyone takes a second click, so it cannot happen by accident.

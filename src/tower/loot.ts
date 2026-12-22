@@ -1,8 +1,8 @@
-// Tower Raid: gear, Sigils and the rewards a cleared room pays. Shared by the server (which rolls
+// Tower Raid: gear, Lesser Blessings and the rewards a cleared room pays. Shared by the server (which rolls
 // them) and the browser (which describes them). No browser or server code in here.
 //
 // Pacing across the whole tower (design document, "What each level adds"): Level 1 shows gear up to
-// Rare, Sigils, and a handful of plain Legendaries. Ability-changing Legendaries, Mythics, elites'
+// Rare, Lesser Blessings, and a handful of plain Legendaries. Ability-changing Legendaries, Mythics, elites'
 // loot and tag bonuses are held back for Levels 2 and 3, so later floors always have something new.
 
 import { int, pick, type Rng } from "./rng";
@@ -15,7 +15,7 @@ export const SLOTS: Slot[] = ["weapon", "offhand", "armour"];
 export type Rarity = 0 | 1 | 2 | 3;
 export const RARITY = ["Common", "Magic", "Rare", "Legendary"];
 
-/** Everything gear and Sigils can change about a player. All are percentages except `mana` (flat) and `regen` (% of full health a second). */
+/** Everything gear and Lesser Blessings can change about a player. All are percentages except `mana` (flat) and `regen` (% of full health a second). */
 export type StatId = "basic" | "ability" | "speed" | "hp" | "mana" | "regen" | "flow" | "haste" | "ease" | "fortune" | "reach";
 export type Stats = Record<StatId, number>;
 export const noStats = (): Stats => ({ basic: 0, ability: 0, speed: 0, hp: 0, mana: 0, regen: 0, flow: 0, haste: 0, ease: 0, fortune: 0, reach: 0 });
@@ -80,7 +80,12 @@ export type PowerId =
   | "stunCombo" | "scorch" | "overheal"
   | "pierce2" | "spread" | "venomStacks" | "focusFast"
   | "icePierce" | "shatter" | "burnStack" | "charge:blink"
-  | "bounce1" | "bounce2" | "chain" | "split" | "return";
+  | "bounce1" | "bounce2" | "chain" | "split" | "return"
+  | "leech" | "secondBreath" | "gambler" | "echoStone" | "band" | "heraldMark" | "momentum" | "charge:roll" | "lightning5" | "explode" | "fireRoll" | "chillRoll" | "frostShatter"
+  | "walkingAegis" | "sunDome" | "shieldThrow" | "reprisal" | "hammerDawn" | "execution" | "storedWrath" | "sharedGlory" | "holyWave" | "bashFar" | "bashPull" | "smiteChain" | "smiteGround" | "avatarWaves" | "aegisGuard" | "tauntPulse" | "giant"
+  | "thorns" | "wanderSanct" | "martyr" | "thousandPalms" | "phoenixRite" | "staffEchoes" | "ironVigil" | "mendJump" | "palmEcho" | "selfRes" | "healHurts" | "charge:sanctuary"
+  | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
+  | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball";
 
 /** Every Legendary belongs to one of seven themes. Wearing two of a theme gives a small bonus, three a large one. */
 export type TagId = "Frost" | "Venom" | "Holy" | "Storm" | "Iron" | "Ember" | "Fortune";
@@ -101,6 +106,15 @@ export const POWER = {
   avatarPlus: { mult: 1.5, perKill: 0.5, cap: 5 }, bulwark: 0.8, stunCombo: { push: 3, stun: 0.5 }, scorch: 20, overheal: 30,
   spread: { arrows: 2, dmg: 0.5, angle: 0.2 }, venomStacks: 20, focusFast: 1.4, shatter: 1.5, burnStack: 3,
   chain: 6, split: { n: 3, dmg: 0.4, angle: 0.45, range: 5 }, return: 0.6,
+  leech: 3, secondBreath: 5, echoStone: { cd: 0.7, cost: 10 }, band: { per: 8, reach: 6, most: 3 }, momentum: { per: 5, most: 6 },
+  lightning5: { every: 5, targets: 3, dmg: 0.6, reach: 6 }, explode: { r: 2, dmg: 0.25 }, fireRoll: { r: 1.3, secs: 2.5, dmg: 0.3 }, rollChill: { r: 1.6, stacks: 2 }, frostShatter: 3,
+  walkingAegis: 0.75, hammerDawn: { n: 3, r: 1.6, dmg: 0.4 }, execution: 0.25, storedWrath: { r: 4, mult: 1.5 }, sharedGlory: { taken: 0.5, reach: 6 },
+  wave: { speed: 14, range: 6, r: 0.9, dmg: 0.8 }, holyWave: 3, bashFar: { push: 3, stun: 2 }, bashPull: 3, smiteChain: { n: 2, reach: 4, dmg: 0.6 }, smiteGround: { r: 2, secs: 4, dmg: 0.3 },
+  aegisGuard: { taken: 0.7, reach: 8 }, tauntPulse: { every: 4, reach: 6, secs: 2 }, giant: 2, shield: { speed: 16, range: 9, r: 0.6, bounces: 3 },
+  thorns: 0.6, wanderSanct: 0.7, martyr: { cost: 10, self: 0.2 }, thousandPalms: 4, phoenixRite: { r: 5, dmg: 4, heal: 0.3 }, staffEchoes: 2, ironVigil: { taken: 0.7, secs: 3 }, mendJump: { reach: 8, heal: 0.2 }, healHurts: { reach: 8, dmg: 0.5 },
+  hydra: 0.25, plague: { n: 3, reach: 5 }, volley: { n: 5, angle: 0.12, dmg: 0.45 }, deadeye: 0.1, barbed: 8, snare: 1.5, windRunner: 3, trapLine: [2, 3.5, 5], focusEcho: { secs: 1, dmg: 0.5 }, focusPin: 4,
+  glacialSpike: 5, dragonBreath: { range: 1.8, half: 0.5 }, wildfire: 3, arcChain: { n: 3, reach: 5, dmg: 0.5 }, overcharge: { secs: 2, width: 2 }, livingEruption: 1.2, twinCraters: { off: 3, r: 0.6, dmg: 0.5 },
+  meltdown: 3, frostNova: { r: 3, stacks: 3 }, aftershocks: { n: 3, dmg: 0.4 }, dragIn: 2, snowball: { r: 0.05, dmg: 0.08 },
 };
 /** Rules that stop builds breaking the game: projectiles alive from one cast, healing over time, shields, seconds between uses of a charged ability. */
 export const CAPS = { projectiles: 12, healPerSec: 8, shield: 50, chargeGap: 0.5 };
@@ -164,6 +178,79 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "shardstorm", name: "Shardstorm", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "split", text: "Icicle shatters into three shards on its first hit, each for 40% damage" },
   { id: "hailstone", name: "Hailstone", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "bounce2", text: "Icicle bounces off walls twice" },
   { id: "ricochet", name: "Ricochet", slot: "weapon", tag: "Fortune", cls: ["ranger", "wizard"], power: "bounce1", text: "Your arrows and icicles bounce off a wall once" },
+  // The second wave: powers that change how an ability works.
+  { id: "midastouch", name: "Midas Touch", slot: "offhand", tag: "Fortune", stats: [["fortune", 100]] },
+  { id: "vampiric", name: "Vampiric Covenant", slot: "weapon", tag: "Venom", stats: [["hp", -20]], power: "leech", text: "Your hits heal you for 3% of the damage they do" },
+  { id: "secondbreath", name: "Second Breath", slot: "offhand", tag: "Venom", power: "secondBreath", text: "Drinking a potion takes 5 seconds off every cooldown" },
+  { id: "gambler", name: "Gambler's Heart", slot: "armour", tag: "Fortune", power: "gambler", text: "Your chaos orbs turn a chest to dust half as often" },
+  { id: "echostone", name: "Echo Stone", slot: "offhand", tag: "Storm", power: "echoStone", text: "Your last ability comes back 30% sooner, but costs 10% of your health to use" },
+  { id: "band", name: "Band of Brothers", slot: "armour", tag: "Iron", power: "band", text: "Take 8% less damage for each friend close by, up to three" },
+  { id: "heraldmark", name: "Herald's Mark", slot: "offhand", tag: "Fortune", power: "heraldMark", text: "A herald's boss chest gives you one more pick, all Legendary" },
+  { id: "momentum", name: "Momentum", slot: "weapon", tag: "Storm", power: "momentum", text: "Deal 5% more damage for each room cleared without being hit, up to six. A hit resets it" },
+  { id: "catsgrace", name: "Cat's Grace", slot: "armour", tag: "Storm", power: "charge:roll", text: "The dodge roll has a second charge" },
+  { id: "stormcaller", name: "Stormcaller", slot: "weapon", tag: "Storm", power: "lightning5", text: "Every fifth hit throws lightning at three more enemies for 60%" },
+  { id: "blastcap", name: "Blastcap", slot: "weapon", tag: "Ember", power: "explode", text: "Your hits burst, hurting other enemies within 2 metres for a quarter" },
+  { id: "cinderboots", name: "Cinder Boots", slot: "armour", tag: "Ember", power: "fireRoll", text: "Your roll leaves fire where you stood" },
+  { id: "frostcloak", name: "Rime Cloak", slot: "armour", tag: "Frost", power: "chillRoll", text: "Rolling chills the enemies you roll away from and past" },
+  { id: "icebreaker", name: "Icebreaker", slot: "offhand", tag: "Frost", power: "frostShatter", text: "A frozen enemy you kill shatters, chilling those within 3 metres" },
+  // Crusader
+  { id: "walkingbulwark", name: "Walking Bulwark", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "walkingAegis", text: "Aegis moves with you, a little smaller" },
+  { id: "sundome", name: "Sun Dome", slot: "offhand", tag: "Holy", cls: ["crusader"], power: "sunDome", text: "Enemies Aegis pushes out take your armour as damage" },
+  { id: "shieldthrow", name: "Shield Throw", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "shieldThrow", text: "Shield Bash throws your shield instead: it goes through enemies and bounces off three walls" },
+  { id: "reprisal", name: "Reprisal", slot: "armour", tag: "Iron", cls: ["crusader"], power: "reprisal", text: "Blocking a hit makes Shield Bash ready again" },
+  { id: "hammerdawn", name: "Hammer of Dawn", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "hammerDawn", text: "Smite calls three more strikes around its target" },
+  { id: "execution", name: "Execution Vow", slot: "weapon", tag: "Ember", cls: ["crusader"], power: "execution", text: "Smite kills any enemy but a boss under a quarter health, and is ready again at once" },
+  { id: "storedwrath", name: "Stored Wrath", slot: "armour", tag: "Ember", cls: ["crusader"], power: "storedWrath", text: "Damage you shrug off during Justice Avatar is let go as a blast when it ends" },
+  { id: "sharedglory", name: "Shared Glory", slot: "armour", tag: "Holy", cls: ["crusader"], power: "sharedGlory", text: "Friends near you take half damage during Justice Avatar" },
+  { id: "holywave", name: "Dawnblade", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "holyWave", text: "Every third swing sends out a wave of light that goes through enemies" },
+  { id: "bashfar", name: "Battering Ram", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "bashFar", text: "Shield Bash knocks enemies much further and stuns them twice as long" },
+  { id: "bashpull", name: "Chain Shield", slot: "offhand", tag: "Storm", cls: ["crusader"], power: "bashPull", text: "Shield Bash pulls enemies to you instead of pushing them away" },
+  { id: "smitechain", name: "Forked Judgement", slot: "weapon", tag: "Storm", cls: ["crusader"], power: "smiteChain", text: "Smite also strikes two enemies near its target for 60%" },
+  { id: "smiteground", name: "Scorched Verdict", slot: "weapon", tag: "Ember", cls: ["crusader"], power: "smiteGround", text: "Smite leaves burning ground for 4 seconds" },
+  { id: "avatarwaves", name: "Sunblade", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "avatarWaves", text: "During Justice Avatar every swing sends out a wave of light" },
+  { id: "aegisguard", name: "Warden's Wall", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "aegisGuard", text: "While Aegis stands you take 30% less damage and nearby enemies come for you" },
+  { id: "tauntpulse", name: "Challenger's Helm", slot: "armour", tag: "Iron", cls: ["crusader"], power: "tauntPulse", text: "Every 4 seconds, enemies near you are made to attack you" },
+  { id: "giant2", name: "Titan's Girdle", slot: "armour", tag: "Iron", cls: ["crusader"], power: "giant", text: "During Justice Avatar your sword reaches twice as far, but you cannot roll" },
+  // Monk
+  { id: "thorns", name: "Circle of Thorns", slot: "offhand", tag: "Venom", cls: ["monk"], power: "thorns", text: "Each Sanctuary pulse holds the enemies inside still for a moment" },
+  { id: "wandersanct", name: "Wandering Sanctuary", slot: "offhand", tag: "Holy", cls: ["monk"], power: "wanderSanct", text: "Sanctuary follows you, a little smaller" },
+  { id: "martyr", name: "Martyr's Vow", slot: "offhand", tag: "Holy", cls: ["monk"], power: "martyr", text: "Mend costs 10% of your health instead of mana, and heals you a little when you mend a friend" },
+  { id: "thousandpalms", name: "Thousand Palms", slot: "weapon", tag: "Storm", cls: ["monk"], power: "thousandPalms", text: "Every fourth staff swing sends out a shockwave" },
+  { id: "phoenixrite", name: "Phoenix Rite", slot: "armour", tag: "Ember", cls: ["monk"], power: "phoenixRite", text: "When you get yourself back up, you explode and heal your friends" },
+  { id: "staffechoes", name: "Staff of Echoes", slot: "weapon", tag: "Holy", cls: ["monk"], power: "staffEchoes", text: "Sanctuary pulses two more times" },
+  { id: "ironvigil", name: "Iron Vigil", slot: "offhand", tag: "Iron", cls: ["monk"], power: "ironVigil", text: "Whoever you Mend takes 30% less damage for 3 seconds" },
+  { id: "mendjump", name: "Twin Mercy", slot: "offhand", tag: "Holy", cls: ["monk"], power: "mendJump", text: "Mend also heals a second friend nearby for half" },
+  { id: "palmecho", name: "Afterimage Wraps", slot: "armour", tag: "Storm", cls: ["monk"], power: "palmEcho", text: "Cleansing Palm strikes again a moment later, where the dash began" },
+  { id: "selfres", name: "Lotus Heart", slot: "armour", tag: "Holy", cls: ["monk"], power: "selfRes", text: "You can get yourself back up once on every floor" },
+  { id: "healhurts", name: "Balance", slot: "offhand", tag: "Ember", cls: ["monk"], power: "healHurts", text: "When you heal someone, the nearest enemy is hurt for half as much" },
+  { id: "twinsanct", name: "Twin Shrine", slot: "offhand", tag: "Holy", cls: ["monk"], power: "charge:sanctuary", text: "Sanctuary has a second charge" },
+  // Ranger
+  { id: "hydra", name: "Hydra Venom", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "hydra", text: "Venom Arrow fires three arrows in a fan" },
+  { id: "plague", name: "Plague Arrow", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "plague", text: "A poisoned enemy that dies passes its poison to three others" },
+  { id: "volley", name: "Focused Volley", slot: "weapon", tag: "Storm", cls: ["ranger"], power: "volley", text: "Focus Shot splits into five" },
+  { id: "deadeye", name: "Deadeye", slot: "weapon", tag: "Iron", cls: ["ranger"], power: "deadeye", text: "Focus Shot hits 10% harder for each enemy it has already gone through" },
+  { id: "shadowstep", name: "Shadow Step", slot: "armour", tag: "Venom", cls: ["ranger"], power: "shadowStep", text: "Rolling leaves a spike trap behind" },
+  { id: "barbed", name: "Barbed Field", slot: "offhand", tag: "Iron", cls: ["ranger"], power: "barbed", text: "Spike Traps are armed at once, and you can have 8" },
+  { id: "snare", name: "Hunter's Snare", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "snare", text: "A Spike Trap holds its victim still for 1.5 seconds" },
+  { id: "windrunner", name: "Wind Runner", slot: "armour", tag: "Storm", cls: ["ranger"], power: "windRunner", text: "After Swift Dash, your next three arrows fire twice" },
+  { id: "trapline", name: "Trapper's Line", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "trapLine", text: "Spike Traps are thrown in a line of three ahead of you" },
+  { id: "focusecho", name: "Echo Bow", slot: "weapon", tag: "Storm", cls: ["ranger"], power: "focusEcho", text: "A fully charged Focus Shot fires again a second later, at half strength" },
+  { id: "focuspin", name: "Pinning Shot", slot: "weapon", tag: "Iron", cls: ["ranger"], power: "focusPin", text: "Focus Shot throws what it hits 4 metres back" },
+  { id: "twindash", name: "Twin Feathers", slot: "armour", tag: "Storm", cls: ["ranger"], power: "charge:backflip", text: "Swift Dash has a second charge" },
+  // Wizard
+  { id: "glacialspike", name: "Glacial Spike", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "glacialSpike", text: "Every fifth Icicle freezes at once" },
+  { id: "dragonbreath", name: "Dragon's Breath", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "dragonBreath", text: "Flame Thrower is a long, narrow jet" },
+  { id: "wildfire", name: "Wildfire", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "wildfire", text: "A burning enemy that dies sets those near it alight" },
+  { id: "arcchain", name: "Arc Chain", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "arcChain", text: "Zip Zap jumps on to three more enemies at half strength" },
+  { id: "overcharge", name: "Overcharge", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "overcharge", text: "Zip Zap held for 2 seconds becomes twice as wide" },
+  { id: "livingeruption", name: "Living Eruption", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "livingEruption", text: "Eruption's lava crawls toward the nearest enemy" },
+  { id: "twincraters", name: "Twin Craters", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "twinCraters", text: "Eruption is followed by two smaller blasts beside it" },
+  { id: "frostfire", name: "Frostfire", slot: "offhand", tag: "Frost", cls: ["wizard"], power: "frostfire", text: "Flame Thrower also chills" },
+  { id: "meltdown", name: "Meltdown", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "meltdown", text: "Flame Thrower does triple damage to frozen enemies" },
+  { id: "frostnova", name: "Frost Nova", slot: "armour", tag: "Frost", cls: ["wizard"], power: "frostNova", text: "Blink leaves a burst of frost where you were" },
+  { id: "aftershocks", name: "Aftershocks", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "aftershocks", text: "Eruption blasts three more times, a second apart" },
+  { id: "dragin", name: "Maw of the Mountain", slot: "offhand", tag: "Iron", cls: ["wizard"], power: "dragIn", text: "Eruption drags enemies toward its middle before it blows" },
+  { id: "snowball", name: "Snowball", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "snowball", text: "Icicle is a snowball that grows and hits harder the further it rolls" },
 ];
 
 export interface Item {
@@ -255,24 +342,24 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
 /** Gold an item you replace turns into. */
 export const scrapGold = (it: Item) => 5 + it.rarity * 6;
 
-/** Sigils: boons that last the run and need no slot. A player holds at most six. */
+/** Lesser Blessings: boons that last the run and need no slot. A player holds at most six. */
 export const SIGIL_MAX = 6;
 export const SIGILS: { id: string; name: string; stat: StatId; v: number }[] = [
-  { id: "edge", name: "Sigil of the Edge", stat: "basic", v: 10 },
-  { id: "focus", name: "Sigil of Focus", stat: "ability", v: 10 },
-  { id: "tempo", name: "Sigil of Tempo", stat: "speed", v: 7 },
-  { id: "vigor", name: "Sigil of Vigor", stat: "hp", v: 12 },
-  { id: "mind", name: "Sigil of the Mind", stat: "mana", v: 20 },
-  { id: "renewal", name: "Sigil of Renewal", stat: "regen", v: 0.4 },
-  { id: "flow", name: "Sigil of Flow", stat: "flow", v: 20 },
-  { id: "haste", name: "Sigil of Haste", stat: "haste", v: 6 },
-  { id: "ease", name: "Sigil of Ease", stat: "ease", v: 6 },
-  { id: "fortune", name: "Sigil of Fortune", stat: "fortune", v: 20 },
+  { id: "edge", name: "Lesser Blessing of the Edge", stat: "basic", v: 10 },
+  { id: "focus", name: "Lesser Blessing of Focus", stat: "ability", v: 10 },
+  { id: "tempo", name: "Lesser Blessing of Tempo", stat: "speed", v: 7 },
+  { id: "vigor", name: "Lesser Blessing of Vigor", stat: "hp", v: 12 },
+  { id: "mind", name: "Lesser Blessing of the Mind", stat: "mana", v: 20 },
+  { id: "renewal", name: "Lesser Blessing of Renewal", stat: "regen", v: 0.4 },
+  { id: "flow", name: "Lesser Blessing of Flow", stat: "flow", v: 20 },
+  { id: "haste", name: "Lesser Blessing of Haste", stat: "haste", v: 6 },
+  { id: "ease", name: "Lesser Blessing of Ease", stat: "ease", v: 6 },
+  { id: "fortune", name: "Lesser Blessing of Fortune", stat: "fortune", v: 20 },
 ];
 
 /** What the chest in a cleared room holds, shown on the room's door before anyone walks in. Most rooms have no chest. */
 export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion" | "forge";
-export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Sigil chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest" };
+export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Lesser Blessing chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest" };
 /** The colour of each kind of chest. */
 export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b", secret: "#159a9a" };
 
@@ -346,14 +433,14 @@ export const BLESSINGS: Record<BlessId, { name: string; text: string; stats?: [S
 };
 /** A blessing lasts this many fights. */
 export const BLESS_FIGHTS = 5;
-/** One thing a shrine offers: a pick of Sigils or a blessing, paid in gold or in a share of your health. */
+/** One thing a shrine offers: a pick of Lesser Blessings or a blessing, paid in gold or in a share of your health. */
 export interface Offer { what: "sigil" | BlessId; pay: "gold" | "blood"; price: number }
-/** Shrine prices before the floor's 10% a floor: a Sigil, a blessing; and the share of health a blood price takes. */
+/** Shrine prices before the floor's 10% a floor: a Lesser Blessing, a blessing; and the share of health a blood price takes. */
 export const SHRINE_PRICE = { sigil: 70, bless: 30, blood: 15 };
 const dearer = (base: number, floorNo: number) => Math.round(base * (1 + 0.1 * (floorNo - 1)));
 /**
  * What one shrine offers. Every shrine is different: three offerings, about half the time one of them
- * is a pick of Sigils, the rest are blessings, and each blessing asks for gold or for blood.
+ * is a pick of Lesser Blessings, the rest are blessings, and each blessing asks for gold or for blood.
  * A shrine never gives gear: gear comes from chests and shops only.
  */
 export function shrineOffers(r: Rng, floorNo: number): Offer[] {
@@ -453,7 +540,7 @@ export interface FloorShape { optional?: boolean[]; fork?: [number, number] | nu
 
 /**
  * Decide what a floor's fight rooms hold. Chests are scarce on purpose, so gold and the shops matter:
- * one gear chest a floor (on floors 2 to 4 it is guarded by a champion), sometimes a Sigil chest
+ * one gear chest a floor (on floors 2 to 4 it is guarded by a champion), sometimes a Lesser Blessing chest
  * (from floor 3 it may be a forge chest instead), now and then a mystery. From floor 2 about half
  * the other fights have a modifier. The two rooms of a fork each promise a different chest.
  * `fights` is in order of distance from the entrance; on floor 1 the first fight has the gear chest.
@@ -536,7 +623,7 @@ export function gearCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity
   return SLOTS.map((slot, i) => ({ kind: "gear" as const, item: makeItem(r, cls, slot, i === lucky ? 3 : rollRarity(r, floorNo, atLeast), floorNo) }));
 }
 
-/** Three different Sigils to choose from. */
+/** Three different Lesser Blessings to choose from. */
 export function sigilCards(r: Rng): Card[] {
   const pool = [...SIGILS];
   return [0, 1, 2].map(() => ({ kind: "sigil" as const, id: pool.splice(int(r, 0, pool.length - 1), 1)[0].id }));

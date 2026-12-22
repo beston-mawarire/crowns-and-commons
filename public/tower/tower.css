@@ -181,3 +181,18 @@ button.lootcard:focus-visible { outline: 4px solid var(--blue); outline-offset: 
 #carry { font: 500 13px "Baloo 2", sans-serif; color: var(--ink); opacity: .8; }
 .lootcard .give { margin-top: 8px; font-size: 13px; padding: 2px 10px; }
 .crown { color: #b8741a; }
+#help { position: fixed; inset: 0; z-index: 5; display: grid; place-items: start center; background: rgba(43, 29, 58, 0.7); cursor: default; overflow: auto; padding: 20px; }
+#help .card { margin: 0; width: min(100%, 820px); }
+#help h2 { font: 900 44px/1 "Grenze Gotisch", serif; margin: 0; color: var(--red); }
+#help .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+#help .tabs .btn { padding: 4px 14px; font-size: 16px; }
+.kitlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.kitlist li { display: grid; grid-template-columns: 68px 1fr; gap: 14px; align-items: start; background: #fffaf0; border: 2px solid var(--ink); border-radius: 12px; padding: 10px 14px; }
+.kitlist p { margin: 2px 0 0; font-size: 15px; line-height: 1.35; }
+.kitlist .howto { color: #5a4a6a; }
+.kitlist small { color: #5a4a6a; margin-left: 6px; }
+.kitlist .tag { font-style: normal; font-weight: 700; font-size: 13px; background: var(--blue); color: #fff; border-radius: 8px; padding: 1px 8px; margin-left: 4px; }
+.slot.static { position: relative; display: grid; place-items: center; }
+.guide { margin: 0; display: grid; grid-template-columns: 170px 1fr; gap: 8px 16px; font-size: 15px; line-height: 1.4; }
+.guide dt { font-weight: 700; }
+.guide dd { margin: 0; }

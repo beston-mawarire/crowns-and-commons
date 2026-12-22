@@ -3,7 +3,7 @@
 A co-op action game for one to four players, keyboard and mouse. This build is step 3 of the
 plan in the design document: all four classes, the five floors of the Goblin Keep, a shop at the
 entrance, a peddler on floor 3, and a generated boss on floor 5. It also has the first part of
-step 4: every fight room pays a reward, with gear, Sigils and thirteen plain Legendaries.
+step 4: every fight room pays a reward, with gear, Lesser Blessings and thirteen plain Legendaries.
 
 ## How a run goes
 
@@ -30,7 +30,7 @@ step 4: every fight room pays a reward, with gear, Sigils and thirteen plain Leg
 | 1, 2 | Health potion, mana potion |
 | F | Open a chest, trade with a shopkeeper |
 | C | Choose a waiting reward |
-| I | Your gear and Sigils |
+| I | Your gear and Lesser Blessings |
 | Tab | Map |
 | M | Sound on or off |
 | Esc | Menu: sound, leave to the main menu, end the run for everyone |
@@ -50,19 +50,19 @@ numbers at the top of `src/tower/sim.ts`.
 ## Rewards and gear
 
 - **Every fight room pays.** A badge on the doorway and on the map shows what: a sword for gear,
-  a blue diamond for a Sigil, a coin for gold and a potion, a question mark for a mystery.
-- **Each player has their own reward.** Gear and Sigils are a choice of three cards, or gold
+  a blue diamond for a Lesser Blessing, a coin for gold and a potion, a question mark for a mystery.
+- **Each player has their own reward.** Gear and Lesser Blessings are a choice of three cards, or gold
   instead. Press C to choose, any time you are not in a fight. Nothing pauses and nothing is timed.
 - **Gear** has three slots: weapon, offhand, armour. Common gear has its slot's base bonus, Magic
   adds one or two rolled bonuses, Rare three. A piece you replace is sold for a little gold.
-- **Sigils** last the run and need no slot. You hold six at most.
+- **Lesser Blessings** last the run and need no slot. You hold six at most.
 - **Legendaries.** Level 1 has thirteen plain ones: a big number or one simple rule. Everyone is
   offered one on their first gear reward of floor 2.
 - **No floor goes without gear**, the first fight of a run always pays gear, a lesser chest holds
   a gear choice of Magic or better, and a boss pays a choice of Rare or better.
 - **Cooldown recovery** from all sources stops at 40%.
 
-The items, Sigils and chances live in `src/tower/loot.ts`.
+The items, Lesser Blessings and chances live in `src/tower/loot.ts`.
 
 ## Rules
 
@@ -100,11 +100,11 @@ The numbers live at the top of `src/tower/sim.ts`.
 ## Chests, shops and tougher rooms (22 December 2026)
 
 - **Reward chests are scarce.** A cleared fight room only sometimes leaves a chest. Each floor has one gear chest
-  (from floor 2 a champion guards it), a Sigil chest on about 6 floors in 10, and a mystery chest on about 1 in 4.
+  (from floor 2 a champion guards it), a Lesser Blessing chest on about 6 floors in 10, and a mystery chest on about 1 in 4.
   Other fight rooms pay gold from kills only. `planFloor` in `src/tower/loot.ts` decides this from the floor's seed.
 - **Chests replace the C key.** The chest appears in the middle of the room when the fight ends. Each player opens it
   with F and gets their own pick of three. F at the chest opens an unfinished pick again.
-- **Chest colours** (`CHEST_COLOUR`): brown = small gold chest, blue = gear, purple = Sigil, green = mystery,
+- **Chest colours** (`CHEST_COLOUR`): brown = small gold chest, blue = gear, purple = Lesser Blessing, green = mystery,
   red = champion, gold = boss. The boss chest is bigger and glows until you open it.
 - **Shops sell gear.** The gatekeeper sells 2 pieces (Common or Magic); the peddler sells 3 (Magic, Rare, rarely
   Legendary). Prices rise 10% per floor. Each player has their own stock, made for their class.
@@ -119,9 +119,9 @@ The numbers live at the top of `src/tower/sim.ts`.
 - **Forks.** From floor 2, about half the floors that have room for it get a fork: two dead-end fight rooms off the same
   room, each promising a different chest. Walking into one seals the other for good (`Floor.fork`, `World.forkShut`).
 - **Shrines.** About 6 in 10 of the second and fourth floors of a level have a shrine in its own dead end. Each player
-  may make one offering: gold (70, rising 10% a floor) for a pick of three Sigils, or a quarter of their health for a
+  may make one offering: gold (70, rising 10% a floor) for a pick of three Lesser Blessings, or a quarter of their health for a
   pick of three pieces of gear, Magic or better. Sent as `{t:"buy", item:"shrine:gold"|"shrine:blood"}`.
-- **The forge.** From floor 3 a floor's Sigil chest is sometimes an orange forge chest instead, and a fork may offer one.
+- **The forge.** From floor 3 a floor's Lesser Blessing chest is sometimes an orange forge chest instead, and a fork may offer one.
   It shows one card per piece you wear: Common and Magic gear goes up a rarity and gains a bonus; Rare and Legendary
   gear is tempered once (every number up by a quarter). With nothing to improve, it holds gear instead.
 - **Modifiers** (`MOD_NAME`, and `MOD_FROM` for the first floor each can appear on):
@@ -136,7 +136,7 @@ The numbers live at the top of `src/tower/sim.ts`.
 ## Shrine blessings, slot machines and levels (22 December 2026)
 
 - **Gear comes only from chests and shops.** Shrines and slot machines never give gear.
-- **Shrines make three offerings, different at every shrine** (`shrineOffers`): about half have a pick of Sigils
+- **Shrines make three offerings, different at every shrine** (`shrineOffers`): about half have a pick of Lesser Blessings
   (70 gold, rising 10% a floor); the rest are blessings, each for gold (30, rising the same way) or for 15% of your
   health. One offering per player per shrine. Sent as `{t:"buy", item:"shrine:N"}`.
 - **Blessings** (`BLESSINGS`) last 5 fights: Swiftness +15% movement speed, Might +20% damage, Stoneskin 20% less
@@ -145,7 +145,7 @@ The numbers live at the top of `src/tower/sim.ts`.
 - **Slot machines** are in their own dead end on about 4 in 10 floors from floor 2 that have no shrine. A spin costs
   20 gold, rising 10% a floor (`{t:"buy", item:"spin"}`). `SLOT_WINS` has the chances: nothing 30%, three quarters
   of your coin back 25%, double 15%, a health potion 10%, a mana potion 8%, a blessing 7.5%, a jackpot of eight
-  times the price 3%, a pick of Sigils 1.5%. On average it pays back about 70% in gold.
+  times the price 3%, a pick of Lesser Blessings 1.5%. On average it pays back about 70% in gold.
 - **Levels.** The party shares one experience bar. A fight room is worth 10 (shared out over its enemies, whatever
   the party size), a champion's room 15, a boss 30. Level n needs 40 + 4(n-1). At each new level every player picks
   one of three cards: abilities cover 5% more ground, recharge 5% faster, or last 5% longer (basic attacks are not
@@ -191,3 +191,23 @@ The numbers live at the top of `src/tower/sim.ts`.
 - **Not built yet:** the ability-changing powers from the first list of 51, the wilder starred effects (homing,
   holy waves, afterimages, turrets and so on), a second charge for the roll, Sanctuary and Swift Dash.
 - **Local testing only:** `{t:"start", legend:"fan,grace"}` starts wearing those Legendaries.
+
+## Step 4d, second part, and the help window (22 December 2026)
+
+- **117 Legendaries.** 68 more in `LEGENDS`, most of them powers that change how one ability works: 14 for any
+  class, 17 Crusader, 12 Monk, 12 Ranger, 13 Wizard. The numbers are in `POWER`.
+- **New building blocks in the fight:** `blast` (hurt everything in a circle), `wave` (a short projectile that goes
+  through enemies; kind `wave`), a thrown shield (kind `shield`), `pull`, zones that follow their owner (`follow`,
+  sent as `f` on the zone event) or crawl toward the nearest enemy (`crawl`, with `zmove` events), and lightning
+  drawn from an `arc` event.
+- **Second charges** for the roll (Cat's Grace), Sanctuary (Twin Shrine) and Swift Dash (Twin Feathers).
+- **Left out, with the reason:** Taunting Oath, Twin Purge, Purge Blast, Rebound, Elemental Harmony and Smite's
+  healing mark need things the fight does not track (which enemy hit you, ailments, elements). Homing arrows, trap
+  turrets, Aegis reflecting shots, Blink swapping places, coins that orbit, Chi, Pogo Staff, holding two spells at
+  once, and aiming Zip Zap at friends need new systems. Ward of Kings, Crusade, Stillwater, Ricochet and Shatter
+  were already in under other names.
+- **How to play.** A window opened from the lobby and from the Esc menu: a page for each class (every ability with
+  how it is aimed, its cost and cooldown) and a page for chests, shops, keys, orbs, heralds and the rest. The text
+  is `HOW` and `GUIDE` in `client/tower/main.ts`.
+- **Sigils are now called Lesser Blessings** everywhere a player reads. In the code they are still `sigil`.
+- **The first shop sells no gear.** Gear in shops starts at the peddler on floor 3.

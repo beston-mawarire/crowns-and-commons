@@ -1014,9 +1014,11 @@ describe("rewards for clearing rooms", () => {
   });
 
   it("the shops sell gear for gold: buying wears it and takes it off the shelf", () => {
-    const w = new World(7, 1, 0);
+    // The very first shop of the run has no gear at all.
+    expect(new World(7, 1, 0).addPlayer("a", "A", "ranger").stock.length).toBe(0);
+    const w = new World(7, 3, 0);
     const p = w.addPlayer("a", "A", "ranger");
-    expect(p.stock.length).toBe(2);
+    expect(p.stock.length).toBe(3);
     p.x = w.floor.shop!.x + 1; p.y = w.floor.shop!.y + 1;
     p.gold = 10;
     w.buy("a", "gear:0");
@@ -1081,7 +1083,7 @@ describe("rewards for clearing rooms", () => {
     void say;
   });
 
-  it("a Sigil lasts the run, and nobody holds more than six", () => {
+  it("a Lesser Blessing lasts the run, and nobody holds more than six", () => {
     const { w, p } = inFight(1);
     for (let i = 0; i < 8; i++) { p.pending.push({ id: 50 + i, what: "sigil", gold: 20, cards: [{ kind: "sigil", id: "vigor" }] }); w.pick("p0", 50 + i, 0); }
     expect(p.sigils.length).toBe(6);
@@ -1124,7 +1126,7 @@ describe("rewards for clearing rooms", () => {
     expect(c.hp).toBe(1000 - 24); // one blast only: b's death did not blast again
   });
 
-  it("a saved run keeps gear, Sigils and waiting rewards", () => {
+  it("a saved run keeps gear, Lesser Blessings and waiting rewards", () => {
     const { w, p } = inFight(1);
     p.gear = { weapon: { slot: "weapon", rarity: 1, name: "Sharp Arming Sword", stats: [["basic", 10]] } };
     p.sigils = ["haste"];
@@ -1228,7 +1230,7 @@ describe("forks and shrines", () => {
     }
   }
 
-  it("every shrine makes three different offerings, of Sigils or blessings and never gear, and shrines differ from each other", () => {
+  it("every shrine makes three different offerings, of Lesser Blessings or blessings and never gear, and shrines differ from each other", () => {
     const kinds = new Set<string>();
     for (let seed = 1; seed <= 200; seed++) {
       const offers = shrineOffers(rng32(seed), 2);
@@ -1267,7 +1269,7 @@ describe("forks and shrines", () => {
     expect(p.shrineUsed).toBe(false);
   });
 
-  it("a blood price takes a share of your health but never your last; a Sigil offering gives a pick of Sigils", () => {
+  it("a blood price takes a share of your health but never your last; a Lesser Blessing offering gives a pick of Lesser Blessings", () => {
     const { w, p } = atShrine();
     w.offers = [{ what: "vigor", pay: "blood", price: 15 }, { what: "sigil", pay: "gold", price: 77 }, { what: "might", pay: "gold", price: 33 }];
     p.hp = Math.round(p.maxHp * 0.1);
@@ -1486,7 +1488,7 @@ describe("the forge", () => {
     expect(p.gold).toBe(gold); // the old piece was improved, not sold
   });
 
-  it("from floor 3 a floor's Sigil chest is sometimes a forge chest instead, never earlier", () => {
+  it("from floor 3 a floor's Lesser Blessing chest is sometimes a forge chest instead, never earlier", () => {
     let forges = 0;
     for (let seed = 1; seed <= 200; seed++) for (let floor = 1; floor <= 5; floor++) {
       const plan = planFloor(rng32(seed * 31 + floor), 4, floor);
@@ -2174,5 +2176,166 @@ describe("Legendaries", () => {
     }
     expect(most).toBeGreaterThan(3);
     expect(most).toBeLessThanOrEqual(CAPS.projectiles);
+  });
+
+  it("every Legendary can be worn through a whole fight with every ability used, and nothing breaks", () => {
+    for (const lg of LEGENDS) for (const cls of (lg.cls ?? ["crusader", "monk", "ranger", "wizard"]) as ClassId[]) {
+      const t = inFight(2, 3, [cls, "monk"], 2);
+      t.p.gear[lg.slot] = { slot: lg.slot, rarity: 3, name: lg.name, stats: [...(lg.stats ?? [])], legend: lg.id };
+      (t.w as any).recalc(t.p);
+      const kit = CLASSES[cls].kit;
+      for (let i = 0; i < 260; i++) {
+        t.p.hp = Math.max(t.p.hp, 30); t.p.mana = 80;
+        const e = t.w.enemies[0];
+        const aim = e ? Math.atan2(e.y - t.p.y, e.x - t.p.x) : 0;
+        const k = kit[i % 5];
+        if (ABILITY[k].how === "hold") { t.w.channel("p0", k, i % 20 < 10); } else t.w.cast("p0", k, aim, e ? e.x : t.p.x, e ? e.y : t.p.y, 0, 1);
+        if (i % 37 === 0) t.w.roll("p0");
+        if (i % 53 === 0) { t.p.potions = 1; t.p.hp = 20; t.w.potion("p0"); }
+        if (i % 90 === 45 && e) (t.w as any).killEnemy(e, t.p);
+        t.step(1);
+        for (const q of t.w.players.values()) expect(Number.isFinite(q.hp) && Number.isFinite(q.x)).toBe(true);
+      }
+      for (const e of t.w.enemies) expect(Number.isFinite(e.hp) && Number.isFinite(e.x) && Number.isFinite(e.y)).toBe(true);
+    }
+  });
+
+  it("the roll, Sanctuary and Swift Dash can have a second charge", () => {
+    const t = duel("ranger");
+    const rolls = () => t.w.events.filter((e: any) => e.k === "roll").length;
+    t.w.roll("p0"); t.step(10); t.w.roll("p0");
+    expect(rolls()).toBe(1);
+    t.step(60);
+    t.legend("catsgrace");
+    t.w.roll("p0"); t.step(10); t.w.roll("p0"); t.step(10); t.w.roll("p0");
+    expect(rolls()).toBe(3);
+    t.step(70); t.w.roll("p0");
+    expect(rolls()).toBe(4);
+    t.legend("twindash");
+    expect((t.w as any).maxCharges(t.p, "backflip")).toBe(2);
+    const m = duel("monk");
+    m.legend("twinsanct");
+    expect((m.w as any).maxCharges(m.p, "sanctuary")).toBe(2);
+  });
+
+  it("any class: lightning on every fifth hit, bursts on every hit, a leech, Momentum, and the Echo Stone's price", () => {
+    const t = duel();
+    const e = t.foe(), near = t.foe(2.5, 1), far = t.foe(9, 0);
+    t.p.powers.add("lightning5");
+    for (let i = 0; i < 4; i++) t.hit(e);
+    expect(near.hp).toBe(near.maxHp);
+    t.hit(e);
+    expect(near.maxHp - near.hp).toBeGreaterThan(50);
+    expect(far.hp).toBe(far.maxHp);
+    t.p.powers.delete("lightning5"); t.p.powers.add("explode");
+    const before = near.hp;
+    t.hit(e);
+    expect(before - near.hp).toBeGreaterThan(20);
+    expect(far.hp).toBe(far.maxHp);
+    t.p.powers.delete("explode"); t.p.powers.add("leech"); t.p.hp = 10;
+    const dealt = t.hit(e);
+    expect(t.p.hp - 10).toBeCloseTo(dealt * 0.03, 0);
+    t.p.powers.delete("leech"); t.p.powers.add("momentum");
+    const plain = t.hit(e);
+    t.p.momentum = 6;
+    expect(t.hit(e) / plain).toBeCloseTo(1.3, 1);
+    (t.w as any).hurt(t.p, 5, t.p.x + 1, t.p.y);
+    expect(t.p.momentum).toBe(0);
+    t.p.powers.add("echoStone"); t.p.hp = t.p.maxHp;
+    const cd = ABILITY.avatar.cd;
+    expect((t.w as any).cdOf(t.p, "avatar")).toBeCloseTo(cd * 0.7);
+    t.cast("avatar");
+    expect(t.p.hp).toBeCloseTo(t.p.maxHp * 0.9);
+  });
+
+  it("Crusader: a thrown shield, an execution, a dome that walks, and wrath let go", () => {
+    const t = duel();
+    t.p.powers.add("shieldThrow");
+    const line = [2, 4, 6].map((d) => t.foe(d));
+    t.cast("bash"); t.step(20);
+    expect(line.every((e) => e.hp < e.maxHp)).toBe(true);
+    t.p.powers.add("execution"); t.p.ready = {};
+    const weak = t.foe(1.5, 1.5); weak.hp = weak.maxHp * 0.2;
+    t.w.cast("p0", "smite", 0, weak.x, weak.y, 0);
+    expect(t.w.enemies.includes(weak)).toBe(false);
+    expect(t.p.ready.smite).toBe(0);
+    t.p.powers.add("walkingAegis"); t.p.ready = {};
+    t.cast("aegis");
+    const dome = (t.w as any).zones.at(-1);
+    t.p.x += 3; t.step(2);
+    expect(dome.x).toBeCloseTo(t.p.x);
+    t.p.powers.add("storedWrath"); t.p.ready = {};
+    for (const e of line) e.x = t.p.x + 1;
+    t.cast("avatar");
+    for (let i = 0; i < 5; i++) (t.w as any).hurt(t.p, 100, t.p.x + 1, t.p.y);
+    expect(t.p.wrath).toBe(500);
+    const hp = line[0].hp;
+    t.step(4 / TICK + 15);
+    expect(hp - line[0].hp).toBeGreaterThan(500);
+  });
+
+  it("Monk: Martyr's Vow spends health, Twin Mercy heals a second friend, Balance hurts as it heals, thorns hold", () => {
+    const t = inFight(3, 7, ["monk", "wizard", "wizard"]);
+    alone(t.w); (t.w as any).rng = () => 0.5;
+    const [a, b] = [t.w.players.get("p1")!, t.w.players.get("p2")!];
+    a.x = t.p.x + 2; a.y = t.p.y; b.x = t.p.x + 3; b.y = t.p.y;
+    a.hp = 10; b.hp = 10; t.p.mana = 0; t.p.hp = 50;
+    for (const pw of ["martyr", "mendJump", "healHurts"] as const) t.p.powers.add(pw);
+    const e = (t.w as any).spawnEnemy("goblin", a.x + 1, a.y, t.room.id); e.hp = e.maxHp = 1000;
+    t.w.cast("p0", "mend", 0, a.x, a.y, 0);
+    expect(t.p.mana).toBeCloseTo(0, 0);
+    expect(t.p.hp).toBeCloseTo(50 - t.p.maxHp * 0.1 + t.p.maxHp * 0.2, 0);
+    expect(a.hp).toBeGreaterThan(10);
+    expect(b.hp).toBeGreaterThan(10);
+    expect(e.hp).toBeLessThan(1000);
+    t.p.powers.add("thorns"); t.p.ready = {}; t.p.mana = 80;
+    e.x = t.p.x + 1; e.y = t.p.y; e.state = "rest"; e.until = 0;
+    t.w.cast("p0", "sanctuary", 0, t.p.x, t.p.y, 0);
+    t.step(21);
+    expect(e.state).toBe("stun");
+  });
+
+  it("Ranger: three venom arrows, a plague that spreads, traps in a line, a volley of five", () => {
+    const t = duel("ranger");
+    t.p.powers.add("hydra");
+    t.cast("venom");
+    expect((t.w as any).shots.length).toBe(3);
+    (t.w as any).shots.length = 0;
+    t.p.powers.add("plague");
+    const sick = t.foe(2), others = [t.foe(3, 1), t.foe(3, -1), t.foe(4, 0), t.foe(4.5, 2)];
+    sick.st.poison.push({ dps: 5, until: 1e9 }, { dps: 5, until: 1e9 });
+    (t.w as any).killEnemy(sick, t.p);
+    expect(others.filter((e) => e.st.poison.length === 2).length).toBe(3);
+    t.p.powers.add("trapLine"); t.p.ready = {};
+    t.cast("traps", Math.PI);
+    expect((t.w as any).traps.length).toBe(3);
+    t.p.powers.add("volley"); t.p.ready = {};
+    t.w.cast("p0", "focus", Math.PI, t.p.x - 2, t.p.y, 0, 1);
+    expect((t.w as any).shots.filter((x: any) => x.kind === "focus").length).toBe(5);
+  });
+
+  it("Wizard: the fifth icicle freezes, a snowball grows, lava crawls, craters and aftershocks follow an eruption", () => {
+    const t = duel("wizard");
+    t.p.powers.add("glacialSpike");
+    const e = t.foe(3);
+    for (let i = 0; i < 5; i++) { t.p.ready = {}; e.st.chill = 0; e.st.chillUntil = 0; t.cast("icicle"); t.step(8); }
+    expect(e.st.frozenUntil).toBeGreaterThan((t.w as any).time);
+    t.p.powers.delete("glacialSpike"); t.p.powers.add("snowball"); t.p.ready = {};
+    (t.w as any).enemies.splice((t.w as any).enemies.indexOf(e), 1);
+    t.cast("icicle");
+    const ball = (t.w as any).shots[0], r0 = ball.r, d0 = ball.dmg;
+    t.step(5);
+    expect(ball.r).toBeGreaterThan(r0); expect(ball.dmg).toBeGreaterThan(d0);
+    for (const pw of ["livingEruption", "twinCraters", "aftershocks"] as const) t.p.powers.add(pw);
+    t.p.ready = {}; t.p.mana = 200;
+    const side = t.foe(3, 3);
+    t.w.cast("p0", "eruption", 0, t.p.x + 3, t.p.y, 0);
+    const lava = (t.w as any).zones.at(-1), y0 = lava.y;
+    t.step(12);
+    expect(side.hp).toBeLessThan(side.maxHp); // a crater beside the blast
+    t.step(30);
+    expect(lava.y).toBeGreaterThan(y0 + 1); // crawling toward the enemy beside it
+    const bursts = (t.w.events as any[]).filter((ev) => ev.k === "burst" && ev.c === 4).length;
+    expect(bursts).toBeGreaterThanOrEqual(1 + 2 + 2);
   });
 });
