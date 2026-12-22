@@ -287,11 +287,42 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
       : pattern === 2 ? [[cx - qx, cy], [cx + qx, cy]]
       : pattern === 3 ? [[cx, cy - qy], [cx, cy + qy]]
       : [];
-    for (const [sx, sy] of spots) {
-      const px = Math.floor(sx) - 1, py = Math.floor(sy) - 1;
-      pillars.push({ x: px, y: py });
-      for (let y = py; y < py + 2; y++) for (let x = px; x < px + 2; x++) solid[idx(x, y)] = 1;
+    // Blocks are 2 x 2, named by their top-left tile.
+    let blocks: [number, number][] = spots.map(([sx, sy]) => [Math.floor(sx) - 1, Math.floor(sy) - 1]);
+    // Most fight rooms get a shape of their own instead: a grid or ring of pillars, cut corners (a round
+    // room), or two walls that leave a choke point. Each room has its own dice, so the rest of the floor stays as it was.
+    const lr = rng32(mix(seed, 9191, no, room.id));
+    const shape = room.kind === "combat" ? lr() : 0;
+    const x0 = room.x, y0 = room.y, x1 = room.x + room.w - 2, y1 = room.y + room.h - 2;
+    const fx = Math.floor(cx) - 1, fy = Math.floor(cy) - 1;
+    if (shape >= 0.4 && shape < 0.55) blocks = [-qx, 0, qx].flatMap((dx) => [-qy, qy].map((dy) => [fx + dx, fy + dy] as [number, number]));
+    else if (shape >= 0.55 && shape < 0.7) blocks = [[fx - qx, fy - qy], [fx + qx, fy - qy], [fx - qx, fy + qy], [fx + qx, fy + qy], [fx - 4, fy], [fx + 4, fy], [fx, fy - 4], [fx, fy + 4]];
+    else if (shape >= 0.7 && shape < 0.85) {
+      // Round: a stair of blocks in each corner, three deep in a big room and two in a small one.
+      const deep = Math.min(room.w, room.h) >= 18 ? 3 : 2;
+      blocks = [];
+      for (let i = 0; i < deep; i++) for (let j = 0; j < deep - i; j++) blocks.push([x0 + 2 * i, y0 + 2 * j], [x1 - 2 * i, y0 + 2 * j], [x0 + 2 * i, y1 - 2 * j], [x1 - 2 * i, y1 - 2 * j]);
+    } else if (shape >= 0.85) {
+      // Choke points: two walls down from the top and up from the bottom, with a gap across the middle.
+      blocks = [];
+      for (const wx of [fx - qx, fx + qx]) for (let y = y0; y <= y1; y += 2) if (Math.abs(y + 1 - cy) >= 3) blocks.push([wx, y]);
     }
+    // Nothing on the middle of the room (chests and crystals go there) or near a doorway.
+    if (shape >= 0.4) blocks = blocks.filter(([bx, by]) => Math.hypot(bx + 1 - cx, by + 1 - cy) >= 2.5 && room.doors.every((d) => Math.hypot(bx + 1 - d.x, by + 1 - d.y) >= 3.5));
+    const put = (v: number) => { for (const [bx, by] of blocks) for (let y = by; y < by + 2; y++) for (let x = bx; x < bx + 2; x++) solid[idx(x, y)] = v; };
+    put(1);
+    // Every open tile of the room must still be reachable from its middle; if not, the room goes without.
+    if (shape >= 0.4) {
+      const seen = new Set<number>([idx(Math.floor(cx), Math.floor(cy))]), queue = [...seen];
+      while (queue.length) {
+        const at = queue.pop()!, ax = at % MAP_W, ay = Math.floor(at / MAP_W);
+        for (const [dx, dy] of DIRS) { const nx = ax + dx, ny = ay + dy, n = idx(nx, ny); if (nx >= room.x && ny >= room.y && nx < room.x + room.w && ny < room.y + room.h && !solid[n] && !seen.has(n)) { seen.add(n); queue.push(n); } }
+      }
+      let open = 0;
+      for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) if (!solid[idx(x, y)]) open++;
+      if (open !== seen.size) { put(0); blocks = []; }
+    }
+    for (const [bx, by] of blocks) pillars.push({ x: bx, y: by });
   }
 
   const mid = (room: Room) => ({ x: room.x + room.w / 2, y: room.y + room.h / 2 });

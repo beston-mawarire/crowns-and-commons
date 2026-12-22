@@ -155,7 +155,8 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "pot") return w.potion(pid, m.k === "mp" ? "mp" : "hp");
       if (m.t === "buy") return w.buy(pid, String(m.item));
       if (m.t === "quest") return w.questAct(pid);
-      if (m.t === "pick") return w.pick(pid, +m.id, Math.floor(+m.i), !!m.sell);
+      if (m.t === "pick") return w.pick(pid, +m.id, Math.floor(+m.i), !!m.sell, !!m.keep);
+      if (m.t === "bag") return w.bagAct(pid, Math.floor(+m.i), String(m.a));
       if (m.t === "sync") return w.sync(pid);
     }
     if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, s: Date.now() });

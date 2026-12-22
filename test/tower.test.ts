@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -44,6 +44,10 @@ function alone(w: World) {
   (w as any).history = [];
 }
 
+// Barrels are left out of every room here, so that fights can be counted; the barrel tests put them back.
+const BARREL_CHANCE = BARREL.chance;
+BARREL.chance = 0;
+
 /** One enemy that stands still, a given distance to the player's right. */
 function dummy(w: World, p: { x: number; y: number }, room: number, dist = 1.2, type: EnemyType = "orc", hp = 1000) {
   const e = (w as any).spawnEnemy(type, p.x + dist, p.y, room);
@@ -53,11 +57,31 @@ function dummy(w: World, p: { x: number; y: number }, room: number, dist = 1.2, 
 }
 
 describe("floors", () => {
+  it("fight rooms come in shapes: plain, a grid or ring of pillars, round, or with choke points; the middle and the doorways stay clear and every open tile can be reached", () => {
+    const counts = new Map<number, number>();
+    for (let seed = 1; seed <= 150; seed++) {
+      const f = makeFloor(seed, 1 + (seed % 5));
+      const seen = reachable(f);
+      for (const r of f.rooms) {
+        if (r.kind !== "combat") continue;
+        const mine = f.pillars.filter((p) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+        counts.set(mine.length, (counts.get(mine.length) ?? 0) + 1);
+        expect(blocked(f, new Set(), r.x + r.w / 2, r.y + r.h / 2)).toBe(false);
+        for (const d of r.doors) expect(blocked(f, new Set(), d.x, d.y), `seed ${seed} door`).toBe(false);
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (!f.solid[x + y * MAP_W]) expect(seen.has(x + y * MAP_W), `seed ${seed} tile ${x},${y}`).toBe(true);
+      }
+    }
+    // Rooms with more than four pillars are the new shapes, and there are plenty of them.
+    const total = [...counts.values()].reduce((a, b) => a + b, 0), shaped = [...counts].filter(([n]) => n > 4).reduce((a, [, c]) => a + c, 0);
+    expect(shaped / total).toBeGreaterThan(0.3); expect(shaped / total).toBeLessThan(0.7);
+    expect(counts.size).toBeGreaterThan(5);
+  });
+
   it("every room can be walked to from the entrance, on 200 seeds", () => {
     for (let seed = 1; seed <= 200; seed++) {
       const f = makeFloor(seed, 1 + (seed % 5));
       const seen = reachable(f);
-      for (const r of f.rooms) expect(seen.has(r.x + 1 + (r.y + 1) * MAP_W), `seed ${seed} room ${r.id}`).toBe(true);
+      for (const r of f.rooms) expect(seen.has(Math.floor(r.x + r.w / 2) + Math.floor(r.y + r.h / 2) * MAP_W), `seed ${seed} room ${r.id}`).toBe(true);
     }
   });
 
@@ -1344,7 +1368,7 @@ describe("rewards for clearing rooms", () => {
     expect(1000 - e.hp).toBe(Math.round(14 * 1.5 * 1.2));
   });
 
-  it("taking the gold instead pays the gold, and a replaced piece is sold for scrap", () => {
+  it("taking the gold instead pays the gold, and a replaced piece goes to the backpack", () => {
     const { w, p } = inFight(1);
     const item = (name: string): Item => ({ slot: "armour", rarity: 2, name, stats: [["hp", 20]] });
     p.pending.push({ id: 1, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("A") }] }, { id: 2, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("B") }] }, { id: 3, what: "gear", gold: 20, cards: [{ kind: "gear", item: item("C") }] });
@@ -1356,7 +1380,83 @@ describe("rewards for clearing rooms", () => {
     expect(p.hp).toBe(180);
     w.pick("p0", 3, 0);
     expect(p.gear.armour!.name).toBe("C");
-    expect(p.gold).toBe(gold + 20 + 17);
+    expect(p.gold).toBe(gold + 20);
+    expect(p.bag.map((it) => it.name)).toEqual(["B"]);
+  });
+
+  it("the backpack holds six pieces: keep loot in it, swap a piece with what you wear, scrap it or put it down; when it is full a replaced piece is scrapped", () => {
+    const { w, p } = inFight(1);
+    w.locked.clear();
+    const item = (name: string, slot: "armour" | "weapon" = "armour"): Item => ({ slot, rarity: 1, name, stats: [["hp", 10]] });
+    p.pending.push({ id: 1, what: "gear", gold: 0, all: true, cards: ["A", "B", "C", "D", "E", "F", "G", "H"].map((n) => ({ kind: "gear" as const, item: item(n) })) });
+    for (let i = 0; i < 7; i++) w.pick("p0", 1, 0, false, true);
+    expect(p.bag.length).toBe(BAG_SLOTS);
+    expect(p.pending[0].cards.length).toBe(2); // the seventh did not fit, and stays in the chest
+    w.bagAct("p0", 0, "wear");
+    expect(p.gear.armour!.name).toBe("A"); expect(p.bag.length).toBe(5);
+    w.bagAct("p0", 0, "wear");
+    expect(p.gear.armour!.name).toBe("B"); expect(p.bag[0].name).toBe("A"); expect(p.bag.length).toBe(5);
+    const gold = p.gold;
+    w.bagAct("p0", 0, "scrap");
+    expect(p.gold).toBeGreaterThan(gold); expect(p.bag.length).toBe(4);
+    w.bagAct("p0", 0, "drop");
+    expect(p.bag.length).toBe(3); expect(w.drops.length).toBe(1);
+    // Wearing loot sends the old piece to the backpack while there is room, and scraps it when there is not.
+    w.pick("p0", 1, 0); expect(p.bag.length).toBe(4);
+    while (p.bag.length < BAG_SLOTS) p.bag.push(item("x"));
+    const before = p.gold;
+    w.pick("p0", 1, 0);
+    expect(p.bag.length).toBe(BAG_SLOTS); expect(p.gold).toBeGreaterThan(before);
+    const again = World.load(JSON.parse(JSON.stringify(w.save())));
+    expect(again.players.get("p0")!.bag.length).toBe(BAG_SLOTS);
+  });
+
+  it("barrels: any hit sets one off; powder hurts enemies and players in reach, frost freezes enemies and slows players, and one barrel sets off the next", () => {
+    BARREL.chance = 1;
+    try {
+      const t = inFight(1, 7, ["ranger"]);
+      const barrels = t.w.enemies.filter((e) => e.type === "barrel" || e.type === "frostbarrel");
+      expect(barrels.length).toBeGreaterThanOrEqual(BARREL.count[0]); expect(barrels.length).toBeLessThanOrEqual(BARREL.count[1]);
+      for (const b of barrels) expect(blocked(t.w.floor, new Set(), b.x, b.y)).toBe(false);
+      // They are not part of the fight: with every real enemy dead the room opens, and the barrels go with it.
+      for (let i = 0; i < 4000 && t.w.locked.size; i++) { for (const e of [...t.w.enemies]) if (e.type !== "barrel" && e.type !== "frostbarrel") (t.w as any).killEnemy(e, t.p); t.step(1); }
+      expect(t.w.locked.size).toBe(0);
+      expect(t.w.enemies.length).toBe(0);
+    } finally { BARREL.chance = 0; }
+    const t = inFight(1, 7, ["ranger"]);
+    alone(t.w);
+    const at = { x: t.room.x + t.room.w / 2, y: t.room.y + t.room.h / 2 };
+    const spawn = (type: EnemyType, dx: number) => { const e = (t.w as any).spawnEnemy(type, at.x + dx, at.y, t.room.id); e.state = "stun"; e.until = 1e9; return e; };
+    // Powder: the orc beside it and the player beside it are both hurt; the far orc is not; the second barrel follows.
+    const powder = spawn("barrel", 0), near = spawn("orc", 1.5), far = spawn("orc", 8), next = spawn("frostbarrel", -2.2), chilled = spawn("orc", -3.5);
+    near.hp = near.maxHp = far.hp = far.maxHp = chilled.hp = chilled.maxHp = 1000;
+    t.p.x = at.x; t.p.y = at.y + 1.5; t.p.hp = t.p.maxHp;
+    (t.w as any).hitEnemy(powder, 1, t.p);
+    expect(t.w.enemies.includes(powder)).toBe(false);
+    expect(near.hp).toBeLessThan(1000); expect(far.hp).toBe(1000);
+    expect(t.p.hp).toBeLessThan(t.p.maxHp);
+    expect(t.w.enemies.includes(next)).toBe(true);
+    t.step(6);
+    expect(t.w.enemies.includes(next)).toBe(false);
+    // Frost: the orc in reach is frozen and the player is slowed almost to a stop.
+    expect(chilled.st.frozenUntil).toBeGreaterThan((t.w as any).time);
+    expect(t.p.slowBy).toBe(BARREL.chill);
+    expect(t.w.full().areas).toBeDefined();
+  });
+
+  it("some enemies slow you: a shaman's blast, a frost zombie's touch and a magma blob's touch", () => {
+    for (const type of ["shaman", "frostzombie", "magma"] as EnemyType[]) expect(ENEMIES[type].slow).toBe(true);
+    const t = inFight(1, 7, ["crusader"], 6);
+    alone(t.w);
+    const fast = (t.w as any).speedOf(t.p);
+    const z = (t.w as any).spawnEnemy("frostzombie", t.p.x + 0.5, t.p.y, t.room.id);
+    z.state = "chase"; z.until = 0;
+    t.step(10);
+    expect(t.p.hp).toBeLessThan(t.p.maxHp);
+    expect((t.w as any).speedOf(t.p)).toBeCloseTo(fast * SLOWED.by, 5);
+    alone(t.w);
+    t.step(Math.ceil(SLOWED.secs / TICK) + 2);
+    expect((t.w as any).speedOf(t.p)).toBeCloseTo(fast, 5);
   });
 
   it("gear changes health, mana, speed and cooldowns", () => {
@@ -1473,7 +1573,7 @@ describe("forks and shrines", () => {
       }
       if (f.shrine) { shrines++; expect(floor === 2 || floor === 4).toBe(true); expect(f.rooms[f.shrine.room].kind).toBe("shrine"); }
       const seen = reachable(f);
-      for (const r of f.rooms) expect(seen.has(r.x + 1 + (r.y + 1) * MAP_W)).toBe(true);
+      for (const r of f.rooms) expect(seen.has(Math.floor(r.x + r.w / 2) + Math.floor(r.y + r.h / 2) * MAP_W)).toBe(true);
     }
     expect(forks).toBeGreaterThan(60);
     expect(shrines).toBeGreaterThan(60);
@@ -2745,6 +2845,7 @@ describe("the three levels", () => {
       // Its own enemies, plus the imp and the rift that some room modifiers bring on any level.
       const allowed = new Set<string>([...Object.values(LEVEL_FOES[i]).flat(), "imp", "rift"]);
       const seen = new Set<string>();
+      void BARREL_CHANCE;
       for (let n = 0; n < 4000 && t.w.locked.size; n++) { for (const e of [...t.w.enemies]) { seen.add(e.type); (t.w as any).killEnemy(e, t.p); } t.p.hp = t.p.maxHp; t.step(1); }
       expect(seen.size).toBeGreaterThan(0);
       for (const type of seen) expect(allowed.has(type), type).toBe(true);
