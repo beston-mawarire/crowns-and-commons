@@ -311,6 +311,12 @@ export function tagLine(tag: TagId): string {
   const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
   return `Part of the ${tag} set. With 2 ${tag} pieces on: ${brief(t.two)}. With all 3: ${brief(t.three)}.`;
 }
+/** What a set gives with two of its pieces on and with all three, as two short lines. */
+export function tagTiers(tag: TagId): [string, string] {
+  const t = TAGS[tag];
+  const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
+  return [brief(t.two), brief(t.three)];
+}
 /**
  * The level of the tower a Legendary first turns up on, so later levels still have something new to show.
  * Level 1: big numbers and simple rules. Level 2: powers that change how an ability works, and arrows and

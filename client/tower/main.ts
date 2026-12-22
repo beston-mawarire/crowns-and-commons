@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -225,6 +225,9 @@ const MECHS = {
   cross: ["Crossfire!", "Stand between the lines, then move: the gaps are hit next."],
   nova: ["Cataclysm!", "Get far away from the boss, or roll as it lands."],
   stack: ["Shared Doom!", "Bundle up in the blue circle. Its damage is shared by everyone inside."],
+  roar: ["Stunning Roar!", "Get out of the ring around the boss, or be stunned."],
+  chains: ["Grasping Chains!", "Step out of the circle under you, or be rooted to the spot."],
+  hex: ["Silencing Hex!", "Get out of the cone, or only your basic attack will work for a while."],
   spread: ["Chain Spark!", "Spread out. A purple circle only hurts when two of you are in it."],
 };
 /** The music for each of the tower's three levels. */
@@ -460,6 +463,16 @@ function onSnapshot(m: any) {
     else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
       if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Get them to the lift alive." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : "The test of faith begins: no health potions."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+    else if (ev.k === "ail") {
+      const word = { stun: "Stunned!", root: "Rooted!", silence: "Silenced!", bleed: "Bleeding!" }[ev.a as string] ?? "";
+      const row = S.snaps.at(-1)?.p.get(ev.id), at = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : null;
+      if (at) S.fx.push({ kind: "num", x: at[0], y: at[1] - 1.6, t0: performance.now(), life: 1100, text: word, colour: ev.a === "bleed" ? "#ff6b7d" : ev.a === "silence" ? "#d9c2ff" : "#ffe066", big: true });
+      if (ev.id === S.me) {
+        toast({ stun: "Stunned: you cannot move or act.", root: "Rooted: you cannot walk or roll. You can still attack.", silence: "Silenced: only your basic attack works.", bleed: "Bleeding: you lose health each second." }[ev.a as string] ?? "");
+        sfx("hurt", 0.7, ev.a === "stun" ? 0.6 : 0.8);
+        if (ev.a === "stun" || ev.a === "silence") { if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; } S.charge = null; }
+      }
+    }
     else if (ev.k === "tusk") { toast(`A tusk for the hunter: ${ev.n} of ${ev.need}`); sfx("loot", 0.6, 1.3); }
     else if (ev.k === "faith") { if (ev.won) { banner("Faith rewarded!"); toast(`The test of faith is passed. Monks hit ${QUEST.faith.bonus}% harder with abilities; the others get ${QUEST.faith.gold} gold.`); sfx("bell", 0.8); } else { toast(`${ev.by} drank a health potion. The test of faith is broken.`); sfx("die", 0.5, 0.7); } }
     else if (ev.k === "eschit") { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 250, r: 0.9, colour: "#d94b3d" }); sfx("hurt", 0.3, 1.4); }
@@ -746,9 +759,10 @@ const GUIDE: [string, string][] = [
   ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
   ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
   ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
+  ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
-  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
+  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
@@ -970,8 +984,21 @@ function itemCard(it: Item, compare: boolean) {
   return `<header><span class="sloticon${art ? " art" : ""}">${art || SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
     <ul class="stats">${rows.join("")}</ul>${powers}
-    ${legends[0] ? `<small class="tag">${esc(tagLine(legends[0].tag))}</small>` : ""}
+    ${legends[0] ? setBox(it, legends[0].tag) : ""}
     ${compare ? `<small class="old">${old ? `Replaces <b style="color:${RARITY_COLOUR[old.rarity]}">${esc(old.name)}</b>${oldPower ? `. You lose: ${esc(oldPower)}` : ""}` : "Nothing worn in this slot yet"}</small>` : ""}`;
+}
+
+/**
+ * A Legendary's set, spelled out: what two pieces give, what all three give, and how many you would be
+ * wearing with this piece on. The step you would reach is marked.
+ */
+function setBox(it: Item, tag: NonNullable<ReturnType<typeof tagOf>>): string {
+  const [two, three] = tagTiers(tag);
+  // Pieces of this set you would wear with this one on: the other two slots, plus this piece.
+  const n = 1 + (Object.values(S.gear) as Item[]).filter((g) => g && g.slot !== it.slot && tagOf(g) === tag).length;
+  return `<div class="setbox"><b>${tag} set</b><small>A bonus for wearing ${tag} pieces together.</small>
+    <span class="${n === 2 ? "on" : ""}">2 pieces: ${esc(two)}</span><span class="${n >= 3 ? "on" : ""}">3 pieces: ${esc(three)}</span>
+    <em>With this on you would wear ${n} of 3.</em></div>`;
 }
 
 /** Finding a Legendary: a fanfare, a flash, a beam of light where you stand, and its name across the screen. */
@@ -1131,6 +1158,7 @@ function press(slot: number) {
   const now = performance.now();
   if (def.how === "press") return tryCast(k);
   if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 300) return;
+  if ((myRow()?.[7] ?? 0) & 1280) return;
   if (def.how === "hold") {
     if (S.you.mana < 4) return void toast("Not enough mana");
     S.chan = k; S.charge = null;
@@ -1169,6 +1197,9 @@ function tryCast(k: AbilityId) {
   const def = ABILITY[k];
   if (!alive() || !S.you || S.menu || S.charge) return;
   const basic = k === kit()[0];
+  // Stunned: nothing works. Silenced: only the basic attack.
+  const ails = myRow()?.[7] ?? 0;
+  if (ails & 256 || (ails & 1024 && !basic)) return;
   if (basic) {
     if (S.chan || now - S.lastBasic < (S.you.bcd || def.cd) * 1000 + 20) return;
     S.lastBasic = now;
@@ -1217,7 +1248,7 @@ function startDash(dx: number, dy: number, dist: number, secs: number) {
 
 function tryRoll() {
   const now = performance.now();
-  if (S.menu || !alive() || rollLeft() > 0.03 || now - S.lastRoll < 500) return;
+  if (S.menu || !alive() || rollLeft() > 0.03 || now - S.lastRoll < 500 || (myRow()?.[7] ?? 0) & 768) return;
   S.lastRoll = now;
   for (const i of [...S.held]) if (i > 0) release(i);
   S.chan = null; S.charge = null;
@@ -1262,7 +1293,7 @@ function loop(now: number) {
     } else {
       const [dx, dy] = S.menu ? [0, 0] : moveKeys();
       // Half speed while holding a spell or drawing a charged shot; a crawl when downed.
-      const v = CLASSES[S.cls].speed * (S.you?.spd || 1) * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
+      const v = CLASSES[S.cls].speed * (S.you?.spd ?? 1) * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
     }
@@ -1886,6 +1917,11 @@ function drawPlayer(p: Drawn, now: number) {
   }
   ctx.globalAlpha = 1;
   if (flags & 128) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.55, px * 0.22, 0, 0, 7); ctx.strokeStyle = "#7cc4ff"; ctx.lineWidth = scale * 2; ctx.setLineDash([scale * 3, scale * 2]); ctx.lineDashOffset = now / 60; ctx.stroke(); ctx.setLineDash([]); }
+  // Stunned: stars turn over the head. Rooted: a chain round the feet. Silenced: a crossed-out mark. Bleeding: red drops.
+  if (flags & 256) for (let i = 0; i < 3; i++) { const an = now / 150 + (i * 2 * Math.PI) / 3; ctx.fillStyle = "#ffe066"; ctx.fillRect(sx + Math.cos(an) * px * 0.45 - scale, feet - px * 1.55 + Math.sin(an) * px * 0.14, scale * 2.5, scale * 2.5); }
+  if (flags & 512) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.5, px * 0.2, 0, 0, 7); ctx.strokeStyle = "#8a7a5c"; ctx.lineWidth = scale * 3; ctx.setLineDash([scale * 2, scale * 2]); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = "#3b2a4a"; ctx.lineWidth = scale; ctx.stroke(); }
+  if (flags & 1024) { const mx = sx + px * 0.5, my = feet - px * 1.5; ctx.fillStyle = "#3b2a4a"; ctx.beginPath(); ctx.arc(mx, my, scale * 4.5, 0, 7); ctx.fill(); ctx.strokeStyle = "#d9c2ff"; ctx.lineWidth = scale * 1.5; ctx.beginPath(); ctx.moveTo(mx - scale * 2.2, my - scale * 2.2); ctx.lineTo(mx + scale * 2.2, my + scale * 2.2); ctx.moveTo(mx + scale * 2.2, my - scale * 2.2); ctx.lineTo(mx - scale * 2.2, my + scale * 2.2); ctx.stroke(); }
+  if (flags & 2048) { ctx.fillStyle = "#ff3b52"; for (let i = 0; i < 3; i++) ctx.fillRect(sx + (i - 1) * px * 0.25, feet - px * (1.0 - ((now / 500 + i / 3) % 1) * 0.9), scale * 2, scale * 3); }
   if (flags & 32) { ctx.fillStyle = "#8fe07a"; for (let i = 0; i < 3; i++) ctx.fillRect(sx + Math.sin(now / 200 + i * 2) * px * 0.3, feet - px * (0.6 + ((now / 600 + i / 3) % 1)), scale * 2, scale * 2); }
 
   if (downed) {
@@ -2154,6 +2190,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
   $("#par").classList.toggle("late", spent > S.par);
   if (S.talking && !nearQuest()) openQuest(false);
+  $("#bar").classList.toggle("silenced", !!((myRow()?.[7] ?? 0) & 1024));
+  $("#bar").classList.toggle("stunned", !!((myRow()?.[7] ?? 0) & 256));
   // The roar of the Flame Thrower and the buzz of Zip Zap, for as long as you hold them.
   holdSound(S.chan === "flame" || S.chan === "zap" ? S.chan : null);
   // What the party is in the middle of.

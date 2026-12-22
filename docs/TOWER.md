@@ -402,3 +402,34 @@ the turned colours too.
 Checked: 196 tests pass; in a browser the story page, six staff styles side by side, a choke-point
 room and barrels were seen. Not checked closely on screen: the white flash and status washes (the
 shots were too crowded to tell), the lightning at full length, and any sound by ear.
+
+## Stuns, roots, silences, bleeds; slot odds; set wording (22 December 2026)
+
+**What a hit can leave behind** (`AIL`; lengths are for an ordinary enemy, an elite and a boss):
+- **Stun** (0.7 / 0.9 / 1.2 s): no moving, rolling or abilities. No second stun for 3 s after one ends.
+- **Root** (1.5 / 1.8 / 2.2 s): no walking or rolling; attacks still work.
+- **Silence** (2 / 2.5 / 3 s): only the basic attack works; a held spell is cut short.
+- **Bleed** (3 / 4 / 5 s): 2 damage a second, growing with the floor.
+
+A hit that is dodged or blocked by invulnerability leaves nothing. The Monk's Cleansing Palm removes
+root, silence, bleed and slow as well as poison.
+
+**Who does it.** Chargers (orc, hollow, chort) stun. Skeletons and wogols make you bleed. Necromancers
+silence. Cultists root. Four new elite traits (stunning, snaring, hexing, rending) put the same
+effects on any elite or champion, for longer. Bosses: the sweep now bleeds, and three new mechanics
+join the every-third-attack list: Stunning Roar (a ring round the boss), Grasping Chains (a circle
+under each player) and, for the caster bosses, Silencing Hex (a wide cone).
+
+On screen: stars over a stunned player, a chain at a rooted player's feet, a crossed mark for
+silence, red drops for a bleed, the word over their head when it lands, and greyed ability slots.
+
+**Slot machine.** Three of a kind now comes up on 28 spins in 100 (was 45): nothing 50%, two coins
+22%, then double gold 10%, health potion 6%, mana potion 5%, enchantment 4.5%, jackpot 1.7%, Lesser
+Blessing 0.8%.
+
+**Sets.** "Storm: wear two for…" confused players. A Legendary's card now has a box: the set's name,
+"A bonus for wearing Storm pieces together", what 2 pieces give, what 3 give, and "With this on you
+would wear 2 of 3", with the step you would reach marked green.
+
+Checked: 199 tests pass; the set box was looked at in a browser. Not checked on screen: the four
+effects on a player and the three new boss mechanics.

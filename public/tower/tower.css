@@ -314,3 +314,16 @@ button.lootcard:hover .choose { background: #ffd062; }
 #bag { width: min(100%, 940px); }
 .pack { align-items: start; }
 .lootcard > b:first-child { margin-top: 10px; }
+
+/* A Legendary's set, spelled out on its card. */
+.lootcard .setbox { display: grid; gap: 1px; margin: 2px 0; padding: 6px 10px; font-size: 13px; line-height: 1.3; background: color-mix(in srgb, var(--rc) 10%, #fff); border: 2px dashed color-mix(in srgb, var(--rc) 60%, #000); border-radius: 8px; }
+.lootcard .setbox b { font-size: 15px; color: color-mix(in srgb, var(--rc) 70%, #000); }
+.lootcard .setbox small { opacity: 0.8; }
+.lootcard .setbox span { padding-left: 18px; position: relative; }
+.lootcard .setbox span::before { content: ""; position: absolute; left: 2px; top: 6px; width: 7px; height: 7px; border: 2px solid var(--ink); border-radius: 50%; background: #fffaf0; }
+.lootcard .setbox span.on { font-weight: 700; } .lootcard .setbox span.on::before { background: var(--green); }
+.lootcard .setbox em { font-style: normal; font-weight: 700; margin-top: 2px; }
+.gearbuy .lootcard .setbox small, .gearbuy .lootcard .setbox em, .pack .lootcard .setbox small { display: none; }
+.gearbuy .lootcard .setbox, .pack .lootcard .setbox { font-size: 12px; padding: 3px 8px; }
+/* Silenced: every ability but the basic attack is greyed. Stunned: all of them. */
+#bar.silenced > :nth-child(n+2):nth-child(-n+5), #bar.stunned > :nth-child(-n+6) { filter: grayscale(1); opacity: 0.45; }
