@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, HIT_CAP, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1317,17 +1317,17 @@ describe("rewards for clearing rooms", () => {
     expect(makeItem(rng32(1), "wizard", "weapon", 2, 4).stats.some((x) => x[0] === "blade")).toBe(false);
   });
 
-  it("no enemy blow takes more than 60% of your health at once, and alone a stun passes sooner", () => {
+  it("the tower hits as hard as its numbers say: a heavy enough blow kills from full, and a stun lasts as long alone as in a party", () => {
     const t = inFight(1, 7, ["wizard"], 15);
     alone(t.w);
     const w = t.w as any;
-    t.p.hp = t.p.maxHp;
+    w.ail(t.p, "stun", 1);
+    expect(t.p.stunUntil - w.time).toBeCloseTo(1, 5);
+    t.p.stunUntil = 0; t.p.hp = t.p.maxHp;
+    const downs = t.p.stats.downs;
     t.w.telegraphs.push(w.newTelegraph({ shape: "circle", x: t.p.x, y: t.p.y, r: 3, dur: 0.05, dmg: 5000, src: 0, room: t.room.id }));
     t.step(3);
-    expect(t.p.state).toBe("alive");
-    expect(t.p.hp).toBeGreaterThanOrEqual(Math.floor(t.p.maxHp * (1 - HIT_CAP)));
-    w.ail(t.p, "stun", 1);
-    expect(t.p.stunUntil - w.time).toBeCloseTo(0.7, 5);
+    expect(t.p.stats.downs).toBe(downs + 1);
   });
 
   it("an elite's traits are sent to browsers so they can be named", () => {
@@ -1681,8 +1681,7 @@ describe("rewards for clearing rooms", () => {
     w.ail(p, "stun", 1); expect(p.stunUntil).toBe(until);
     // Bleed: damage each second for its length.
     const before = p.hp;
-    // Alone, everything passes 30% sooner, so ask for the longer one.
-    w.ail(p, "bleed", 3 / 0.7);
+    w.ail(p, "bleed", 3);
     t.step(Math.ceil(3.6 / TICK));
     expect(before - p.hp).toBeGreaterThanOrEqual(3 * Math.floor(w.scaleDmg(AIL.bleedDmg)));
     expect(before - p.hp).toBeLessThanOrEqual(4 * Math.ceil(w.scaleDmg(AIL.bleedDmg)));

@@ -150,9 +150,7 @@ const DOWN = { bleed: 15, less: 3, min: 6, reach: 1.5, revive: 2.5, hp: 0.3, cra
 /** Health a ghost returns with at the next floor. */
 const GHOST_HP = 0.5;
 /** Playing alone: more damage, and one free revive. */
-const SOLO = { dmg: 1.2, reviveHp: 0.4, ail: 0.7 };
-/** No single hit takes more than this share of a player's full health: nothing in the tower kills from full in one blow. */
-export const HIT_CAP = 0.6;
+const SOLO = { dmg: 1.2, reviveHp: 0.4 };
 /** Potions: a health potion heals 35%, a mana potion restores 50%; three of each at most. */
 export const POTION = { heal: 0.35, mana: 0.5, max: 3 };
 /** A Phoenix Feather gets you up once at this share of health. */
@@ -2420,9 +2418,6 @@ export class World {
     this.spawnWave(room, w);
   }
 
-  /** An enemy's blow, held to the most one hit may take from this player. */
-  private capped(p: Player, dmg: number) { return Math.min(dmg, p.maxHp * HIT_CAP); }
-
   /** What this enemy's attacks leave on a player: its kind's own effect, or an elite's or champion's trait, which lasts longer. */
   private ailOf(e: Enemy): { ail?: Ail; ailSecs?: number } {
     const trait = e.elite?.includes("stunning") ? "stun" : e.elite?.includes("snaring") ? "root" : e.elite?.includes("hexing") ? "silence" : e.elite?.includes("rending") ? "bleed" : undefined;
@@ -2433,8 +2428,6 @@ export class World {
   /** Leave a stun, root, silence or bleed on a player. A stun cannot follow a stun for a few seconds. */
   private ail(p: Player, kind: Ail, secs: number) {
     if (p.state !== "alive") return;
-    // Alone there is nobody to cover for you, so they pass sooner.
-    if (this.solo) secs *= SOLO.ail;
     if (kind === "stun") { if (this.time < p.stunSafe) return; p.stunUntil = this.time + secs; p.stunSafe = this.time + secs + AIL.stunSafe; }
     else if (kind === "root") p.rootUntil = Math.max(p.rootUntil, this.time + secs);
     else if (kind === "silence") p.silenceUntil = Math.max(p.silenceUntil, this.time + secs);
@@ -3014,7 +3007,7 @@ export class World {
       if (!this.inPlay(p) || this.time < p.touchSafe || Math.hypot(p.x - e.x, p.y - e.y) > def.r + TOUCH.reach) continue;
       any = true;
       p.touchSafe = this.time + TOUCH.safe;
-      if (this.hurt(p, this.capped(p, this.scaleDmg(def.dmg)), e.x, e.y, e) && p.state === "alive") {
+      if (this.hurt(p, this.scaleDmg(def.dmg), e.x, e.y, e) && p.state === "alive") {
         if (e.type === "slime") { p.poisonUntil = this.time + SLIMED.time; p.poisonNext = this.time + 1; }
         if (def.slow) this.slow(p, SLOWED.by, SLOWED.secs);
       }
@@ -3178,8 +3171,8 @@ export class World {
       if (holder) { t.x = holder.x; t.y = holder.y; }
       if (t.share || t.spread) {
         const inside = [...this.players.values()].filter((p) => this.inPlay(p) && Math.hypot(p.x - t.x, p.y - t.y) <= t.r);
-        if (t.share) for (const p of inside) this.hurt(p, this.capped(p, t.dmg / inside.length), t.x, t.y, e ?? null);
-        else if (inside.length >= 2) for (const p of inside) this.hurt(p, this.capped(p, t.dmg), t.x, t.y, e ?? null);
+        if (t.share) for (const p of inside) this.hurt(p, t.dmg / inside.length, t.x, t.y, e ?? null);
+        else if (inside.length >= 2) for (const p of inside) this.hurt(p, t.dmg, t.x, t.y, e ?? null);
         this.events.push({ k: "boom", id: t.id });
         continue;
       }
@@ -3200,7 +3193,7 @@ export class World {
           const along = dx * Math.cos(t.a) + dy * Math.sin(t.a), across = Math.abs(-dx * Math.sin(t.a) + dy * Math.cos(t.a));
           hit = along >= -0.2 && along <= t.l && across <= t.w / 2;
         }
-        const landed = hit && this.hurt(p, this.capped(p, t.dmg), t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null);
+        const landed = hit && this.hurt(p, t.dmg, t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null);
         if (landed && e && !e.boss && ENEMIES[e.type].slow) this.slow(p, SLOWED.by, SLOWED.secs);
         if (landed && t.ail) this.ail(p, t.ail, t.ailSecs ?? 1);
       }
