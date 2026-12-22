@@ -549,3 +549,19 @@ to 0.7. An elite that is also the molten kind bursts after 0.65 s (was 0.8).
 **Crusader.** Armour 40 to 28 and block chance 25% to 15%; health stays 150. On floor 1 that is
 about 19% off each hit instead of 26%, before gear. Shield Bash, which hits for half his armour,
 does a little less.
+
+## Fewer potions in chests; the wrong ability bar after a rejoin (22 December 2026)
+
+**Potions** (`POTION_LOOT`). A small chest and a gold chest used to hold a potion every time. Now
+they hold one 40% of the time, and it is a health potion 35% of those times (about one chest in
+seven), otherwise mana. A boss's chest always has a mana potion and has a health potion half the time.
+
+**Bug: Crusader abilities shown to a Wizard.** A player who reloaded the page, reconnected or joined
+while a run was going was sent the floor before the list of players, so the ability bar was built
+for the default class (Crusader) and never rebuilt. The abilities still worked as the real class;
+only the bar's pictures, names and the portrait were wrong. The server now sends who is who first,
+and the browser rebuilds the bar whenever the server names a different class.
+
+Checked: 209 tests pass. In a browser, a Wizard who reloaded mid-run showed "Sword, Shield Bash,
+Aegis, Smite, Justice Avatar" on the old code and "Icicle, Flame Thrower, Zip Zap, Blink, Eruption"
+on the new.
