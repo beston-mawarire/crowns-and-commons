@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
 import { lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
+import { QUEST } from "../src/tower/quests";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
@@ -800,7 +801,46 @@ describe("bosses", () => {
     expect(boss.pushUntil).toBe(0);
   });
 
-  it("every boss attack shows a warning for at least 0.8 seconds", () => {
+  it("every third boss attack is a mechanic: crossfire alone; cataclysm from phase 2; shared doom and chain spark with two players or more", () => {
+    const solo = bossFight(1, 3);
+    solo.p.invulnUntil = 1e9;
+    solo.boss.boss!.phase = 3;
+    const kinds = new Set<string>();
+    for (let i = 0; i < 2400; i++) { solo.step(1); for (const t of solo.w.telegraphs) { if (t.shape === "line" && t.w === 2.6) kinds.add("cross"); if (t.shape === "circle" && t.r === 10) kinds.add("nova"); if (t.share) kinds.add("stack"); if (t.spread) kinds.add("spread"); } }
+    expect([...kinds].sort()).toEqual(["cross", "nova"]);
+    expect(solo.boss.state).not.toBe("wind");
+    const duo = bossFight(2, 3);
+    const [a, b] = [...duo.w.players.values()];
+    const cast = (mech: string) => { (duo.w as any).rng = () => 0; duo.boss.boss!.count = 2; duo.boss.boss!.lastMech = ""; duo.boss.boss!.next = 0; duo.boss.state = "chase"; duo.boss.boss!.roarUntil = 0; void mech; };
+    // Shared Doom: the whole hit lands on one player alone, and is halved when a friend stands inside too.
+    const doom = (together: boolean) => {
+      duo.w.telegraphs.length = 0; a.hp = a.maxHp = 1000; b.hp = b.maxHp = 1000; a.invulnUntil = 0; b.invulnUntil = 0;
+      const t = (duo.w as any).newTelegraph({ shape: "circle", x: a.x, y: a.y, r: 3.6, dur: 0.1, dmg: 80, src: duo.boss.id, room: duo.boss.room, follow: a.id, share: true });
+      duo.w.telegraphs.push(t);
+      b.x = a.x + (together ? 1 : 9); b.y = a.y;
+      duo.boss.state = "rest"; duo.boss.until = 1e9;
+      duo.step(4);
+      return [1000 - a.hp, 1000 - b.hp];
+    };
+    void cast;
+    const [aloneHit, farHit] = doom(false);
+    const [sharedA, sharedB] = doom(true);
+    expect(farHit).toBe(0); expect(aloneHit).toBeGreaterThan(0);
+    expect(sharedA).toBeLessThan(aloneHit * 0.7); expect(sharedB).toBeGreaterThan(0);
+    // Chain Spark: a circle on each player hurts nobody apart, and both when they stand together. It follows its player.
+    const spark = (together: boolean) => {
+      duo.w.telegraphs.length = 0; a.hp = 1000; b.hp = 1000;
+      b.x = a.x + (together ? 1 : 9);
+      for (const q of [a, b]) duo.w.telegraphs.push((duo.w as any).newTelegraph({ shape: "circle", x: 0, y: 0, r: 3.4, dur: 0.1, dmg: 20, src: duo.boss.id, room: duo.boss.room, follow: q.id, spread: true }));
+      duo.step(4);
+      return [1000 - a.hp, 1000 - b.hp];
+    };
+    expect(spark(false)).toEqual([0, 0]);
+    const close = spark(true);
+    expect(close[0]).toBeGreaterThan(0); expect(close[1]).toBeGreaterThan(0);
+  });
+
+  it("every boss attack shows a warning for at least 0.6 seconds", () => {
     for (let seed = 1; seed <= 6; seed++) {
       const { w, p, step, boss } = bossFight(1, seed);
       p.invulnUntil = 1e9;
@@ -808,7 +848,7 @@ describe("bosses", () => {
       const seen = new Set<number>();
       for (let i = 0; i < 600; i++) {
         step(1);
-        for (const t of w.telegraphs) if (t.shape !== "portal" && !seen.has(t.id)) { seen.add(t.id); expect(t.dur).toBeGreaterThanOrEqual(0.8); }
+        for (const t of w.telegraphs) if (t.shape !== "portal" && !seen.has(t.id)) { seen.add(t.id); expect(t.dur).toBeGreaterThanOrEqual(0.6); }
       }
       expect(seen.size).toBeGreaterThanOrEqual(4);
     }
@@ -1042,6 +1082,140 @@ describe("rewards for clearing rooms", () => {
     const a = new World(99, 1, 0), b = new World(99, 1, 0);
     expect(JSON.stringify(a.floor.rooms)).toBe(JSON.stringify(b.floor.rooms));
     expect(a.rewards).toEqual(b.rewards);
+  });
+
+  it("quests: a giver's room on some floors; potions, the adventurer, the hunter and the test of faith each pay as promised", () => {
+    const rooms = Array.from({ length: 300 }, (_, i) => makeFloor(i + 1, 3)).filter((f) => f.quest).length / 300;
+    expect(rooms).toBeGreaterThan(0.35); expect(rooms).toBeLessThan(0.65);
+    expect(makeFloor(5, 1).quest).toBeNull();
+    const make = (kind: string, classes: ClassId[] = ["crusader"], floorNo = 2) => {
+      let seed = 1;
+      while (!makeFloor(seed, floorNo).quest) seed++;
+      const w = new World(seed, floorNo, 0);
+      classes.forEach((c, i) => w.addPlayer("p" + i, "P" + i, c));
+      w.step(50);
+      const q = w.quest!;
+      Object.assign(q, { kind, need: kind === "potions" ? 3 : kind === "adventurer" ? 3 : 0, accepted: false, done: false, given: 0 });
+      const p = w.players.get("p0")!;
+      p.x = q.x + 1; p.y = q.y;
+      return { w, q, p };
+    };
+    // The wounded healer: three potions for a solo player, then a piece of Rare gear or better.
+    const heal = make("potions");
+    heal.p.potions = 2;
+    heal.w.questAct("p0"); heal.w.questAct("p0"); heal.w.questAct("p0");
+    expect(heal.q.given).toBe(2); expect(heal.p.pending.length).toBe(0);
+    heal.p.potions = 1; heal.w.questAct("p0");
+    expect(heal.q.done).toBe(true);
+    expect(heal.p.pending[0].cards.length).toBe(1);
+    expect((heal.p.pending[0].cards[0] as any).item.rarity).toBeGreaterThanOrEqual(2);
+    heal.p.x += 20; heal.w.questAct("p0"); // too far away, and done anyway
+    expect(heal.p.pending.length).toBe(1);
+    // The solo adventurer: three payments; found again only on a higher level, and then it is a Legendary or nothing.
+    const adv = make("adventurer");
+    adv.p.gold = adv.q.cost * 2;
+    adv.w.questAct("p0"); adv.w.questAct("p0"); adv.w.questAct("p0");
+    expect(adv.q.given).toBe(2); expect(adv.p.gold).toBe(0); expect(adv.w.run.adv).toBe(0);
+    adv.p.gold = adv.q.cost; adv.w.questAct("p0");
+    expect(adv.q.done).toBe(true); expect(adv.w.run.adv).toBe(2);
+    let lived = 0, died = 0;
+    for (let seed = 1; seed < 80; seed++) {
+      if (!makeFloor(seed, 7).quest) continue;
+      const w = new World(seed, 7, 0);
+      const p = w.addPlayer("p0", "A", "wizard");
+      w.run.adv = 2;
+      w.step(50);
+      expect(w.quest!.kind).toBe("advBack");
+      p.x = w.quest!.x; p.y = w.quest!.y + 1;
+      w.questAct("p0");
+      expect(w.run.advDone).toBe(true);
+      if (w.quest!.alive) { lived++; expect((p.pending[0].cards[0] as any).item.rarity).toBe(3); } else { died++; expect(p.pending.length).toBe(0); }
+    }
+    expect(lived).toBeGreaterThan(5); expect(died).toBeGreaterThan(5);
+    // The hunter: tusks only from elites and champions, three of them; a Ranger is paid a Legendary bow and the rest gold.
+    const hunt = make("hunter", ["ranger", "monk"]);
+    hunt.w.questAct("p0");
+    expect(hunt.w.run.hunter).toBe(1);
+    const room = hunt.w.floor.rooms.find((r) => r.kind === "combat")!;
+    const kill = (elite: boolean) => { const e = (hunt.w as any).spawnEnemy("goblin", room.x + 3, room.y + 3, room.id, elite ? ["swift"] : undefined); (hunt.w as any).killEnemy(e, hunt.p); };
+    kill(false); expect(hunt.w.run.tusks).toBe(0);
+    kill(true); kill(true); kill(true); kill(true);
+    expect(hunt.w.run.tusks).toBe(3);
+    Object.assign(hunt.q, { kind: "hunterBack", accepted: false });
+    const monk = hunt.w.players.get("p1")!, gold = monk.gold;
+    hunt.w.questAct("p0");
+    expect(hunt.w.run.hunter).toBe(2);
+    expect((hunt.p.pending.at(-1)!.cards[0] as any).item).toMatchObject({ slot: "weapon", rarity: 3 });
+    expect(monk.gold).toBeGreaterThan(gold);
+    // The test of faith: only with a Monk in the party; a health potion breaks it; two floors without one buffs the Monk.
+    const none = make("faith", ["crusader"]);
+    none.w.questAct("p0"); expect(none.w.run.faith).toBeNull();
+    const pass = (drink: boolean) => {
+      const t = make("faith", ["monk", "crusader"]);
+      t.w.questAct("p0");
+      expect(t.w.run.faith).toEqual({ until: 4, broken: false });
+      const before = t.p.st.ability, friend = t.w.players.get("p1")!, purse = friend.gold;
+      if (drink) { friend.hp = 5; friend.potions = 1; t.w.potion("p1"); }
+      (t.w as any).nextFloor(); expect(t.w.run.faith === null).toBe(false);
+      (t.w as any).nextFloor();
+      return { gain: t.p.st.ability - before, paid: friend.gold - purse >= QUEST.faith.gold, done: t.w.run.faithDone };
+    };
+    expect(pass(false)).toMatchObject({ gain: QUEST.faith.bonus, paid: true, done: true });
+    expect(pass(true)).toMatchObject({ gain: 0, done: false });
+  });
+
+  it("an escort follows you, sits in the middle of a fight where enemies go for them, and pays at the lift; if they die the quest fails", () => {
+    const make = () => {
+      let seed = 1;
+      while (!makeFloor(seed, 2).quest) seed++;
+      const w = new World(seed, 2, 0);
+      const p = w.addPlayer("p0", "A", "crusader");
+      let ms = 0;
+      const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
+      step(1);
+      Object.assign(w.quest!, { kind: "escort", accepted: false });
+      p.x = w.quest!.x + 1; p.y = w.quest!.y;
+      w.questAct("p0");
+      return { w, p, step };
+    };
+    const t = make();
+    expect(t.w.escort).not.toBeNull();
+    // Following: walk away inside the quest room and they close the gap.
+    const room = t.w.floor.rooms[t.w.quest!.room];
+    t.p.x = room.x + 2; t.p.y = room.y + room.h - 2;
+    t.step(60);
+    expect(Math.hypot(t.w.escort!.x - t.p.x, t.w.escort!.y - t.p.y)).toBeLessThan(2.2);
+    // In a fight they make for the middle, and enemies that reach them bite.
+    const fight = t.w.floor.rooms.find((r) => r.kind === "combat")!;
+    t.p.x = fight.x + fight.w / 2 + 4; t.p.y = fight.y + fight.h / 2 + 3; t.p.invulnUntil = 1e9;
+    t.step(3);
+    expect(t.w.escort!.room).toBe(fight.id);
+    for (let i = 0; i < 80; i++) { t.step(1); t.w.enemies.length = 0; }
+    expect(Math.hypot(t.w.escort!.x - (fight.x + fight.w / 2), t.w.escort!.y - (fight.y + fight.h / 2))).toBeLessThan(1.5);
+    const full = t.w.escort!.maxHp;
+    const slime = (t.w as any).spawnEnemy(LEVEL_FOES[0].small, t.w.escort!.x + 0.5, t.w.escort!.y, fight.id);
+    slime.sieger = true;
+    t.step(60);
+    expect(t.w.escort!.hp).toBeLessThan(full);
+    // At the lift, with no fight on, everyone is paid.
+    t.w.locked.clear(); t.w.enemies.length = 0; (t.w as any).waves.clear(); t.w.escort!.room = -1;
+    const lift = t.w.floor.elevator, gold = t.p.gold;
+    t.w.escort!.x = lift.x + 1; t.w.escort!.y = lift.y; t.p.x = lift.x + 1.5; t.p.y = lift.y + 6;
+    t.step(2);
+    expect(t.w.quest!.done).toBe(true);
+    expect(t.p.gold).toBeGreaterThan(gold);
+    expect(t.p.pending.length).toBe(1);
+    // Killed, the quest fails and pays nothing.
+    const sad = make();
+    sad.w.escort!.hp = 1; sad.w.escort!.room = fight.id;
+    const sf = sad.w.floor.rooms.find((r) => r.kind === "combat")!;
+    sad.w.escort!.room = sf.id; sad.w.escort!.x = sf.x + 4; sad.w.escort!.y = sf.y + 4;
+    const biter = (sad.w as any).spawnEnemy(LEVEL_FOES[0].small, sf.x + 4.5, sf.y + 4, sf.id);
+    biter.sieger = true;
+    sad.p.x = sf.x + 8; sad.p.y = sf.y + 8; sad.p.invulnUntil = 1e9;
+    sad.step(80);
+    expect(sad.w.escort).toBeNull();
+    expect(sad.w.quest!.failed).toBe(true);
   });
 
   it("Mythics: only on Level 3, a Legendary with a second power; the vault after a herald there offers three to choose from", () => {
