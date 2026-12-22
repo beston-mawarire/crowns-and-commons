@@ -2,9 +2,9 @@
 // Keyboard and mouse only. The server decides what happens; this file moves your own
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
-import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, type Floor } from "../../src/tower/floor";
-import { ABILITIES, ABILITY, CLASSES, ENEMY_TYPES, POTION, ROLL, type AbilityId } from "../../src/tower/sim";
-import { atlasReady, frame, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
+import { blocked, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
+import { ABILITY, CLASSES, CLASS_IDS, FLAME, FOCUS, POTION, ROLL, SHOP, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
@@ -19,17 +19,63 @@ const INTERP_MS = 100;
 const INPUT_HZ = 15;
 /** Seat colours: banner red, royal blue, leaf green, gold. */
 const COLOURS = ["#d94b3d", "#3a6fd8", "#4faa55", "#f2b33d"];
-const ENEMY_SPRITE = ["goblin", "masked_orc", "orc_shaman"];
-const ENEMY_RADIUS = [0.4, 0.45, 0.4];
-/** Milliseconds between sword swings while the button is held: a touch over the server's 0.6 s. */
-const SWING_MS = ABILITY.basic.cd * 1000 + 20;
 
-interface Seat { id: string; name: string; cls: string; here: boolean }
-type PRow = [string, number, number, number, number, number, number, number, number, number];
-type ERow = [number, number, number, number, number, number, number];
+/** How each class looks: its sprite, the corner of that sprite in the tile sheet, and its weapon. */
+const CLASS_ART: Record<ClassId, { sprite: string; x: number; y: number; weapon: string; weaponScale: number }> = {
+  crusader: { sprite: "knight_m", x: 128, y: 100, weapon: "weapon_knight_sword", weaponScale: 0.75 },
+  monk: { sprite: "dwarf_m", x: 128, y: 292, weapon: "weapon_spear", weaponScale: 0.8 },
+  ranger: { sprite: "elf_m", x: 128, y: 36, weapon: "weapon_bow", weaponScale: 0.7 },
+  wizard: { sprite: "wizzard_m", x: 128, y: 164, weapon: "weapon_red_magic_staff", weaponScale: 0.75 },
+};
+/** How each enemy looks, in the order of ENEMY_TYPES: sprite, body radius in tiles, zoom, and whether it has separate idle and run frames. */
+const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
+  { sprite: "goblin", r: 0.4, zoom: 1, two: true },
+  { sprite: "masked_orc", r: 0.45, zoom: 1, two: true },
+  { sprite: "orc_shaman", r: 0.4, zoom: 1, two: true },
+  { sprite: "swampy", r: 0.42, zoom: 1, two: false },
+  { sprite: "tiny_slug", r: 0.3, zoom: 1, two: false },
+  { sprite: "ogre", r: 1.0, zoom: 1.3, two: true },
+  { sprite: "orc_warrior", r: 0.8, zoom: 2.1, two: true },
+  { sprite: "orc_shaman", r: 0.8, zoom: 2.3, two: true },
+];
+/** Colours of damage numbers: plain, critical, poison, bleed, burn, cold, lightning. */
+const TINTS = ["#ffffff", "#ffe066", "#8fe07a", "#ff9aa8", "#ffb04a", "#a9e4ff", "#d9c2ff"];
+/** Speed and reach of the shots this browser draws ahead of the server's word. */
+const SHOT: Record<string, { speed: number; range: number }> = { shot: { speed: 20, range: 10 }, venom: { speed: 20, range: 10 }, icicle: { speed: 16, range: 11 }, focus: { speed: FOCUS.speed, range: FOCUS.range } };
+/** A picture for each ability, drawn in a 24 x 24 box. */
+const ICON: Record<AbilityId, string> = {
+  swing: "M19 3l2 2-10 10-3 1 1-3z M7 13l4 4-2 2-1-1-3 3-2-2 3-3-1-1z",
+  bash: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z M12 6v12 M7 11h10",
+  aegis: "M3 19a9 9 0 0118 0z M12 3v4 M5 6l2 3 M19 6l-2 3",
+  smite: "M13 2L5 13h5l-2 9 9-12h-5z",
+  avatar: "M3 18l-1-10 5 4 5-8 5 8 5-4-1 10z M3 21h18",
+  staff: "M5 21L19 3 M8 14l3 3 M14 6l3 3",
+  sanctuary: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 8v8 M8 12h8",
+  mend: "M12 21C5 15 3 12 3 8.5 3 6 5 4 7.5 4 9.5 4 11 5 12 6.5 13 5 14.5 4 16.5 4 19 4 21 6 21 8.5 21 12 19 15 12 21z",
+  palm: "M7 21v-8L5 9l2-1 2 3V4h2v6h1V3h2v7h1V5h2v9c0 4-2 7-6 7z",
+  resurrect: "M12 3a4 4 0 014 4c0 2-2 3-3 3h5v3h-5v9h-2v-9H6v-3h5c-1 0-3-1-3-3a4 4 0 014-4z",
+  shot: "M4 20L18 6 M13 5h6v6 M4 20l1-5 M4 20l5-1",
+  venom: "M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z",
+  backflip: "M20 12a8 8 0 11-12-6.9 M8 10V5H3",
+  traps: "M2 20l4-10 3 10 3-12 3 12 3-10 4 10z",
+  focus: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 9a3 3 0 100 6 3 3 0 000-6z M12 1v5 M12 18v5 M1 12h5 M18 12h5",
+  icicle: "M12 2l5 8-5 12-5-12z M7 10h10",
+  flame: "M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-4 3-7 1 2 2 2 3 2-1-3 0-5 0-7z",
+  zap: "M3 12l4-5 4 8 4-8 3 5h3",
+  blink: "M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2z",
+  eruption: "M3 21l6-10h6l6 10z M12 2v5 M7 4l2 4 M17 4l-2 4",
+};
+const KEYS = ["LMB", "RMB", "Q", "E", "R"];
+
+interface Seat { id: string; name: string; cls: ClassId; here: boolean }
+type PRow = [string, number, number, number, number, number, number, number, number, number, number, number];
+type ERow = [number, number, number, number, number, number, number, number];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
-interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; gone?: number }
+interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number }
+interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number }
+interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number }
 interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt"; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean }
+interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
   code: "",
@@ -48,33 +94,49 @@ const S = {
   floor: null as Floor | null,
   map: null as HTMLCanvasElement | null,
   floorNo: 1,
-  lastFloor: 4,
+  lastFloor: 5,
   ms0: 0,
   rooms: [] as number[],
+  /** Rooms whose doors are shut: fights, and a reward room behind a living boss. */
   locked: new Set<number>(),
   seen: new Set<number>(),
   doorTiles: new Map<number, [number, number][]>(),
   // The fight
   snaps: [] as Snap[],
   tgs: new Map<number, Tg>(),
-  zones: new Map<number, { x: number; y: number; r: number; ms0: number; dur: number }>(),
+  zones: new Map<number, Zone>(),
+  traps: new Map<number, { x: number; y: number }>(),
+  shots: [] as Shot[],
   fx: [] as Fx[],
-  you: null as null | { e: number; mana: number; pot: number; chest: number; solo: number; cd: number[]; roll: number; at: number },
+  boss: null as null | { id: number; name: string },
+  swings: new Map<string, number>(),
+  you: null as null | { e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
+  cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
-  rollUntil: 0, rollDx: 0, rollDy: 0, lastRoll: 0,
-  lastSwing: 0, swingAt: 0, lastCast: {} as Record<string, number>,
+  rollUntil: 0, lastRoll: 0,
+  /** A quick move the browser makes by itself: a roll, the Monk's palm, the Ranger's flip. */
+  dash: { dx: 0, dy: 0, v: 0, until: 0 },
+  lastBasic: 0, swingAt: 0, lastCast: {} as Record<string, number>,
+  /** Slots (0 to 4) whose key or button is down. */
+  held: new Set<number>(),
+  chan: null as AbilityId | null,
+  charge: null as null | { k: AbilityId; t0: number },
   hurtAt: 0, shake: 0,
   keys: new Set<string>(),
-  mouse: { x: 0, y: 0, left: false },
+  mouse: { x: 0, y: 0 },
   bigMap: false,
   /** The Esc menu is open. The fight does not stop for it. */
   menu: false,
+  shop: false,
 };
 
 const serverNow = () => Date.now() + S.offset;
 const seatIndex = (id: string) => Math.max(0, S.seats.findIndex((s) => s.id === id));
+const classOf = (id: string): ClassId => S.seats.find((s) => s.id === id)?.cls ?? "crusader";
 const myRow = () => S.snaps.at(-1)?.p.get(S.me);
+const kit = () => CLASSES[S.cls].kit;
+const fighting = () => S.rooms.some((s) => s === 1);
 
 // ---------- screens ----------
 
@@ -93,15 +155,25 @@ function toast(text: string) {
 
 const fmtTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const hero = (cls: ClassId, extra = "") => `<span class="hero ${extra}" style="--x:${CLASS_ART[cls].x};--y:${CLASS_ART[cls].y}"></span>`;
 
 function renderLobby() {
   const over = S.phase === "over" && S.result;
+  const mine = S.seats.find((s) => s.id === S.me);
+  if (mine) S.cls = mine.cls;
   $("#roomcode").textContent = S.code;
   $("#seats").innerHTML = [0, 1, 2, 3].map((i) => {
     const s = S.seats[i];
-    if (!s) return `<li class="seat empty"><span class="hero ghosted" style="--x:128;--y:100"></span><b>Open place</b><small>Send a friend the link</small></li>`;
-    return `<li class="seat" style="--c:${COLOURS[i]}"><span class="hero bob" style="--x:128;--y:100"></span><b>${esc(s.name)}${s.id === S.me ? " (you)" : ""}</b><small>${s.here ? "Crusader" : "Away"}</small></li>`;
+    if (!s) return `<li class="seat empty">${hero("crusader", "ghosted")}<b>Open place</b><small>Send a friend the link</small></li>`;
+    return `<li class="seat" style="--c:${COLOURS[i]}">${hero(s.cls, "bob")}<b>${esc(s.name)}${s.id === S.me ? " (you)" : ""}</b><small>${s.here ? CLASSES[s.cls].name : "Away"}</small></li>`;
   }).join("");
+  $("#classes").innerHTML = CLASS_IDS.map((c) => {
+    const def = CLASSES[c];
+    return `<button class="classcard${c === S.cls ? " on" : ""}" data-cls="${c}" aria-pressed="${c === S.cls}">${hero(c)}<b>${def.name}</b><small>${def.role}</small>
+      <span class="kitline">${def.kit.slice(1).map((k) => ABILITY[k].name).join(", ")}</span></button>`;
+  }).join("");
+  for (const b of document.querySelectorAll<HTMLElement>("#classes .classcard")) b.onclick = () => { store.set("tower:class", b.dataset.cls!); send({ t: "class", cls: b.dataset.cls }); };
+  $("#keys").innerHTML = keyList();
   $("#start").textContent = over ? "Climb again" : S.seats.length > 1 ? `Start the climb with ${S.seats.length} players` : "Start the climb alone";
   const res = $("#result");
   res.hidden = !over;
@@ -109,9 +181,18 @@ function renderLobby() {
     const r = S.result;
     res.innerHTML = `<h2>${r.how === "won" ? "The tower is yours" : r.how === "left" ? "The climb was called off" : "The party fell"}</h2>
       <p>${r.how === "won" ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `You reached floor ${r.floor} of ${S.lastFloor} in ${fmtTime(r.ms)}.`}</p>
-      <table><tr><th></th><th>Damage</th><th>Kills</th><th>Soaked</th><th>Downs</th><th>Revives</th></tr>
-      ${r.players.map((p: any) => `<tr><td>${esc(p.name)}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.taken}</td><td>${p.downs}</td><td>${p.revives}</td></tr>`).join("")}</table>`;
+      <table><tr><th></th><th>Damage</th><th>Kills</th><th>Healed</th><th>Soaked</th><th>Downs</th><th>Revives</th><th>Gold</th></tr>
+      ${r.players.map((p: any) => `<tr><td>${esc(p.name)}, ${CLASSES[p.cls as ClassId]?.name ?? ""}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.healed ?? 0}</td><td>${p.taken}</td><td>${p.downs}</td><td>${p.revives}</td><td>${p.gold ?? 0}</td></tr>`).join("")}</table>`;
   }
+}
+
+/** The keys for your class, as a list. */
+function keyList() {
+  const k = kit();
+  const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
+    ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+  return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
 // ---------- the connection ----------
@@ -122,7 +203,7 @@ function connect() {
   ws.onopen = () => {
     S.retry = 0;
     $("#lost").hidden = true;
-    send({ t: "hello", token: store.get("tower:token:" + S.code), name: store.get("tower:name") || "" });
+    send({ t: "hello", token: store.get("tower:token:" + S.code), name: store.get("tower:name") || "", cls: store.get("tower:class") || "crusader" });
     S.bestRtt = Infinity;
     for (let i = 0; i < 3; i++) setTimeout(ping, i * 250);
   };
@@ -153,7 +234,9 @@ function onMessage(m: any) {
     S.version = m.version;
   } else if (m.t === "lobby") {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
-    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); }
+    const mine = S.seats.find((s) => s.id === S.me);
+    if (mine) S.cls = mine.cls;
+    if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); }
   } else if (m.t === "floor") {
     loadFloor(m);
   } else if (m.t === "error") {
@@ -168,11 +251,13 @@ function loadFloor(m: any) {
   S.map = paintFloor(S.floor);
   S.floorNo = m.no; S.lastFloor = m.last; S.ms0 = m.ms0;
   S.rooms = m.rooms;
-  S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 ? [i] : [])));
-  S.seen = new Set(S.rooms.flatMap((s, i) => (s ? [i] : [])));
-  S.snaps = []; S.tgs.clear(); S.zones.clear(); S.fx = [];
+  S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
+  S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
+  S.snaps = []; S.tgs.clear(); S.zones.clear(); S.traps.clear(); S.shots = []; S.fx = [];
   for (const t of m.tg) S.tgs.set(t.id, t);
   for (const z of m.zones) S.zones.set(z.id, z);
+  for (const t of m.traps) S.traps.set(t.id, t);
+  S.boss = m.boss;
   S.doorTiles.clear();
   S.floor.door.forEach((room, i) => {
     if (room < 0) return;
@@ -181,36 +266,57 @@ function loadFloor(m: any) {
   });
   // Where we stand comes from the server in a moment; until then, send nothing.
   S.x = S.floor.spawn.x; S.y = S.floor.spawn.y; S.epoch = 0;
+  S.held.clear(); S.chan = null; S.charge = null;
+  buildBar();
+  openShop(false);
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
-  $("#banner").textContent = `Floor ${m.no}`;
-  $("#banner").classList.remove("go");
-  void $("#banner").offsetWidth;
-  $("#banner").classList.add("go");
+  banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
+}
+
+function banner(text: string) {
+  const el = $("#banner");
+  el.textContent = text;
+  el.classList.remove("go");
+  void el.offsetWidth;
+  el.classList.add("go");
 }
 
 function onSnapshot(m: any) {
   const c = m.c;
   const snap: Snap = { ms: c.ms, p: new Map(c.p.map((r: PRow) => [r[0], r])), e: new Map(c.e.map((r: ERow) => [r[0], r])), ev: [], el: c.el, done: false };
   for (const ev of c.ev) {
-    // Warnings and doors are shown at once. Hits wait until the picture catches up with them.
+    // Warnings, doors and shots are shown at once. Hits wait until the picture catches up with them.
     if (ev.k === "tg") { S.tgs.set(ev.id, ev); if (ev.s !== "portal") sfx("warn", 0.12, 1.6); }
     else if (ev.k === "tgx") S.tgs.delete(ev.id);
     else if (ev.k === "zone") S.zones.set(ev.id, ev);
-    else if (ev.k === "room") {
+    else if (ev.k === "pulse") { const z = S.zones.get(ev.id); if (z) z.pulse = performance.now(); }
+    else if (ev.k === "trap") S.traps.set(ev.id, ev);
+    else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); S.traps.delete(ev.id); }
+    else if (ev.k === "pj") {
+      // Our own shot is already on screen; this only tells us which one it is.
+      const own = ev.o === S.me ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
+      if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range });
+    } else if (ev.k === "pjx") {
+      const i = S.shots.findIndex((s) => s.id === ev.id);
+      if (i >= 0) { S.shots.splice(i, 1); S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: performance.now(), life: 200 }); }
+    } else if (ev.k === "room") {
+      const was = S.rooms[ev.id];
       S.rooms[ev.id] = ev.s;
-      S.seen.add(ev.id);
+      if (ev.s === 1 || ev.s === 2) S.seen.add(ev.id);
       if (ev.s === 1) { S.locked.add(ev.id); sfx("lock", 0.8); toast("The doors slam shut!"); }
-      else if (S.locked.delete(ev.id)) { sfx("open", 0.8); toast("Room cleared"); }
-    } else snap.ev.push(ev);
+      else if (S.locked.delete(ev.id)) { sfx("open", 0.8); toast(was === 3 ? "The way on is open" : "Room cleared"); }
+    } else if (ev.k === "boss") { S.boss = { id: ev.id, name: ev.name }; banner(ev.name); sfx("smite", 0.7, 0.5); }
+    else snap.ev.push(ev);
   }
   S.snaps.push(snap);
   while (S.snaps.length > 40) S.snaps.shift();
   if (m.y) {
     S.you = { ...m.y, at: performance.now() };
     for (const ev of m.y.ev) {
-      if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; }
-      else if (ev.k === "loot") { sfx("loot"); toast("A health potion! Press 1 to drink it."); }
+      if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
+      else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
+      else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
     }
     if (!S.epoch) {
       // Coming back to a run under way: start from where the server has us.
@@ -218,35 +324,64 @@ function onSnapshot(m: any) {
       const row = snap.p.get(S.me);
       if (row) { S.x = row[1]; S.y = row[2]; }
     }
+    if (S.shop) renderShop();
   }
 }
 
 /** Things that happened, shown when the picture reaches the moment they happened. */
 function playEvent(ev: any, now: number) {
+  const where = (id: string): [number, number] => {
+    const row = S.snaps.at(-1)?.p.get(id);
+    return id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : [0, 0];
+  };
+  const name = (id: string) => S.seats.find((s) => s.id === id)?.name ?? "A friend";
   if (ev.k === "dmg") {
-    S.fx.push({ kind: "num", x: ev.x, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: ev.c ? "#ffe066" : "#ffffff", big: !!ev.c });
-    sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
+    S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
+    if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
   } else if (ev.k === "die") {
     S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 });
     sfx("die", 0.4);
   } else if (ev.k === "hurt") {
-    const row = S.snaps.at(-1)?.p.get(ev.id);
-    const [x, y] = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : [0, 0];
-    S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 800, text: (ev.b ? "Blocked " : "") + ev.n, colour: "#ff6b5a", big: ev.id === S.me });
-    if (ev.id === S.me) { S.hurtAt = now; S.shake = 6; sfx("hurt", 0.7); }
+    const [x, y] = where(ev.id);
+    S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 800, text: (ev.b ? "Blocked " : "") + ev.n, colour: ev.p ? "#8fe07a" : "#ff6b5a", big: ev.id === S.me && !ev.p });
+    if (ev.id === S.me && !ev.p) { S.hurtAt = now; S.shake = 6; sfx("hurt", 0.7); }
   } else if (ev.k === "dodge" || ev.k === "safe") {
-    const row = S.snaps.at(-1)?.p.get(ev.id);
-    const [x, y] = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : [0, 0];
+    const [x, y] = where(ev.id);
     S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 700, text: ev.k === "dodge" ? "Dodged" : "Safe", colour: "#9fe6ff" });
-  } else if (ev.k === "cast") {
+  } else if (ev.k === "mend") {
+    const [x, y] = where(ev.id);
+    S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 800, text: "+" + ev.n, colour: "#7be08a" });
+  } else if (ev.k === "cure") {
+    const [x, y] = where(ev.id);
+    S.fx.push({ kind: "num", x, y: y - 1.4, t0: now, life: 800, text: "Cured", colour: "#7be08a" });
+  } else if (ev.k === "burst") {
+    S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
+    if (ev.c === 4) { sfx("bash", 0.7, 0.6); S.shake = Math.max(S.shake, 4); }
+  } else if (ev.k === "phase") {
+    S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 700, r: 6, colour: "#ff5a3c" });
+    S.shake = 8; sfx("smite", 0.8, 0.45);
+    toast(ev.n === 3 ? "It is furious!" : "It grows angrier!");
+  } else if (ev.k === "bossdead") { S.boss = null; banner("Victory!"); sfx("loot", 0.9, 0.7); }
+  else if (ev.k === "cast") {
+    const mine = ev.id === S.me;
     if (ev.a === "smite") { S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }); sfx("smite", 0.6); }
-    else if (ev.a === "aegis") sfx("aegis", 0.6);
+    else if (ev.a === "aegis" || ev.a === "sanctuary") sfx("aegis", 0.6);
     else if (ev.a === "avatar") { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 500, r: 10, colour: "#f2b33d" }); sfx("smite", 0.5, 0.6); }
-    else if (ev.id !== S.me) { S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: ev.a === "bash" ? 0.79 : 0.87, r: ev.a === "bash" ? 2.2 : 1.9 }); sfx(ev.a === "bash" ? "bash" : "swing", 0.3); }
+    else if (ev.a === "resurrect" || ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
+    else if (ev.a === "blink") S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 });
+    else if (!mine && (ev.a === "swing" || ev.a === "bash" || ev.a === "staff")) {
+      S.swings.set(ev.id, now);
+      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: ev.a === "bash" ? 0.79 : 0.9, r: ev.a === "swing" ? 1.9 : 2.2 });
+      sfx(ev.a === "bash" ? "bash" : "swing", 0.3);
+    } else if (!mine && (ev.a === "shot" || ev.a === "venom" || ev.a === "icicle" || ev.a === "focus")) sfx("swing", 0.25, 1.5);
   } else if (ev.k === "roll") { if (ev.id !== S.me) sfx("roll", 0.3); }
-  else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${S.seats.find((s) => s.id === ev.id)?.name ?? "A friend"} is down! Stand next to them.`);
-  else if (ev.k === "up") { sfx("loot", 0.5, 1.4); if (ev.id === S.me) toast("Back on your feet!"); }
-  else if (ev.k === "heal") sfx("loot", 0.4, 1.6);
+  else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
+  else if (ev.k === "up") {
+    sfx("loot", 0.5, 1.4);
+    const [x, y] = where(ev.id);
+    S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.6, colour: "#f2b33d" });
+    if (ev.id === S.me) toast(ev.why === "feather" ? "Your Phoenix Feather burns up. Back on your feet!" : ev.why === "solo" ? "Your one free revive. Careful now!" : "Back on your feet!");
+  } else if (ev.k === "heal") sfx("loot", 0.4, 1.6);
 }
 
 // ---------- keys and mouse ----------
@@ -259,8 +394,6 @@ function resize() {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.floor(innerWidth * dpr);
   canvas.height = Math.floor(innerHeight * dpr);
-  // About 17 tiles from top to bottom, at a whole-number zoom so the pixels stay crisp.
-  scale = Math.max(2, Math.round(canvas.height / (T * 17)));
 }
 addEventListener("resize", resize);
 
@@ -268,50 +401,53 @@ const tilePx = () => T * scale;
 let camX = 0, camY = 0;
 const toScreen = (x: number, y: number): [number, number] => [(x - camX) * tilePx() + canvas.width / 2, (y - camY) * tilePx() + canvas.height / 2];
 const toWorld = (sx: number, sy: number): [number, number] => [(sx - canvas.width / 2) / tilePx() + camX, (sy - canvas.height / 2) / tilePx() + camY];
+const KEY_SLOT: Record<string, number> = { q: 2, e: 3, r: 4 };
 
 addEventListener("keydown", (e) => {
   if ($("#game").hidden || e.repeat) return;
   const k = e.key.toLowerCase();
-  if (k === "escape") { e.preventDefault(); return openMenu(!S.menu); }
+  if (k === "escape") { e.preventDefault(); if (S.shop) return openShop(false); return openMenu(!S.menu); }
   if (S.menu) return;
   if (k === "tab") { e.preventDefault(); S.bigMap = true; return; }
   if (k === " ") { e.preventDefault(); tryRoll(); return; }
   S.keys.add(k);
-  if (k === "q") tryCast("aegis");
-  else if (k === "e") tryCast("smite");
-  else if (k === "r") tryCast("avatar");
-  else if (k === "1") send({ t: "pot" });
-  else if (k === "f") send({ t: "act" });
+  if (k in KEY_SLOT) press(KEY_SLOT[k]);
+  else if (k === "1") send({ t: "pot", k: "hp" });
+  else if (k === "2") send({ t: "pot", k: "mp" });
+  else if (k === "f") interact();
   else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
 });
 addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
   if (k === "tab") S.bigMap = false;
   S.keys.delete(k);
+  if (k in KEY_SLOT) release(KEY_SLOT[k]);
 });
-addEventListener("blur", () => { S.keys.clear(); S.mouse.left = false; S.bigMap = false; });
+addEventListener("blur", () => { S.keys.clear(); S.bigMap = false; for (const i of [...S.held]) release(i); });
 canvas.addEventListener("mousemove", (e) => { const dpr = window.devicePixelRatio || 1; S.mouse.x = e.clientX * dpr; S.mouse.y = e.clientY * dpr; });
 canvas.addEventListener("mousedown", (e) => {
   unlockSound();
   if (S.menu) return;
   const dpr = window.devicePixelRatio || 1;
   S.mouse.x = e.clientX * dpr; S.mouse.y = e.clientY * dpr;
-  if (e.button === 0) S.mouse.left = true;
-  else if (e.button === 2) tryCast("bash");
+  if (e.button === 0) press(0);
+  else if (e.button === 2) press(1);
 });
-addEventListener("mouseup", (e) => { if (e.button === 0) S.mouse.left = false; });
+addEventListener("mouseup", (e) => { if (e.button === 0) release(0); else if (e.button === 2) release(1); });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /** Open or close the Esc menu. Keys and clicks stop reaching your character while it is open. */
 function openMenu(open: boolean) {
   S.menu = open;
-  S.keys.clear(); S.mouse.left = false; S.bigMap = false;
+  S.keys.clear(); S.bigMap = false;
+  for (const i of [...S.held]) release(i);
   $("#menu").hidden = !open;
   $("#menu-end").textContent = "End the run for everyone";
   $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on";
   $("#menu-alone").hidden = S.seats.length > 1;
   $("#menu-party").hidden = S.seats.length <= 1;
   $("#menu-end").hidden = S.seats.length <= 1;
+  $("#menu-keys").innerHTML = `<ul class="keys">${keyList()}</ul>`;
   if (open) $("#menu-resume").focus();
 }
 
@@ -323,47 +459,152 @@ function leaveRoom() {
   setTimeout(() => (location.href = "/tower/"), 120);
 }
 
+// ---------- shops ----------
+
+const SHOP_ITEMS: Record<string, { name: string; text: string; icon: string }> = {
+  hp: { name: "Health potion", text: "Heals 35%. Key 1.", icon: "flask red" },
+  mp: { name: "Mana potion", text: "Restores half your mana. Key 2.", icon: "flask blue" },
+  feather: { name: "Phoenix Feather", text: "Gets you back up once, by itself.", icon: "flask yellow" },
+};
+
+function nearShop() {
+  const shop = S.floor?.shop;
+  return !!shop && Math.hypot(S.x - shop.x, S.y - shop.y) < 2.6 && myRow()?.[6] === 0;
+}
+
+function openShop(open: boolean) {
+  S.shop = open && nearShop();
+  $("#shop").hidden = !S.shop;
+  if (S.shop) renderShop();
+}
+
+let shopHtml = "";
+function renderShop() {
+  const shop = S.floor?.shop, you = S.you;
+  if (!shop || !you) return;
+  const have: Record<string, string> = { hp: `${you.pot}/${POTION.max}`, mp: `${you.mpot}/${POTION.max}`, feather: you.feather ? "1/1" : "0/1" };
+  const html = `<h2>${shop.kind === "peddler" ? "The peddler" : "The gatekeeper's stall"}</h2><p class="note">You have <b>${you.gold} gold</b>.</p>` +
+    Object.entries(SHOP[shop.kind]).map(([item, price]) => {
+      const it = SHOP_ITEMS[item];
+      return `<button class="btn buy" data-item="${item}" ${you.gold < price ? "disabled" : ""}><span class="${it.icon}"></span><span><b>${it.name}</b><small>${it.text} You carry ${have[item]}.</small></span><em>${price}</em></button>`;
+    }).join("") + `<p class="note">Walk away or press F to close.</p>`;
+  if (html === shopHtml) return;
+  $("#shop").innerHTML = shopHtml = html;
+  for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => send({ t: "buy", item: b.dataset.item });
+}
+
+/** The F key: trade if a shopkeeper is close, otherwise open a chest. */
+function interact() {
+  if (S.shop) return openShop(false);
+  if (nearShop()) return openShop(true);
+  send({ t: "act" });
+}
+
+// ---------- your abilities ----------
+
 /** Seconds until an ability is ready, by the server's last word minus the time since. */
 function cdLeft(k: AbilityId): number {
   if (!S.you) return 99;
-  return Math.max(0, S.you.cd[ABILITIES.indexOf(k)] - (performance.now() - S.you.at) / 1000);
+  return Math.max(0, (S.you.cd[kit().indexOf(k)] ?? 0) - (performance.now() - S.you.at) / 1000);
 }
 const rollLeft = () => (S.you ? Math.max(0, S.you.roll - (performance.now() - S.you.at) / 1000) : 99);
 const alive = () => myRow()?.[6] === 0;
 
+/** A slot's key or button goes down. */
+function press(slot: number) {
+  if (S.menu || !alive() || !S.you) return;
+  S.held.add(slot);
+  const k = kit()[slot], def = ABILITY[k];
+  const now = performance.now();
+  if (def.how === "press") return tryCast(k);
+  if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 300) return;
+  if (def.how === "hold") {
+    if (S.you.mana < 4) return void toast("Not enough mana");
+    S.chan = k; S.charge = null;
+    send({ t: "chan", k, on: true });
+  } else {
+    if (S.you.mana < def.mana) return void toast("Not enough mana");
+    S.charge = { k, t0: now };
+  }
+}
+
+/** A slot's key or button comes up: a held ability stops, a charged one fires. */
+function release(slot: number) {
+  if (!S.held.delete(slot)) return;
+  const k = kit()[slot];
+  const now = performance.now();
+  if (S.chan === k) { S.chan = null; S.lastCast[k] = now; send({ t: "chan", k, on: false }); }
+  if (S.charge?.k === k) {
+    const ch = Math.min(1, (now - S.charge.t0) / (FOCUS.charge * 1000));
+    S.charge = null;
+    S.lastCast[k] = now;
+    fire(k, ch);
+    sfx("swing", 0.7, 0.7);
+  }
+}
+
+/** Tell the server about a cast, with the moment of the fight this screen is showing. */
+function fire(k: AbilityId, ch = 0) {
+  const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
+  send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS, ch });
+  // Arrows and spells leave at once on this screen; the server's copy starts as far along.
+  if (k in SHOT) S.shots.push({ id: 0, mine: true, kd: k, x: S.x + Math.cos(S.aim) * 0.4, y: S.y + Math.sin(S.aim) * 0.4, vx: Math.cos(S.aim) * SHOT[k].speed, vy: Math.sin(S.aim) * SHOT[k].speed, ms0: serverNow(), range: SHOT[k].range });
+}
+
 function tryCast(k: AbilityId) {
   const now = performance.now();
-  if (!alive() || !S.you || S.menu) return;
-  if (k === "basic") {
-    if (now - S.lastSwing < SWING_MS) return;
-    S.lastSwing = now;
+  const def = ABILITY[k];
+  if (!alive() || !S.you || S.menu || S.charge) return;
+  const basic = k === kit()[0];
+  if (basic) {
+    if (S.chan || now - S.lastBasic < def.cd * 1000 + 20) return;
+    S.lastBasic = now;
   } else {
     if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 400) return;
-    if (S.you.mana < ABILITY[k].mana) return void toast("Not enough mana");
+    if (S.you.mana < def.mana) return void toast("Not enough mana");
     S.lastCast[k] = now;
+    if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; }
   }
-  const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
-  // rt: the moment of the fight this screen is showing, so the server can judge the hit as you saw it.
-  send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS });
-  if (k === "basic" || k === "bash") {
+  fire(k);
+  if (k === "swing" || k === "bash" || k === "staff") {
     S.swingAt = now;
     const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0;
-    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: k === "bash" ? 0.79 : avatar ? 1.57 : 0.87, r: k === "bash" ? 2.2 : 1.9 });
+    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: k === "bash" ? 0.79 : avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2 });
     sfx(k === "bash" ? "bash" : "swing", k === "bash" ? 0.6 : 0.4);
+  } else if (k in SHOT) sfx("swing", 0.35, 1.5);
+  else if (k === "palm") startDash(Math.cos(S.aim), Math.sin(S.aim), def.leap!, 0.2);
+  else if (k === "backflip") startDash(-Math.cos(S.aim), -Math.sin(S.aim), def.leap!, 0.25);
+  else if (k === "blink") {
+    // As far toward the cursor as there is floor to stand on.
+    const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
+    const want = Math.min(def.leap!, Math.hypot(tx - S.x, ty - S.y));
+    for (let d = want; d > 0; d -= 0.25) {
+      const x = S.x + Math.cos(S.aim) * d, y = S.y + Math.sin(S.aim) * d;
+      if (touches(S.floor!, S.locked, x, y, 0.3)) continue;
+      S.fx.push({ kind: "puff", x, y, t0: now, life: 300 });
+      S.x = x; S.y = y; break;
+    }
+    sfx("roll", 0.6, 1.6);
   }
+}
+
+function startDash(dx: number, dy: number, dist: number, secs: number) {
+  S.dash = { dx, dy, v: dist / secs, until: performance.now() + secs * 1000 };
+  sfx("roll", 0.5, 1.3);
 }
 
 function tryRoll() {
   const now = performance.now();
   if (S.menu || !alive() || rollLeft() > 0.03 || now - S.lastRoll < 500) return;
   S.lastRoll = now;
+  for (const i of [...S.held]) if (i > 0) release(i);
+  S.chan = null; S.charge = null;
   // Roll the way you are moving; standing still, roll toward the cursor.
   let [dx, dy] = moveKeys();
   if (!dx && !dy) { dx = Math.cos(S.aim); dy = Math.sin(S.aim); }
-  S.rollDx = dx; S.rollDy = dy;
   S.rollUntil = now + ROLL.dur * 1000;
   send({ t: "roll" });
-  sfx("roll", 0.6);
+  startDash(dx, dy, ROLL.dist, ROLL.dur);
 }
 
 function moveKeys(): [number, number] {
@@ -393,19 +634,23 @@ function loop(now: number) {
     const [wx, wy] = toWorld(S.mouse.x, S.mouse.y);
     S.aim = Math.atan2(wy - S.y, wx - S.x);
     const pos = { x: S.x, y: S.y };
-    if (now < S.rollUntil) {
-      const v = ROLL.dist / ROLL.dur;
-      moveCircle(f, S.locked, pos, S.rollDx * v * dt, S.rollDy * v * dt, 0.3);
+    if (now < S.dash.until && state === 0) {
+      moveCircle(f, S.locked, pos, S.dash.dx * S.dash.v * dt, S.dash.dy * S.dash.v * dt, 0.3);
       S.moving = true;
     } else {
-      const [dx, dy] = moveKeys();
-      const v = CLASSES.crusader.speed * (state === 1 ? 0.3 : 1);
+      const [dx, dy] = S.menu ? [0, 0] : moveKeys();
+      // Half speed while holding a spell or drawing a charged shot; a crawl when downed.
+      const v = CLASSES[S.cls].speed * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
     }
     // If a door shut on top of us, the server will move us; do not fight it.
     if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
-    if (S.mouse.left) tryCast("basic");
+    if (state !== 0) { S.chan = null; S.charge = null; S.held.clear(); }
+    if (S.held.has(0) && ABILITY[kit()[0]].how === "press") tryCast(kit()[0]);
+    // The server ends a held spell when the mana is gone.
+    if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
+    if (S.shop && !nearShop()) openShop(false);
   }
   if (now - lastInput > 1000 / INPUT_HZ && S.epoch) {
     lastInput = now;
@@ -421,19 +666,19 @@ setInterval(ping, 2000);
 /** Rows for a moment in the past, blended between the two snapshots around it. */
 function blend(rt: number, now: number) {
   const snaps = S.snaps;
-  let a = snaps[0], b = snaps[0];
+  let a = snaps[0];
   for (const s of snaps) {
     if (s.ms <= rt) a = s;
     if (!s.done && s.ms <= rt) { s.done = true; for (const ev of s.ev) playEvent(ev, now); }
   }
-  b = snaps[Math.min(snaps.length - 1, snaps.indexOf(a) + 1)] ?? a;
+  const b = snaps[Math.min(snaps.length - 1, snaps.indexOf(a) + 1)] ?? a;
   const k = b.ms > a.ms ? Math.min(1, Math.max(0, (rt - a.ms) / (b.ms - a.ms))) : 0;
   return { a, b, k };
 }
 
 function draw(now: number, dt: number) {
   const f = S.floor!;
-  const W = canvas.width, H = canvas.height, px = tilePx();
+  const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
   if (!S.snaps.length) { ctx.fillStyle = VOID; ctx.fillRect(0, 0, W, H); return; }
   const sNow = serverNow();
@@ -442,11 +687,11 @@ function draw(now: number, dt: number) {
   const ghost = meRow?.[6] === 2;
 
   // Other players, blended; you, where your own browser has you.
-  const players: { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }[] = [];
+  const players: Drawn[] = [];
   for (const [id, rb] of b.p) {
     const ra = a.p.get(id) ?? rb;
     const mine = id === S.me;
-    // A jump (a pull through a door, a new floor) is not blended.
+    // A jump (a pull through a door, a blink, a new floor) is not blended.
     const jump = Math.hypot(rb[1] - ra[1], rb[2] - ra[2]) > 3;
     players.push({ id, mine, row: rb, x: mine ? S.x : jump ? rb[1] : ra[1] + (rb[1] - ra[1]) * k, y: mine ? S.y : jump ? rb[2] : ra[2] + (rb[2] - ra[2]) * k, aim: mine ? S.aim : rb[3] });
   }
@@ -457,9 +702,14 @@ function draw(now: number, dt: number) {
     if (reg >= 0) S.seen.add(reg);
   }
 
-  // The camera follows you, leaning toward the cursor. A ghost watches a friend.
+  // About 17 tiles from top to bottom at a whole-number zoom; one step further out in a boss room.
   const watch = ghost ? players.find((p) => p.row[6] === 0) ?? players[0] : players.find((p) => p.mine);
-  const lean = ghost ? [0, 0] : [(S.mouse.x - W / 2) / px * 0.12, (S.mouse.y - H / 2) / px * 0.12];
+  const inBoss = !!f.boss && !!watch && roomAt(f, watch.x, watch.y) === f.boss.room;
+  scale = Math.max(2, Math.round(H / (T * 17)) - (inBoss ? 1 : 0));
+  const px = tilePx();
+
+  // The camera follows you, leaning toward the cursor. A ghost watches a friend.
+  const lean = ghost ? [0, 0] : [((S.mouse.x - W / 2) / px) * 0.12, ((S.mouse.y - H / 2) / px) * 0.12];
   const tx = (watch?.x ?? S.x) + lean[0], ty = (watch?.y ?? S.y) + lean[1];
   const ease = 1 - Math.exp(-dt * 12);
   if (Math.hypot(tx - camX, ty - camY) > 12) { camX = tx; camY = ty; } else { camX += (tx - camX) * ease; camY += (ty - camY) * ease; }
@@ -472,8 +722,7 @@ function draw(now: number, dt: number) {
   ctx.translate(Math.round(shx), Math.round(shy));
 
   // The floor, copied from the painting made when it loaded.
-  const sx = camX * T - W / 2 / scale, sy = camY * T - H / 2 / scale;
-  ctx.drawImage(S.map!, sx, sy, W / scale, H / scale, 0, 0, W, H);
+  ctx.drawImage(S.map!, camX * T - W / 2 / scale, camY * T - H / 2 / scale, W / scale, H / scale, 0, 0, W, H);
 
   // Fog over rooms and corridors nobody has seen.
   ctx.fillStyle = VOID;
@@ -491,23 +740,9 @@ function draw(now: number, dt: number) {
   }
 
   drawElevator(f, b.el, now);
-  if (f.chest && S.seen.has(f.chest.room)) {
-    const [cx, cy] = toScreen(f.chest.x, f.chest.y + 0.4);
-    sprite(ctx, S.you?.chest ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", cx, cy, scale * 1.25);
-  }
-
-  // Aegis domes.
-  for (const [id, z] of S.zones) {
-    const left = 1 - (sNow - z.ms0) / (z.dur * 1000);
-    if (left <= 0) { S.zones.delete(id); continue; }
-    const [zx, zy] = toScreen(z.x, z.y);
-    ctx.beginPath(); ctx.arc(zx, zy, z.r * px, 0, 7);
-    ctx.fillStyle = "rgba(150, 205, 255, 0.20)"; ctx.fill();
-    ctx.lineWidth = scale * 1.5; ctx.strokeStyle = `rgba(235, 247, 255, ${0.5 + 0.4 * Math.sin(now / 90)})`; ctx.stroke();
-    ctx.beginPath(); ctx.arc(zx, zy, z.r * px - scale * 3, -Math.PI / 2, -Math.PI / 2 + left * 2 * Math.PI);
-    ctx.strokeStyle = "#f2b33d"; ctx.lineWidth = scale; ctx.stroke();
-  }
-
+  drawProps(f, now);
+  drawZones(sNow, now);
+  for (const t of S.traps.values()) { const [x, y] = toScreen(t.x, t.y + 0.4); sprite(ctx, "floor_spikes_anim_f3", x, y, scale * 0.8); }
   drawTelegraphs(sNow, now);
 
   // Everyone and everything, from the back of the room to the front.
@@ -515,18 +750,21 @@ function draw(now: number, dt: number) {
   for (const [id, rb] of b.e) {
     const ra = a.e.get(id);
     if (!ra && k < 1) continue;
-    const x = ra ? ra[2] + (rb[2] - ra[2]) * k : rb[2], y = ra ? ra[3] + (rb[3] - ra[3]) * k : rb[3];
+    const jump = !!ra && Math.hypot(rb[2] - ra[2], rb[3] - ra[3]) > 3;
+    const x = ra && !jump ? ra[2] + (rb[2] - ra[2]) * k : rb[2], y = ra && !jump ? ra[3] + (rb[3] - ra[3]) * k : rb[3];
     things.push({ y, draw: () => drawEnemy(rb, ra, x, y, now) });
   }
   for (const p of players) if (p.row[6] !== 2) things.push({ y: p.y, draw: () => drawPlayer(p, now) });
   things.sort((m, n) => m.y - n.y);
   for (const t of things) t.draw();
 
+  for (const p of players) if (p.row[6] === 0) drawHeld(p, now);
+  drawShots(f, sNow);
   drawFx(now);
   ctx.restore();
 
   drawMinimap(f, players);
-  updateHud(now, meRow, players);
+  updateHud(now, meRow, players, b);
 }
 
 function drawElevator(f: Floor, held: number, now: number) {
@@ -546,6 +784,63 @@ function drawElevator(f: Floor, held: number, now: number) {
   ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 
+/** Chests and shopkeepers. */
+function drawProps(f: Floor, now: number) {
+  const px = tilePx();
+  if (f.chest && S.seen.has(f.chest.room)) {
+    const [cx, cy] = toScreen(f.chest.x, f.chest.y + 0.4);
+    sprite(ctx, S.you?.chest ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", cx, cy, scale * 1.25);
+  }
+  if (f.bossChest && S.seen.has(f.bossChest.room)) {
+    const [cx, cy] = toScreen(f.bossChest.x, f.bossChest.y + 0.5);
+    sprite(ctx, S.you?.bchest ? "chest_full_open_anim_f2" : "chest_full_open_anim_f0", cx, cy, scale * 1.7);
+  }
+  if (f.shop && S.seen.has(f.shop.room)) {
+    const [sx, sy] = toScreen(f.shop.x, f.shop.y + 0.4);
+    sprite(ctx, "crate", sx - px * 1.1, sy, scale);
+    sprite(ctx, "crate", sx + px * 1.1, sy + scale * 2, scale);
+    sprite(ctx, "flask_big_red", sx - px * 1.1, sy - px * 0.9, scale * 0.8);
+    sprite(ctx, "flask_big_blue", sx + px * 1.1, sy - px * 0.8, scale * 0.8);
+    shadow(sx, sy, px * 0.36);
+    sprite(ctx, frame(f.shop.kind === "peddler" ? "pumpkin_dude" : "lizard_m", "idle", now), sx, sy, scale);
+    label(f.shop.kind === "peddler" ? "Peddler" : "Gatekeeper", sx, sy - px * 2, "#f2b33d", 0.8);
+  }
+}
+
+/** Circles on the floor: the Crusader's dome, the Monk's circle, caltrops, lava, and a boss's pools. */
+function drawZones(sNow: number, now: number) {
+  const px = tilePx();
+  for (const [id, z] of S.zones) {
+    const left = 1 - (sNow - z.ms0) / (z.dur * 1000);
+    if (left <= 0) { S.zones.delete(id); continue; }
+    const [zx, zy] = toScreen(z.x, z.y);
+    const circle = (r: number) => { ctx.beginPath(); ctx.arc(zx, zy, r * px, 0, 7); };
+    if (z.kd === "aegis") {
+      circle(z.r); ctx.fillStyle = "rgba(150, 205, 255, 0.20)"; ctx.fill();
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = `rgba(235, 247, 255, ${0.5 + 0.4 * Math.sin(now / 90)})`; ctx.stroke();
+    } else if (z.kd === "sanctuary") {
+      const pulse = z.pulse ? Math.max(0, 1 - (now - z.pulse) / 400) : 0;
+      circle(z.r); ctx.fillStyle = `rgba(123, 224, 138, ${0.14 + 0.25 * pulse})`; ctx.fill();
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#c8f7c0"; ctx.setLineDash([scale * 4, scale * 3]); ctx.lineDashOffset = now / 80; ctx.stroke(); ctx.setLineDash([]);
+    } else if (z.kd === "caltrops") {
+      circle(z.r); ctx.fillStyle = "rgba(200, 200, 215, 0.12)"; ctx.fill();
+      for (let i = 0; i < 9; i++) { const an = i * 2.4, d = z.r * (0.25 + (i % 3) * 0.28); ctx.fillStyle = "#d8d8e6"; ctx.fillRect(zx + Math.cos(an) * d * px - scale, zy + Math.sin(an) * d * px - scale, scale * 2, scale * 2); }
+    } else if (z.kd === "lava") {
+      circle(z.r); ctx.fillStyle = `rgba(255, 150, 40, ${0.38 + 0.08 * Math.sin(now / 120)})`; ctx.fill();
+      circle(z.r * 0.6); ctx.fillStyle = "rgba(255, 224, 110, 0.45)"; ctx.fill();
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#ffcf6a"; circle(z.r); ctx.stroke();
+    } else {
+      // A boss's pool: an enemy thing, so it is red.
+      circle(z.r); ctx.fillStyle = `rgba(190, 40, 70, ${0.4 + 0.1 * Math.sin(now / 150)})`; ctx.fill();
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#ff5a3c"; ctx.stroke();
+    }
+    if (z.kd !== "pool" && z.kd !== "caltrops") {
+      ctx.beginPath(); ctx.arc(zx, zy, z.r * px - scale * 3, -Math.PI / 2, -Math.PI / 2 + left * 2 * Math.PI);
+      ctx.strokeStyle = "#f2b33d"; ctx.lineWidth = scale; ctx.stroke();
+    }
+  }
+}
+
 /** Enemy warnings: a red shape on the floor that fills up; it lands when it is full. */
 function drawTelegraphs(sNow: number, now: number) {
   const px = tilePx();
@@ -553,7 +848,8 @@ function drawTelegraphs(sNow: number, now: number) {
     // Shown a little ahead, by the time your position takes to reach the server: be out when it is full.
     const prog = (sNow + S.rtt / 2 - t.ms0) / (t.dur * 1000);
     if (prog >= 1) {
-      if (t.s !== "portal") S.fx.push({ kind: "ring", x: t.s === "line" ? t.x + Math.cos(t.a) * t.l / 2 : t.x, y: t.s === "line" ? t.y + Math.sin(t.a) * t.l / 2 : t.y, t0: now, life: 220, r: t.s === "circle" ? t.r : 1.2, colour: "#ff5a3c" });
+      if (t.s !== "portal") S.fx.push({ kind: "ring", x: t.s === "line" ? t.x + (Math.cos(t.a) * t.l) / 2 : t.x, y: t.s === "line" ? t.y + (Math.sin(t.a) * t.l) / 2 : t.y, t0: now, life: 220, r: t.s === "circle" ? t.r : 1.2, colour: "#ff5a3c" });
+      if (t.r > 3 || t.w > 1.5) S.shake = Math.max(S.shake, 4);
       S.tgs.delete(id);
       continue;
     }
@@ -566,7 +862,6 @@ function drawTelegraphs(sNow: number, now: number) {
       ctx.restore();
       continue;
     }
-    const base = "rgba(255, 90, 60, 0.16)", fill = "rgba(255, 90, 60, 0.50)";
     ctx.lineWidth = scale; ctx.strokeStyle = "#ff5a3c";
     const shape = (grow: number) => {
       ctx.beginPath();
@@ -578,8 +873,8 @@ function drawTelegraphs(sNow: number, now: number) {
         ctx.lineTo(x + c * len + s * hw, y + s * len - c * hw); ctx.lineTo(x + s * hw, y - c * hw); ctx.closePath();
       }
     };
-    shape(1); ctx.fillStyle = base; ctx.fill(); ctx.stroke();
-    shape(p); ctx.fillStyle = fill; ctx.fill();
+    shape(1); ctx.fillStyle = "rgba(255, 90, 60, 0.16)"; ctx.fill(); ctx.stroke();
+    shape(p); ctx.fillStyle = "rgba(255, 90, 60, 0.50)"; ctx.fill();
   }
 }
 
@@ -597,25 +892,38 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
 function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(x, y);
-  const type = rb[1], state = rb[5];
-  const feet = sy + ENEMY_RADIUS[type] * px;
-  shadow(sx, feet, px * 0.38);
-  const moving = !!ra && Math.hypot(rb[2] - ra[2], rb[3] - ra[3]) > 0.02;
+  const art = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
+  const feet = sy + Math.min(0.6, art.r) * px;
+  const tall = px * 1.3 * art.zoom;
+  shadow(sx, feet, px * (0.3 + art.r * 0.5));
+  const moving = !!ra && Math.hypot(rb[2] - ra[2], rb[3] - ra[3]) > 0.02 && !(st & 16);
   // Winding up: the enemy crouches, so you can read it from the body as well as the floor.
   const squash = state === 1 ? 0.8 + 0.06 * Math.sin(now / 40) : 1;
-  sprite(ctx, frame(ENEMY_SPRITE[type], moving ? "run" : "idle", now, rb[0]), sx, feet, scale, Math.cos(rb[6]) < 0, squash);
-  if (state === 4) for (let i = 0; i < 3; i++) {
-    const an = now / 150 + (i * 2 * Math.PI) / 3;
-    ctx.fillStyle = "#ffe066"; ctx.fillRect(sx + Math.cos(an) * px * 0.4 - scale, feet - px * 1.3 + Math.sin(an) * px * 0.12, scale * 2, scale * 2);
+  const t = st & 16 ? 0 : now;
+  const name = art.two ? frame(art.sprite, moving ? "run" : "idle", t, rb[0]) : frameOne(art.sprite, t, rb[0]);
+  sprite(ctx, name, sx, feet, scale * art.zoom, Math.cos(rb[6]) < 0, squash);
+  if (st & 16) {
+    // Frozen solid.
+    ctx.fillStyle = "rgba(170, 228, 255, 0.55)"; ctx.strokeStyle = "#e8f8ff"; ctx.lineWidth = scale;
+    ctx.beginPath(); ctx.roundRect(sx - px * 0.55 * art.zoom, feet - tall, px * 1.1 * art.zoom, tall + scale * 2, scale * 2); ctx.fill(); ctx.stroke();
   }
-  if (rb[4] < 1) bar(sx, feet - px * 1.6, px * 0.9, rb[4], "#d94b3d");
+  if (st & 64) { ctx.beginPath(); ctx.arc(sx, feet - tall / 2, px * (1 + art.r) * (1 + 0.1 * Math.sin(now / 60)), 0, 7); ctx.strokeStyle = "#ff5a3c"; ctx.lineWidth = scale * 2; ctx.stroke(); }
+  if (state === 4 && !(st & 16)) for (let i = 0; i < 3; i++) {
+    const an = now / 150 + (i * 2 * Math.PI) / 3;
+    ctx.fillStyle = "#ffe066"; ctx.fillRect(sx + Math.cos(an) * px * 0.4 - scale, feet - tall + Math.sin(an) * px * 0.12, scale * 2, scale * 2);
+  }
+  // What ails it, as small coloured pips: poison, bleed, burn, chill, shock.
+  const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
+  pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
+  if (rb[4] < 1 && rb[0] !== S.boss?.id) bar(sx, feet - tall - scale * 2, px * 0.9, rb[4], "#d94b3d");
 }
 
-function drawPlayer(p: { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }, now: number) {
+function drawPlayer(p: Drawn, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(p.x, p.y);
   const feet = sy + 0.4 * px;
   const colour = COLOURS[seatIndex(p.id)];
+  const cls = classOf(p.id), art = CLASS_ART[cls];
   const flags = p.row[7], downed = p.row[6] === 1, away = !(flags & 8);
   const rolling = p.mine ? now < S.rollUntil : !!(flags & 1);
   const moving = p.mine ? S.moving : !!(flags & 16);
@@ -624,26 +932,29 @@ function drawPlayer(p: { id: string; x: number; y: number; aim: number; row: PRo
   ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.48, px * 0.2, 0, 0, 7);
   ctx.lineWidth = scale * 1.5; ctx.strokeStyle = colour; ctx.stroke();
   shadow(sx, feet, px * 0.36);
-  if (flags & 2) {
+  if (flags & (2 | 64)) {
     const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, px * 1.6);
-    glow.addColorStop(0, "rgba(255, 220, 110, 0.55)"); glow.addColorStop(1, "rgba(255, 220, 110, 0)");
+    glow.addColorStop(0, flags & 2 ? "rgba(255, 220, 110, 0.55)" : "rgba(190, 240, 255, 0.45)"); glow.addColorStop(1, "rgba(255, 220, 110, 0)");
     ctx.fillStyle = glow; ctx.fillRect(sx - px * 2, sy - px * 2, px * 4, px * 4);
   }
   ctx.globalAlpha = away ? 0.4 : 1;
   const flip = Math.cos(p.aim) < 0;
   if (downed) {
-    spriteTurned(ctx, "knight_m_idle_anim_f0", sx, feet - px * 0.2, scale, Math.PI / 2, 12);
+    spriteTurned(ctx, `${art.sprite}_idle_anim_f0`, sx, feet - px * 0.2, scale, Math.PI / 2, 12);
   } else if (rolling) {
     const spin = ((now % 300) / 300) * Math.PI * 2 * (flip ? -1 : 1);
-    spriteTurned(ctx, "knight_m_run_anim_f1", sx, feet - px * 0.55, scale, spin, 12);
+    spriteTurned(ctx, `${art.sprite}_run_anim_f1`, sx, feet - px * 0.55, scale, spin, 12);
   } else {
-    sprite(ctx, frame("knight_m", moving ? "run" : "idle", now), sx, feet, scale, flip);
-    // The sword points where you aim, and sweeps across when you swing.
-    const since = p.mine ? now - S.swingAt : 999;
+    sprite(ctx, frame(art.sprite, moving ? "run" : "idle", now), sx, feet, scale, flip);
+    // The weapon points where you aim; swords and staves sweep across when you swing.
+    const since = now - (p.mine ? S.swingAt : S.swings.get(p.id) ?? 0);
     const sweep = since < 160 ? (since / 160 - 0.5) * 1.8 : 0;
-    spriteTurned(ctx, "weapon_knight_sword", sx + Math.cos(p.aim) * px * 0.35, feet - px * 0.5 + Math.sin(p.aim) * px * 0.35, scale * 0.75, p.aim + Math.PI / 2 + sweep, 4);
+    const hx = sx + Math.cos(p.aim) * px * 0.35, hy = feet - px * 0.5 + Math.sin(p.aim) * px * 0.35;
+    if (cls === "ranger") spriteTurned(ctx, art.weapon, hx, hy, scale * art.weaponScale, p.aim, 13);
+    else spriteTurned(ctx, art.weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4);
   }
   ctx.globalAlpha = 1;
+  if (flags & 32) { ctx.fillStyle = "#8fe07a"; for (let i = 0; i < 3; i++) ctx.fillRect(sx + Math.sin(now / 200 + i * 2) * px * 0.3, feet - px * (0.6 + ((now / 600 + i / 3) % 1)), scale * 2, scale * 2); }
 
   if (downed) {
     // Revive progress, and the seconds left to reach them.
@@ -655,6 +966,69 @@ function drawPlayer(p: { id: string; x: number; y: number; aim: number; row: PRo
     label(S.seats[seatIndex(p.id)]?.name ?? "", sx, feet - px * 2.05, colour, 0.8);
     bar(sx, feet - px * 1.85, px * 0.9, p.row[4] / p.row[5], "#5dbb63");
   }
+}
+
+/** Held spells and charged shots: the Wizard's fire and lightning, the Ranger's drawn bow. */
+function drawHeld(p: Drawn, now: number) {
+  const px = tilePx();
+  const [sx, sy] = toScreen(p.x, p.y - 0.1);
+  const chan = p.mine ? (S.chan === "flame" ? 1 : S.chan === "zap" ? 2 : 0) : p.row[10];
+  if (chan === 1) {
+    for (let i = 0; i < 26; i++) {
+      const u = ((now / 420 + i / 26) % 1), an = p.aim + (((i * 7919) % 100) / 100 - 0.5) * 2 * FLAME.half * u;
+      const d = u * FLAME.range * px, size = scale * (2 + 5 * u);
+      ctx.fillStyle = `rgba(255, ${Math.round(220 - 130 * u)}, 60, ${0.85 * (1 - u * 0.7)})`;
+      ctx.fillRect(sx + Math.cos(an) * d - size / 2, sy + Math.sin(an) * d - size / 2, size, size);
+    }
+  } else if (chan === 2) {
+    // For yourself the beam follows your aim at once; its length is the server's.
+    const len = (p.row[11] || 12) * px;
+    ctx.lineJoin = "round";
+    for (const [width, colour] of [[scale * 4, "rgba(170, 140, 255, 0.5)"], [scale * 1.5, "#fff6ff"]] as const) {
+      ctx.beginPath(); ctx.moveTo(sx, sy);
+      const steps = Math.max(2, Math.floor(len / (px * 0.7)));
+      for (let i = 1; i <= steps; i++) {
+        const d = (len * i) / steps, off = i === steps ? 0 : (Math.sin(now / 23 + i * 12.9) + Math.sin(now / 37 + i * 7.1)) * px * 0.13;
+        ctx.lineTo(sx + Math.cos(p.aim) * d - Math.sin(p.aim) * off, sy + Math.sin(p.aim) * d + Math.cos(p.aim) * off);
+      }
+      ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.stroke();
+    }
+  }
+  if (p.mine && S.charge) {
+    const ch = Math.min(1, (now - S.charge.t0) / (FOCUS.charge * 1000));
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(p.aim) * FOCUS.range * px, sy + Math.sin(p.aim) * FOCUS.range * px);
+    ctx.lineWidth = scale * (1 + 3 * ch); ctx.strokeStyle = `rgba(255, 246, 214, ${0.15 + 0.35 * ch})`; ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx, sy, px * 0.8, -Math.PI / 2, -Math.PI / 2 + ch * 2 * Math.PI);
+    ctx.lineWidth = scale * 2; ctx.strokeStyle = ch >= 1 ? "#fff6d6" : "#f2b33d"; ctx.stroke();
+  }
+}
+
+/** Arrows and icicles in flight. */
+function drawShots(f: Floor, sNow: number) {
+  const px = tilePx();
+  S.shots = S.shots.filter((s) => {
+    const t = (sNow - s.ms0) / 1000;
+    const speed = Math.hypot(s.vx, s.vy);
+    const x = s.x + s.vx * t, y = s.y + s.vy * t;
+    // Gone at the end of its reach or at a wall; our own, also if the server never claimed it.
+    if (speed * t > s.range || blocked(f, S.locked, x, y) || (s.mine && !s.id && t > 1.5)) return false;
+    if (t < 0) return true;
+    const [sx, sy] = toScreen(x, y);
+    const an = Math.atan2(s.vy, s.vx);
+    if (s.kd === "icicle") {
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
+      ctx.fillStyle = "#a9e4ff"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.6;
+      ctx.beginPath(); ctx.moveTo(px * 0.45, 0); ctx.lineTo(0, px * 0.16); ctx.lineTo(-px * 0.3, 0); ctx.lineTo(0, -px * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else if (s.kd === "focus") {
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 3, sy - Math.sin(an) * px * 3);
+      ctx.lineWidth = scale * 3; ctx.strokeStyle = "rgba(255, 246, 214, 0.9)"; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+    } else {
+      if (s.kd === "venom") { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 0.9, sy - Math.sin(an) * px * 0.9); ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(143, 224, 122, 0.8)"; ctx.stroke(); }
+      spriteTurned(ctx, "weapon_arrow", sx, sy, scale * 0.8, an + Math.PI / 2, 10);
+    }
+    return true;
+  });
 }
 
 function label(text: string, x: number, y: number, colour: string, size = 1) {
@@ -688,7 +1062,7 @@ function drawFx(now: number) {
 }
 
 /** The map: rooms you have seen, a question mark for the next ones, a dot for each player. */
-function drawMinimap(f: Floor, players: { id: string; x: number; y: number; row: PRow }[]) {
+function drawMinimap(f: Floor, players: Drawn[]) {
   const dpr = window.devicePixelRatio || 1;
   const big = S.bigMap;
   // Fit the part of the grid this floor uses into the panel.
@@ -707,15 +1081,18 @@ function drawMinimap(f: Floor, players: { id: string; x: number; y: number; row:
     ctx.fillStyle = "#b9a888"; ctx.fillRect(ox + c.x * u, oy + c.y * u, c.w * u, c.h * u);
   }
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `700 ${Math.round(8 * u)}px "Baloo 2", sans-serif`;
+  const MARK: Record<string, [string, string]> = { elevator: ["▲", "#f2b33d"], reward: ["▲", "#f2b33d"], chest: ["◆", "#3a6fd8"], peddler: ["$", "#4faa55"], boss: ["!", "#7a2f6a"] };
   for (const r of f.rooms) {
     const seen = S.seen.has(r.id);
     if (!seen && !known.has(r.id)) continue;
-    const st = S.rooms[r.id];
-    ctx.fillStyle = !seen ? "rgba(59, 42, 74, 0.15)" : st === 1 ? "#d94b3d" : r.kind === "elevator" ? "#f2b33d" : r.kind === "chest" ? "#3a6fd8" : "#8c7b62";
+    const mark = MARK[r.kind];
+    // A boss room and a peddler are worth knowing about before you walk in.
+    const show = seen || r.kind === "boss" || r.kind === "peddler";
+    ctx.fillStyle = S.rooms[r.id] === 1 ? "#d94b3d" : show && mark ? mark[1] : seen ? "#8c7b62" : "rgba(59, 42, 74, 0.15)";
     ctx.fillRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
     ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#3b2a4a"; ctx.strokeRect(ox + r.x * u, oy + r.y * u, r.w * u, r.h * u);
-    ctx.fillStyle = seen ? "#fff6d6" : "#3b2a4a";
-    ctx.fillText(!seen ? "?" : r.kind === "elevator" ? "▲" : r.kind === "chest" ? "◆" : "", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
+    ctx.fillStyle = show ? "#fff6d6" : "#3b2a4a";
+    ctx.fillText(show ? mark?.[0] ?? "" : "?", ox + (r.x + r.w / 2) * u, oy + (r.y + r.h / 2) * u + u * 0.6);
   }
   for (const p of players) {
     if (p.row[6] === 2) continue;
@@ -726,43 +1103,74 @@ function drawMinimap(f: Floor, players: { id: string; x: number; y: number; row:
 
 // ---------- the bars and buttons around the picture ----------
 
-const SLOTS: [string, AbilityId | "roll" | "pot"][] = [["s-basic", "basic"], ["s-bash", "bash"], ["s-aegis", "aegis"], ["s-smite", "smite"], ["s-avatar", "avatar"], ["s-roll", "roll"], ["s-pot", "pot"]];
+/** Build the row of ability slots for your class. */
+function buildBar() {
+  const slots = kit().map((k, i) => {
+    const def = ABILITY[k];
+    const cost = def.how === "hold" ? `${def.drain} mana a second` : def.mana ? `${def.mana} mana` : "";
+    return `<div class="slot${i === 4 ? " ult" : ""}" id="s-${i}" title="${def.name}${cost ? ": " + cost : ""}. ${def.text}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd><i></i><em></em></div>`;
+  });
+  $("#bar").innerHTML = slots.join("") +
+    `<div class="slot gap" id="s-roll" title="Dodge roll: nothing can hit you during it"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1112 6.9 M16 14v5h5"/></svg><kbd>Space</kbd><i></i></div>
+     <div class="slot" id="s-pot" title="Health potion"><span class="flask red"></span><kbd>1</kbd><em></em></div>
+     <div class="slot" id="s-mpot" title="Mana potion"><span class="flask blue"></span><kbd>2</kbd><em></em></div>`;
+  $("#me .hero").style.cssText = `--x:${CLASS_ART[S.cls].x};--y:${CLASS_ART[S.cls].y};--z:3`;
+}
 
 let alliesHtml = "";
 
-function updateHud(now: number, me: PRow | undefined, players: { id: string; row: PRow }[]) {
+function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Snap) {
   if (!me || !S.you) return;
-  const c = CLASSES.crusader;
+  const c = CLASSES[S.cls], you = S.you;
   $("#hp").style.width = `${(me[4] / me[5]) * 100}%`;
   $("#hptext").textContent = `${me[4]} / ${me[5]}`;
-  $("#mana").style.width = `${(S.you.mana / c.mana) * 100}%`;
-  $("#manatext").textContent = `${S.you.mana} / ${c.mana}`;
+  $("#mana").style.width = `${(you.mana / c.mana) * 100}%`;
+  $("#manatext").textContent = `${you.mana} / ${c.mana}`;
+  $("#gold").textContent = String(you.gold);
+  $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
-  for (const [id, k] of SLOTS) {
-    const el = $("#" + id);
-    const total = k === "roll" ? ROLL.cd : k === "pot" ? 0 : ABILITY[k].cd;
-    const left = k === "roll" ? rollLeft() : k === "pot" ? 0 : k === "basic" ? 0 : cdLeft(k);
-    const short = k !== "roll" && k !== "pot" && S.you.mana < ABILITY[k].mana;
-    el.style.setProperty("--cd", total ? String(Math.min(1, left / total)) : "0");
-    el.classList.toggle("short", short || (k === "pot" && S.you.pot === 0));
-    el.querySelector("i")!.textContent = left > 0.05 && k !== "basic" ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
-  }
-  $("#potcount").textContent = `${S.you.pot}/${POTION.max}`;
+  kit().forEach((k, i) => {
+    const el = $("#s-" + i), def = ABILITY[k];
+    const left = i === 0 ? 0 : cdLeft(k);
+    const active = S.chan === k || S.charge?.k === k;
+    el.style.setProperty("--cd", String(Math.min(1, left / def.cd)));
+    el.classList.toggle("short", you.mana < (def.how === "hold" ? 4 : def.mana));
+    el.classList.toggle("active", active);
+    el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
+    if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : "";
+  });
+  const roll = rollLeft(), rollEl = $("#s-roll");
+  rollEl.style.setProperty("--cd", String(Math.min(1, roll / ROLL.cd)));
+  rollEl.querySelector("i")!.textContent = roll > 0.05 ? roll.toFixed(1) : "";
+  $("#s-pot").classList.toggle("short", you.pot === 0);
+  $("#s-pot em").textContent = `${you.pot}/${POTION.max}`;
+  $("#s-mpot").classList.toggle("short", you.mpot === 0);
+  $("#s-mpot em").textContent = `${you.mpot}/${POTION.max}`;
   $("#flash").style.opacity = String(Math.max(0, 0.5 - (now - S.hurtAt) / 500));
+
+  const bossRow = S.boss ? snap.e.get(S.boss.id) : undefined;
+  $("#bossbar").hidden = !bossRow;
+  if (bossRow) { $("#bossname").textContent = S.boss!.name; $("#bosshp").style.width = `${bossRow[4] * 100}%`; }
+
   const allies = players.filter((p) => p.id !== S.me).map((p) => {
     const i = seatIndex(p.id), st = p.row[6];
     return `<li style="--c:${COLOURS[i]}"><b>${esc(S.seats[i]?.name ?? "")}</b><span class="mini"><span style="width:${(p.row[4] / p.row[5]) * 100}%"></span></span><small>${st === 1 ? "Down!" : st === 2 ? "Waiting for the next floor" : p.row[7] & 8 ? "" : "Away"}</small></li>`;
   }).join("");
   if (allies !== alliesHtml) $("#allies").innerHTML = alliesHtml = allies;
+
   const state = me[6];
   const f = S.floor!;
-  const hint = $("#hint");
+  const near = (o: { x: number; y: number } | null, d = 1.8) => !!o && Math.hypot(S.x - o.x, S.y - o.y) < d;
   let text = "";
   if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
   else if (state === 2) text = "You will return at the next floor.";
-  else if (f.chest && !S.you.chest && Math.hypot(S.x - f.chest.x, S.y - f.chest.y) < 1.8) text = "Press F to open the chest";
-  else if (Math.hypot(S.x - f.elevator.x, S.y - f.elevator.y) < 2.2 && !S.locked.size) text = players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
-  else if (S.you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
+  else if (S.shop) text = "";
+  else if (nearShop()) text = "Press F to trade";
+  else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
+  else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
+  else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
+  else if (you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
+  const hint = $("#hint");
   hint.textContent = text;
   hint.hidden = !text;
 }
@@ -802,7 +1210,6 @@ function start() {
     if (b.textContent!.startsWith("Click again")) { send({ t: "end" }); openMenu(false); }
     else b.textContent = "Click again to end the run for everyone";
   };
-  $("#menu-keys").append($(".keys").cloneNode(true));
   const lobbyName = $<HTMLInputElement>("#lobbyname");
   lobbyName.onchange = () => { store.set("tower:name", lobbyName.value.trim()); send({ t: "name", name: lobbyName.value }); };
   document.addEventListener("pointerdown", unlockSound, { once: true });
@@ -821,5 +1228,6 @@ function start() {
 
 // For the automated checks in scripts and for poking at a live game from the console.
 (window as any).tower = S;
+(window as any).towerView = () => ({ scale, camX, camY });
 
 start();

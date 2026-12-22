@@ -40,6 +40,9 @@ export function spriteTurned(ctx: CanvasRenderingContext2D, name: string, x: num
 /** The frame of a four-frame animation to show at time `ms`. */
 export const frame = (base: string, anim: "idle" | "run", ms: number, offset = 0) => `${base}_${anim}_anim_f${Math.floor(ms / 120 + offset) % 4}`;
 
+/** The same, for creatures with a single animation. */
+export const frameOne = (base: string, ms: number, offset = 0) => `${base}_anim_f${Math.floor(ms / 140 + offset) % 4}`;
+
 const hash = (x: number, y: number, seed: number) => {
   let h = (x * 374761393 + y * 668265263 + seed * 2147483647) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);

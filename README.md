@@ -2,10 +2,10 @@
 
 Two games for the browser. No accounts, no game engine.
 
-- **Tower Raid**: a co-op action game for one to four players, keyboard and mouse. Pick a class,
-  climb a tower floor by floor, read the red warnings on the floor and roll out of them. Fight
-  rooms lock until they are cleared; the lift leaves when everyone still standing is on it.
-  This is the first test build: the Crusader, three enemies and four floors. It lives at `/tower/`.
+- **Tower Raid**: a co-op action game for one to four players, keyboard and mouse. Pick one of
+  four classes, climb a tower floor by floor, read the red warnings on the floor and roll out of
+  them. Fight rooms lock until they are cleared; the lift leaves when everyone still standing is
+  on it. This build is Level 1: five floors, shops, and a generated boss. It lives at `/tower/`.
   Rules of the build: [docs/TOWER.md](docs/TOWER.md).
 - **Trade and Treachery**: three to five countries and one live market, about unequal starts,
   shares and broken promises, for friends with a link. Rules: [docs/TRADE.md](docs/TRADE.md).
@@ -66,7 +66,7 @@ src/room.ts        Trade and Treachery's Durable Object: WebSockets, storage, on
 src/tower-room.ts  Tower Raid's Durable Object: steps the fight 20 times a second during a run
 src/tower/         Tower Raid's rules, shared by the server, the browser and the tests
   floor.ts         floor generation and wall collision
-  sim.ts           the fight: players, enemies, warnings, doors, the lift
+  sim.ts           the fight: classes, abilities, enemies, bosses, warnings, doors, shops, the lift
   rng.ts           seeded random numbers
 src/game/
   game.ts          the room: players and the lobby

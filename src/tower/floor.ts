@@ -13,7 +13,7 @@ export const GRID = 5;
 export const MAP_W = CELL_W * GRID;
 export const MAP_H = CELL_H * GRID;
 
-export type RoomKind = "entrance" | "combat" | "chest" | "elevator";
+export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler";
 
 export interface Room {
   id: number;
@@ -59,6 +59,11 @@ export interface Floor {
   spawn: { x: number; y: number };
   elevator: { x: number; y: number; room: number };
   chest: { x: number; y: number; room: number } | null;
+  /** A shopkeeper: the stall in the first floor's entrance, or the peddler on the third floor of a level. */
+  shop: { x: number; y: number; room: number; kind: "entrance" | "peddler" } | null;
+  /** On the fifth floor of a level: the boss room, and the reward room behind it with each player's boss chest. */
+  boss: { x: number; y: number; room: number } | null;
+  bossChest: { x: number; y: number; room: number } | null;
 }
 
 const idx = (x: number, y: number) => x + y * MAP_W;
@@ -118,9 +123,38 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   // The way to the elevator must pass through most of the floor.
   if (!acceptAny && far.depth + 1 < Math.ceil(0.6 * n)) return null;
 
+  // A new dead-end room in a free cell next to `from` (or next to any room).
+  const attach = (kind: RoomKind, from?: Room): Room | null => {
+    const spots: [Room, number, number][] = [];
+    for (const a of from ? [from] : rooms) for (const [dx, dy] of DIRS) {
+      const gx = a.gx + dx, gy = a.gy + dy;
+      if (gx >= 0 && gy >= 0 && gx < GRID && gy < GRID && !cells.has(gx + gy * GRID) && a.links.length < 4) spots.push([a, gx, gy]);
+    }
+    if (!spots.length) return null;
+    const [a, gx, gy] = pick(r, spots);
+    const room = add(gx, gy);
+    room.kind = kind; room.depth = a.depth + 1;
+    a.links.push(room.id); room.links.push(a.id);
+    return room;
+  };
+
+  const inLevel = ((no - 1) % 5) + 1;
   rooms[0].kind = "entrance";
-  far.kind = "elevator";
+  let liftRoom = far;
+  if (inLevel === 5) {
+    // The level's last floor ends in a boss, with the reward room and the lift behind it.
+    far.kind = "boss";
+    const reward = attach("reward", far);
+    if (!reward) return null;
+    liftRoom = reward;
+  } else far.kind = "elevator";
   const leaves = rooms.filter((room) => room.kind === "combat" && room.links.length === 1);
+  if (inLevel === 3) {
+    // The peddler sets up in a dead end on the third floor.
+    const at = leaves.length ? leaves.splice(int(r, 0, leaves.length - 1), 1)[0] : attach("peddler");
+    if (!at) return null;
+    at.kind = "peddler";
+  }
   if (leaves.length) pick(r, leaves).kind = "chest";
 
   // Three floors in ten get one extra corridor that makes a loop.
@@ -141,8 +175,8 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
 
   // Rooms: fights get space for four players, quiet rooms are small.
   for (const room of rooms) {
-    room.w = room.kind === "combat" ? 18 + 2 * int(r, 0, 4) : 12;
-    room.h = room.kind === "combat" ? 14 + 2 * int(r, 0, 3) : 10;
+    room.w = room.kind === "boss" ? 32 : room.kind === "reward" ? 16 : room.kind === "combat" ? 18 + 2 * int(r, 0, 4) : 12;
+    room.h = room.kind === "boss" ? 26 : room.kind === "reward" ? 12 : room.kind === "combat" ? 14 + 2 * int(r, 0, 3) : 10;
     room.x = room.gx * CELL_W + (CELL_W - room.w) / 2;
     room.y = room.gy * CELL_H + (CELL_H - room.h) / 2;
     for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) { solid[idx(x, y)] = 0; region[idx(x, y)] = room.id; }
@@ -177,10 +211,11 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
   // Pillars give fights something to dodge around. They stay well clear of the doorways.
   const pillars: { x: number; y: number }[] = [];
   for (const room of rooms) {
-    if (room.kind !== "combat") continue;
+    if (room.kind !== "combat" && room.kind !== "boss") continue;
     const cx = room.x + room.w / 2, cy = room.y + room.h / 2;
     const qx = Math.floor(room.w / 4), qy = Math.floor(room.h / 4);
-    const pattern = int(r, 0, 3);
+    // A boss room always has four pillars: something to put between you and a charge.
+    const pattern = room.kind === "boss" ? 1 : int(r, 0, 3);
     const spots: [number, number][] =
       pattern === 1 ? [[cx - qx, cy - qy], [cx + qx, cy - qy], [cx - qx, cy + qy], [cx + qx, cy + qy]]
       : pattern === 2 ? [[cx - qx, cy], [cx + qx, cy]]
@@ -195,11 +230,18 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
 
   const mid = (room: Room) => ({ x: room.x + room.w / 2, y: room.y + room.h / 2 });
   const chestRoom = rooms.find((room) => room.kind === "chest");
+  const peddler = rooms.find((room) => room.kind === "peddler");
+  const bossRoom = rooms.find((room) => room.kind === "boss");
+  const lift = mid(liftRoom);
   return {
     seed, no, solid, door, region, rooms, corridors, pillars,
     spawn: mid(rooms[0]),
-    elevator: { ...mid(far), room: far.id },
+    elevator: { x: lift.x + (bossRoom ? 3.5 : 0), y: lift.y, room: liftRoom.id },
     chest: chestRoom ? { ...mid(chestRoom), room: chestRoom.id } : null,
+    shop: peddler ? { x: mid(peddler).x, y: mid(peddler).y - 1.5, room: peddler.id, kind: "peddler" }
+      : no === 1 ? { x: rooms[0].x + 2.5, y: rooms[0].y + 2.5, room: 0, kind: "entrance" } : null,
+    boss: bossRoom ? { ...mid(bossRoom), room: bossRoom.id } : null,
+    bossChest: bossRoom ? { x: lift.x - 4, y: lift.y, room: liftRoom.id } : null,
   };
 }
 

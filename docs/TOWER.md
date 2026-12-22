@@ -1,18 +1,20 @@
-# Tower Raid: the test build
+# Tower Raid: the Level 1 build
 
-A co-op action game for one to four players, keyboard and mouse. This build is the first
-step of the plan in the design document: it exists to find out whether fighting feels right
-over a real connection. It has one class (the Crusader), three enemies and four floors.
-There is no loot, shop or boss yet.
+A co-op action game for one to four players, keyboard and mouse. This build is step 3 of the
+plan in the design document: all four classes, the five floors of the Goblin Keep, a shop at the
+entrance, a peddler on floor 3, and a generated boss on floor 5. There is no gear yet; that is
+step 4.
 
 ## How a run goes
 
-1. Open a room and send friends the link. Anyone in the room can start the climb.
-2. Each floor is six to nine rooms joined by corridors. Rooms you have not seen are dark.
-3. Step into a fight room and its doors shut. Friends still outside are pulled in to the door.
-4. Enemies arrive through portals, in two waves. The doors open when the last one falls.
-5. Find the lift. It leaves when everyone still standing is on it.
-6. The run is won after floor 4 and lost when everyone is down at once.
+1. Open a room, send friends the link, and each pick a class. Anyone in the room can start.
+2. Everyone starts with 60 gold. The gatekeeper's stall in the first room sells potions.
+3. Each floor is six to nine rooms joined by corridors. Rooms you have not seen are dark.
+4. Step into a fight room and its doors shut. Friends still outside are pulled in to the door.
+5. Enemies arrive through portals, in two waves. The doors open when the last one falls.
+6. Find the lift. It leaves when everyone still standing is on it.
+7. Floor 3 has a peddler. Floor 5 has the boss; the reward room and the last lift are behind it.
+8. The run is won when the lift leaves floor 5, and lost when everyone is down at once.
 
 ## Controls
 
@@ -20,33 +22,55 @@ There is no loot, shop or boss yet.
 | --- | --- |
 | W A S D | Move |
 | Mouse | Aim |
-| Left mouse (hold) | Sword swing |
-| Right mouse | Shield Bash: 20 mana, 6 s |
-| Q | Aegis: 40 mana, 18 s |
-| E | Smite the enemy under the cursor: 30 mana, 14 s |
-| R | Justice Avatar: 90 s |
+| Left mouse (hold) | Basic attack |
+| Right mouse, Q, E | Abilities |
+| R | Ultimate |
 | Space | Dodge roll: 3 s |
-| 1 | Health potion |
-| F | Open a chest |
+| 1, 2 | Health potion, mana potion |
+| F | Open a chest, trade with a shopkeeper |
 | Tab | Map |
 | M | Sound on or off |
 | Esc | Menu: sound, leave to the main menu, end the run for everyone |
 
+## Classes
+
+| Class | Left mouse | Right mouse | Q | E | R |
+| --- | --- | --- | --- | --- | --- |
+| Crusader | Sword | Shield Bash | Aegis | Smite | Justice Avatar |
+| Monk | Quarterstaff | Sanctuary | Mend | Cleansing Palm | Resurrection |
+| Ranger | Bow | Venom Arrow | Swift Dash | Spike Traps | Focus Shot (hold, then release) |
+| Wizard | Icicle | Flame Thrower (hold) | Zip Zap (hold) | Blink | Eruption |
+
+What each ability does is shown when you hover over it in the game, and is written next to its
+numbers at the top of `src/tower/sim.ts`.
+
 ## Rules
 
-- **Warnings.** Every enemy attack shows a red shape on the floor that fills up and then lands.
-  Be outside it when it is full. Nothing can hit you during a roll.
-- **Mana** comes back at 2 a second, plus 4 for each sword swing that lands.
-- **The Crusader** has 150 health, 80 mana and 40 armour. Enemies are twice as likely to pick
-  him, and he blocks a quarter of hits from the front.
-- **Enemies.** The goblin runs at you and lunges. The masked orc lines you up and charges.
-  The shaman keeps away and drops a blast where you stand. A stun cancels a warning.
+- **Warnings.** Goblins, orcs, shamans and bosses show a red shape on the floor that fills up and
+  then lands. Be outside it when it is full. Nothing can hit you during a roll.
+- **Touch.** Slimes and sluglings show no warning: they hurt by running into you, then back off
+  for a moment. A slime's touch also poisons for 4 seconds. The Monk's palm cures poison.
+- **Mana** comes back at 2 a second, plus 4 for each basic attack that lands. Held spells drain
+  it every second and stop when it runs out.
+- **Ailments on enemies.** Poison stacks and slows. Bleed is tripled while the enemy moves or
+  attacks. Burn lasts 3 seconds. The fifth chill freezes for 2 seconds. Shock makes an enemy
+  take 15% more damage from everyone.
+- **Gold** is your own. Every kill pays every player; chests and the boss pay more.
+- **Shops.** The entrance stall sells health potions (25) and mana potions (20). The peddler sells
+  health potions (30), mana potions (25) and a Phoenix Feather (120), which gets you up once.
+  You carry at most three potions of each kind.
+- **Bosses** are built from a body (a slow brute, a fast warlord or a teleporting hexer) and three
+  of that body's attacks. One attack from the start, a second under two-thirds health, a third
+  and more speed under one-third. A boss roars, untouchable, at each change. It cannot be
+  stunned, pushed or frozen (ten chills stagger it for a second).
 - **Going down.** With friends, a player at no health is downed for up to 15 seconds; a friend
   standing next to them for 2.5 seconds revives them. Otherwise they return at the next floor.
-  Alone, the first death is a free revive.
-- **More players** means more enemies with a little more health each. Enemy damage never grows
-  with the party.
-- **Each floor** gives enemies 18% more health and 12% more damage.
+  Second chances are used in this order: a Phoenix Feather, the Monk's own once-per-run revive,
+  the free revive for playing alone.
+- **More players** means more enemies with a little more health each, and a boss with much more.
+  Enemy damage never grows with the party.
+- **Each floor** gives enemies 8% more health and 5% more damage, and bigger waves. (The design's
+  18% and 12% come back with gear in step 4: until then players do not grow stronger as they climb.)
 - **Dropping out.** A player whose connection drops stands frozen and untouchable for two minutes
   and can come back with the same link.
 - **Leaving.** The Esc menu does not pause the fight. Leaving to the main menu gives up your

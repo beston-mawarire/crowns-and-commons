@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { ENEMIES, LAST_FLOOR, ROLL, TICK, World } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, ROLL, SHOP, START_GOLD, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -17,9 +17,9 @@ function reachable(f: ReturnType<typeof makeFloor>) {
 }
 
 /** A world with players standing in the first fight room, doors shut, first wave out of its portals. */
-function inFight(players = 1, seed = 7) {
-  const w = new World(seed, 1, 0);
-  for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, "crusader");
+function inFight(players = 1, seed = 7, classes: ClassId[] = [], floorNo = 1) {
+  const w = new World(seed, floorNo, 0);
+  for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, classes[i] ?? "crusader");
   let ms = 0;
   const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
   const room = w.floor.rooms.find((r) => r.kind === "combat")!;
@@ -31,6 +31,22 @@ function inFight(players = 1, seed = 7) {
   step(Math.ceil(1 / TICK) + 2);
   const say = (id: string, x: number, y: number, a = 0) => w.input(id, { x, y, a, e: w.players.get(id)!.epoch });
   return { w, step, room, p, say, now: () => ms };
+}
+
+/** Empty the room of enemies and stop more from coming, leaving the doors shut. */
+function alone(w: World) {
+  w.enemies.length = 0;
+  w.telegraphs.length = 0;
+  (w as any).waves.clear();
+  (w as any).history = [];
+}
+
+/** One enemy that stands still, a given distance to the player's right. */
+function dummy(w: World, p: { x: number; y: number }, room: number, dist = 1.2, type: EnemyType = "orc", hp = 1000) {
+  const e = (w as any).spawnEnemy(type, p.x + dist, p.y, room);
+  e.hp = e.maxHp = hp; e.state = "stun"; e.until = 1e9;
+  (w as any).history = [];
+  return e;
 }
 
 describe("floors", () => {
@@ -103,7 +119,7 @@ describe("fight rooms", () => {
   it("the doors open when the last wave is dead", () => {
     const { w, step, room, p } = inFight(1);
     for (let guard = 0; guard < 4000 && w.locked.size; guard++) {
-      for (const e of [...w.enemies]) { p.ready.basic = 0; p.x = e.x - 0.5; p.y = e.y; w.cast("p0", "basic", 0, e.x, e.y, 0); }
+      for (const e of [...w.enemies]) { p.ready.swing = 0; p.x = e.x - 0.5; p.y = e.y; w.cast("p0", "swing", 0, e.x, e.y, 0); }
       p.hp = p.maxHp;
       step(1);
     }
@@ -113,27 +129,22 @@ describe("fight rooms", () => {
 });
 
 describe("enemy attacks", () => {
-  it("every enemy attack shows a warning for at least 0.8 seconds on Level 1", () => {
-    for (const def of Object.values(ENEMIES)) expect(def.warn).toBeGreaterThanOrEqual(0.8);
+  it("every enemy attack that is not a touch shows a warning for at least 0.8 seconds on Level 1", () => {
+    for (const def of Object.values(ENEMIES)) if (!def.touch) expect(def.warn).toBeGreaterThanOrEqual(0.8);
   });
 
   it("a player standing in a warning when it ends is hurt; one who stepped out is not", () => {
-    const stay = inFight(1), leave = inFight(1);
-    for (const t of [stay, leave]) {
-      for (let guard = 0; guard < 600 && !t.w.telegraphs.some((g) => g.shape !== "portal"); guard++) t.step(1);
-      expect(t.w.telegraphs.some((g) => g.shape !== "portal")).toBe(true);
-    }
-    const hp = leave.p.hp;
-    // Walk away from everything, a legal step at a time, until the warnings have gone off.
-    const far = { x: leave.room.x + 1.5, y: leave.room.y + 1.5 };
-    for (let i = 0; i < 12; i++) {
-      const dx = far.x - leave.p.x, dy = far.y - leave.p.y, d = Math.hypot(dx, dy) || 1;
-      leave.say("p0", leave.p.x + (dx / d) * 0.2, leave.p.y + (dy / d) * 0.2);
-      leave.step(1);
-    }
-    for (let i = 0; i < 40 && stay.p.hp === stay.p.maxHp; i++) stay.step(1);
-    expect(stay.p.hp).toBeLessThan(stay.p.maxHp);
-    expect(hp).toBe(leave.p.maxHp);
+    const run = (leave: boolean) => {
+      const t = inFight(1);
+      alone(t.w);
+      (t.w as any).spawnEnemy("goblin", t.p.x + 1, t.p.y, t.room.id);
+      for (let guard = 0; guard < 80 && !t.w.telegraphs.length; guard++) t.step(1);
+      expect(t.w.telegraphs.length).toBe(1);
+      for (let i = 0; i < 20; i++) { if (leave && i < 12) t.say("p0", t.p.x - 0.2, t.p.y); t.step(1); }
+      return t.p.hp;
+    };
+    expect(run(false)).toBeLessThan(150);
+    expect(run(true)).toBe(150);
   });
 
   it("a roll avoids a hit that lands during it, and for a moment after, to cover lag", () => {
@@ -161,11 +172,11 @@ describe("enemy attacks", () => {
   it("a stunned enemy's warning is cancelled", () => {
     const { w, step, p } = inFight(1);
     for (let guard = 0; guard < 600; guard++) {
-      const g = w.enemies.find((e) => e.state === "wind");
+      const g = w.enemies.find((e) => e.state === "wind" && !e.boss);
       if (g) {
         p.x = g.x - 0.6; p.y = g.y;
         w.cast("p0", "bash", 0, g.x, g.y, 0);
-        if (w.enemies.includes(g)) { expect(g.state).toBe("stun"); expect(g.tg).toBe(0); }
+        if (w.enemies.includes(g)) { expect(g.state).toBe("stun"); expect(w.telegraphs.some((t) => t.src === g.id)).toBe(false); }
         return;
       }
       p.hp = p.maxHp;
@@ -183,7 +194,7 @@ describe("the Crusader", () => {
     for (const e of w.enemies.slice(2)) { e.x = p.x; e.y = p.y - 6; }
     p.mana = 10;
     (w as any).history = []; // judge against where the enemies are now
-    w.cast("p0", "basic", 0, a.x, a.y, 0);
+    w.cast("p0", "swing", 0, a.x, a.y, 0);
     expect(a.hp).toBeLessThan(a.maxHp);
     expect(b.hp).toBe(b.maxHp);
     expect(p.mana).toBe(14);
@@ -199,7 +210,7 @@ describe("the Crusader", () => {
     e.x = p.x + 6; // it has since moved out of reach on the server
     w.step(now() + 100);
     w.step(now() + 150);
-    w.cast("p0", "basic", 0, 0, 0, seenAt);
+    w.cast("p0", "swing", 0, 0, 0, seenAt);
     expect(e.hp).toBeLessThan(e.maxHp);
   });
 
@@ -211,7 +222,7 @@ describe("the Crusader", () => {
     step(1);
     e.x = p.x + 6;
     step(10);
-    w.cast("p0", "basic", 0, 0, 0, 1);
+    w.cast("p0", "swing", 0, 0, 0, 1);
     expect(e.hp).toBe(e.maxHp);
   });
 
@@ -239,7 +250,7 @@ describe("the Crusader", () => {
     expect(w.zones.length).toBe(1);
     p.mana = 5;
     w.cast("p0", "bash", 0, 0, 0, 0);
-    expect(p.ready.bash).toBe(0);
+    expect(p.ready.bash).toBeUndefined();
   });
 
   it("players inside Aegis take no damage, and enemies are pushed out of it", () => {
@@ -269,7 +280,7 @@ describe("the Crusader", () => {
     const { w, p } = inFight(1);
     w.cast("p0", "smite", 0, p.x + 40, p.y, 0);
     expect(p.mana).toBe(80);
-    expect(p.ready.smite).toBe(0);
+    expect(p.ready.smite).toBeUndefined();
   });
 });
 
@@ -377,12 +388,12 @@ describe("the climb", () => {
     expect(w.floorNo).toBe(2);
   });
 
-  it("enemies have 18% more health on each floor", () => {
+  it("enemies have more health on each floor", () => {
     const w = new World(3, 3, 0);
-    expect((w as any).scaleHp("goblin")).toBe(Math.round(30 * 1.18 ** 2));
+    expect((w as any).scaleHp("goblin")).toBe(Math.round(30 * HP_PER_FLOOR ** 2));
   });
 
-  it("the test build is won after the last floor", () => {
+  it("the run is won when the lift leaves the last floor", () => {
     const w = new World(3, LAST_FLOOR, 0);
     const p = w.addPlayer("a", "A", "crusader");
     p.x = w.floor.elevator.x; p.y = w.floor.elevator.y;
@@ -412,5 +423,471 @@ describe("speed", () => {
     const per = (performance.now() - t0) / 400;
     console.log(`sim step: ${per.toFixed(3)} ms with ${w.enemies.length} enemies`);
     expect(per).toBeLessThan(2);
+  });
+});
+
+describe("the tower's rooms", () => {
+  it("the fifth floor has a boss room with a reward room behind it, and the lift is in the reward room", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const f = makeFloor(seed, 5);
+      const boss = f.rooms[f.boss!.room], reward = f.rooms[f.bossChest!.room];
+      expect(boss.kind).toBe("boss");
+      expect(reward.kind).toBe("reward");
+      expect(reward.links).toEqual([boss.id]);
+      expect(f.elevator.room).toBe(reward.id);
+      expect(boss.w).toBeGreaterThanOrEqual(32);
+      expect(reachable(f).has(reward.x + 1 + (reward.y + 1) * MAP_W)).toBe(true);
+    }
+  });
+
+  it("the third floor has a peddler in a dead end, and the first floor a shop in the entrance", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const f = makeFloor(seed, 3);
+      expect(f.shop!.kind).toBe("peddler");
+      expect(f.rooms[f.shop!.room].links.length).toBe(1);
+      expect(makeFloor(seed, 1).shop).toMatchObject({ kind: "entrance", room: 0 });
+      expect(makeFloor(seed, 2).shop).toBe(null);
+    }
+  });
+
+  it("the reward room is shut until the boss is dead", () => {
+    const w = new World(11, 5, 0);
+    const p = w.addPlayer("a", "A", "crusader");
+    const reward = w.floor.bossChest!.room, bossRoom = w.floor.rooms[w.floor.boss!.room];
+    expect(w.roomState[reward]).toBe(3);
+    expect(w.shut.has(reward)).toBe(true);
+    p.x = bossRoom.x + bossRoom.w / 2; p.y = bossRoom.y + bossRoom.h / 2 + 6;
+    for (let i = 1; i < 40; i++) w.step(i * 50);
+    const boss = w.enemies.find((e) => e.boss)!;
+    expect(boss.boss!.parts.length).toBe(3);
+    expect(new Set(boss.boss!.parts).size).toBe(3);
+    const gold = p.gold;
+    (w as any).killEnemy(boss, p);
+    w.step(5000);
+    expect(w.shut.has(reward)).toBe(false);
+    expect(w.locked.size).toBe(0);
+    expect(p.gold).toBe(gold + 100);
+    p.x = w.floor.bossChest!.x; p.y = w.floor.bossChest!.y + 1;
+    w.act("a");
+    expect(p.gotBossChest).toBe(true);
+  });
+});
+
+describe("enemies that hurt by touch", () => {
+  it("a slugling shows no warning and hurts a player it reaches", () => {
+    const { w, p, step, room } = inFight(1);
+    alone(w);
+    (w as any).spawnEnemy("slugling", p.x + 2, p.y, room.id);
+    step(40);
+    expect(w.telegraphs.length).toBe(0);
+    expect(p.hp).toBeLessThan(p.maxHp);
+  });
+
+  it("a roll avoids a touch", () => {
+    const { w, p, step, room } = inFight(1);
+    alone(w);
+    const e = (w as any).spawnEnemy("slugling", p.x + 0.3, p.y, room.id);
+    e.state = "chase";
+    w.roll("p0");
+    step(2);
+    expect(p.hp).toBe(p.maxHp);
+  });
+
+  it("a slime's touch poisons, poison never takes the last point of health, and the Monk's palm cures it", () => {
+    const { w, step, room } = inFight(2, 7, ["crusader", "monk"]);
+    const a = w.players.get("p0")!, monk = w.players.get("p1")!;
+    alone(w);
+    const e = (w as any).spawnEnemy("slime", a.x + 0.3, a.y, room.id);
+    e.state = "chase"; e.target = "p0"; e.retarget = 1e9;
+    step(3);
+    expect(a.poisonUntil).toBeGreaterThan(w.time);
+    alone(w);
+    const hp = a.hp;
+    step(25);
+    expect(a.hp).toBeLessThan(hp);
+    a.hp = 2; a.poisonUntil = w.time + 10;
+    step(60);
+    expect(a.hp).toBe(1);
+    monk.x = a.x + 0.5; monk.y = a.y;
+    w.cast("p1", "palm", 0, 0, 0, 0);
+    step(8);
+    expect(a.poisonUntil).toBe(0);
+  });
+});
+
+describe("the Monk", () => {
+  it("the quarterstaff hits 9, 9, 14 and the third hit knocks back", () => {
+    const { w, p, room, step } = inFight(1, 7, ["monk"]);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    const e = dummy(w, p, room.id, 1.2, "goblin");
+    const hits: number[] = [];
+    for (let i = 0; i < 3; i++) { const hp = e.hp; p.ready.staff = 0; w.cast("p0", "staff", 0, 0, 0, 0); hits.push(hp - e.hp); }
+    expect(hits).toEqual([11, 11, 17]); // alone: +20%
+    const x = e.x;
+    step(4);
+    expect(e.x).toBeGreaterThan(x + 1);
+  });
+
+  it("Sanctuary heals players inside for 20% over four pulses and hurts enemies inside", () => {
+    const { w, step, room } = inFight(2, 7, ["monk", "crusader"]);
+    const monk = w.players.get("p0")!, friend = w.players.get("p1")!;
+    alone(w);
+    friend.x = monk.x + 1; friend.y = monk.y; friend.hp = 50;
+    const e = dummy(w, monk, room.id, 2, "orc");
+    w.cast("p0", "sanctuary", 0, 0, 0, 0);
+    step(90);
+    expect(friend.hp).toBe(50 + 4 * 7.5);
+    expect(e.hp).toBeLessThan(1000);
+  });
+
+  it("Mend heals the player under the cursor for 40%, or the Monk", () => {
+    const { w } = inFight(2, 7, ["monk", "crusader"]);
+    const monk = w.players.get("p0")!, friend = w.players.get("p1")!;
+    alone(w);
+    friend.hp = 30; monk.hp = 30;
+    w.cast("p0", "mend", 0, friend.x, friend.y, 0);
+    expect(friend.hp).toBe(90);
+    monk.ready.mend = 0;
+    w.cast("p0", "mend", 0, monk.x + 30, monk.y, 0);
+    expect(monk.hp).toBe(74);
+  });
+
+  it("Resurrection brings back a ghost once per level; after that it heals the Monk", () => {
+    const { w } = inFight(2, 7, ["monk", "crusader"]);
+    const monk = w.players.get("p0")!, friend = w.players.get("p1")!;
+    alone(w);
+    friend.state = "ghost";
+    w.cast("p0", "resurrect", 0, 0, 0, 0);
+    expect(friend.state).toBe("alive");
+    expect(friend.hp).toBe(75);
+    friend.state = "ghost"; monk.ready.resurrect = 0; monk.hp = 10;
+    w.cast("p0", "resurrect", 0, 0, 0, 0);
+    expect(friend.state).toBe("ghost");
+    expect(monk.hp).toBe(monk.maxHp);
+  });
+
+  it("the Monk gets up by himself once per run", () => {
+    const { w } = inFight(2, 7, ["monk", "crusader"]);
+    const monk = w.players.get("p0")!;
+    (w as any).hurt(monk, 9999, monk.x + 1, monk.y);
+    expect(monk.state).toBe("alive");
+    expect(monk.hp).toBe(55);
+    (w as any).time += 3;
+    (w as any).hurt(monk, 9999, monk.x + 1, monk.y);
+    expect(monk.state).toBe("downed");
+  });
+});
+
+describe("the Ranger", () => {
+  it("an arrow flies to the first enemy in its path and gives mana", () => {
+    const { w, p, room, step } = inFight(1, 7, ["ranger"]);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    const near = dummy(w, p, room.id, 4, "goblin"), far = dummy(w, p, room.id, 6, "goblin");
+    p.mana = 10;
+    w.cast("p0", "shot", 0, 0, 0, 0);
+    step(8);
+    expect(1000 - near.hp).toBe(13);
+    expect(far.hp).toBe(1000);
+    expect(Math.floor(p.mana)).toBeGreaterThanOrEqual(14);
+    expect(w.shots.length).toBe(0);
+  });
+
+  it("an arrow starts as far along as the shooter's own screen showed it", () => {
+    const { w, p, room, now } = inFight(1, 7, ["ranger"]);
+    alone(w);
+    const e = dummy(w, p, room.id, 3, "goblin");
+    // The key was pressed 250 ms ago by the server's clock: 100 ms of screen delay and 150 ms of travel.
+    w.cast("p0", "shot", 0, 0, 0, now() - 250);
+    expect(e.hp).toBeLessThan(1000); // 20 m/s for 0.15 s = 3 m: already there
+  });
+
+  it("Venom Arrow poisons, and poison stacks", () => {
+    const { w, p, room, step } = inFight(1, 7, ["ranger"]);
+    alone(w);
+    const e = dummy(w, p, room.id, 3, "goblin");
+    for (let i = 0; i < 3; i++) { p.ready.venom = 0; p.mana = 100; w.cast("p0", "venom", 0, 0, 0, 0); step(5); }
+    expect(e.st.poison.length).toBe(3);
+    const hp = e.hp;
+    step(20);
+    expect(hp - e.hp).toBeGreaterThan(8);
+  });
+
+  it("a trap makes the enemy that steps on it bleed, three times as fast while it moves", () => {
+    const bleedOver = (moving: boolean) => {
+      const { w, p, room, step } = inFight(1, 7, ["ranger"]);
+      alone(w);
+      (w as any).rng = () => 0.99;
+      w.cast("p0", "traps", 0, 0, 0, 0);
+      expect(w.traps.length).toBe(2);
+      step(12);
+      const e = dummy(w, w.traps[0], room.id, 0, "goblin");
+      step(1);
+      expect(w.traps.length).toBe(1);
+      const hp = e.hp;
+      for (let i = 0; i < 40; i++) { step(1); e.moved = moving; }
+      return hp - e.hp;
+    };
+    expect(bleedOver(true)).toBeGreaterThan(bleedOver(false) * 2.5);
+  });
+
+  it("Swift Dash lets the browser jump the Ranger 5 m and sharpens the next three arrows", () => {
+    const { w, p, say } = inFight(1, 7, ["ranger"]);
+    alone(w);
+    const x = p.x;
+    w.cast("p0", "backflip", 0, 0, 0, 0);
+    say("p0", x - 5, p.y);
+    expect(p.x).toBeCloseTo(x - 5);
+    expect(p.sharp).toBe(3);
+    expect(w.zones.some((z) => z.kind === "caltrops")).toBe(true);
+  });
+
+  it("a fully charged Focus Shot deals 900% and goes through every enemy in its line", () => {
+    const { w, p, room, step } = inFight(1, 7, ["ranger"]);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    const a = dummy(w, p, room.id, 3, "goblin"), b = dummy(w, p, room.id, 5, "goblin");
+    w.cast("p0", "focus", 0, 0, 0, 0, 1);
+    step(6);
+    expect(1000 - a.hp).toBe(Math.round(11 * 9 * 1.2));
+    expect(1000 - b.hp).toBe(Math.round(11 * 9 * 1.2));
+  });
+});
+
+describe("the Wizard", () => {
+  it("the fifth Icicle freezes an enemy for 2 seconds, then it cannot be frozen for a while", () => {
+    const { w, p, room, step } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    const e = dummy(w, p, room.id, 2, "goblin");
+    e.state = "chase"; e.until = 0;
+    for (let i = 0; i < 5; i++) { p.ready.icicle = 0; w.cast("p0", "icicle", 0, 0, 0, 0); step(4); p.hp = p.maxHp; }
+    expect(e.st.frozenUntil).toBeGreaterThan(w.time);
+    expect(e.state).toBe("stun");
+    for (let i = 0; i < 5; i++) { p.ready.icicle = 0; w.cast("p0", "icicle", 0, 0, 0, 0); step(4); }
+    expect(e.st.chill).toBe(0);
+  });
+
+  it("Flame Thrower drains mana while held, burns what is in its cone, and goes on cooldown when released", () => {
+    const { w, p, room, step } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    const inCone = dummy(w, p, room.id, 3, "goblin");
+    const behind = dummy(w, p, room.id, -3, "goblin");
+    w.channel("p0", "flame", true);
+    step(20);
+    expect(p.mana).toBeLessThan(130 - 5);
+    expect(inCone.hp).toBeLessThan(1000 - 20);
+    expect(inCone.st.burnUntil).toBeGreaterThan(w.time);
+    expect(behind.hp).toBe(1000);
+    w.channel("p0", "flame", false);
+    expect(p.chan).toBe(null);
+    expect(p.ready.flame).toBeGreaterThan(w.time + 3);
+  });
+
+  it("Zip Zap hits the first enemy in its line, shocks it, and stops when the mana runs out", () => {
+    const { w, p, room, step } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    const first = dummy(w, p, room.id, 4, "goblin"), second = dummy(w, p, room.id, 7, "goblin");
+    p.mana = 12;
+    w.channel("p0", "zap", true);
+    step(10);
+    expect(first.hp).toBeLessThan(1000);
+    expect(second.hp).toBe(1000);
+    expect(first.st.shockUntil).toBeGreaterThan(w.time);
+    expect(p.beam).toBeCloseTo(4, 0);
+    step(60);
+    expect(p.chan).toBe(null);
+  });
+
+  it("a shocked enemy takes 15% more damage from everyone", () => {
+    const { w, room } = inFight(2, 7, ["wizard", "crusader"]);
+    const knight = w.players.get("p1")!;
+    alone(w);
+    (w as any).rng = () => 0.99;
+    const e = dummy(w, knight, room.id, 1.2, "goblin");
+    w.cast("p1", "swing", 0, 0, 0, 0);
+    expect(1000 - e.hp).toBe(14);
+    e.st.shockUntil = w.time + 4; e.hp = 1000; knight.ready.swing = 0;
+    w.cast("p1", "swing", 0, 0, 0, 0);
+    expect(1000 - e.hp).toBe(Math.round(14 * 1.15));
+  });
+
+  it("Eruption blasts at the cursor, no further than 9 m away, and leaves lava", () => {
+    const { w, p, room, step } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    (w as any).rng = () => 0.99;
+    const e = dummy(w, p, room.id, 5, "goblin");
+    w.cast("p0", "eruption", 0, p.x + 5, p.y, 0);
+    expect(1000 - e.hp).toBe(Math.round(14 * 3 * 1.2));
+    const hp = e.hp;
+    step(40);
+    expect(e.hp).toBeLessThan(hp - 10);
+    p.ready.eruption = 0; p.mana = 130;
+    w.cast("p0", "eruption", 0, p.x + 50, p.y, 0);
+    expect(w.zones.at(-1)!.x).toBeCloseTo(p.x + 9);
+  });
+
+  it("Blink lets the browser move the Wizard 6 m at once", () => {
+    const { w, p, say } = inFight(1, 7, ["wizard"]);
+    alone(w);
+    const x = p.x;
+    say("p0", x - 6, p.y);
+    expect(p.x).toBeCloseTo(x);
+    w.cast("p0", "blink", Math.PI, 0, 0, 0);
+    say("p0", x - 6, p.y);
+    expect(p.x).toBeCloseTo(x - 6);
+  });
+});
+
+describe("abilities belong to classes", () => {
+  it("a class cannot use another class's ability", () => {
+    const { w, p } = inFight(1, 7, ["monk"]);
+    w.cast("p0", "eruption", 0, p.x, p.y, 0);
+    expect(w.zones.length).toBe(0);
+    w.channel("p0", "flame", true);
+    expect(p.chan).toBe(null);
+  });
+
+  it("every class has five abilities, and every ability has a name and a line of help", () => {
+    for (const c of Object.values(CLASSES)) {
+      expect(c.kit.length).toBe(5);
+      for (const k of c.kit) { expect(ABILITY[k].name.length).toBeGreaterThan(2); expect(ABILITY[k].text.length).toBeGreaterThan(10); }
+    }
+  });
+});
+
+describe("bosses", () => {
+  function bossFight(players = 1, seed = 11) {
+    const w = new World(seed, 5, 0);
+    for (let i = 0; i < players; i++) w.addPlayer("p" + i, "P" + i, "crusader");
+    const room = w.floor.rooms[w.floor.boss!.room];
+    const p = w.players.get("p0")!;
+    p.x = room.x + room.w / 2; p.y = room.y + room.h / 2 + 6;
+    let ms = 0;
+    const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
+    step(40);
+    return { w, p, step, room, boss: w.enemies.find((e) => e.boss)! };
+  }
+
+  it("a boss starts with one attack and gains the others under two-thirds and one-third health, roaring untouchable each time", () => {
+    const { w, p, step, boss } = bossFight();
+    p.invulnUntil = 1e9;
+    expect(boss.boss!.phase).toBe(1);
+    boss.hp = boss.maxHp * 0.6;
+    step(2);
+    expect(boss.boss!.phase).toBe(2);
+    const hp = boss.hp;
+    (w as any).hitEnemy(boss, 50, p);
+    expect(boss.hp).toBe(hp);
+    step(40);
+    (w as any).hitEnemy(boss, 50, p);
+    expect(boss.hp).toBeLessThan(hp);
+    boss.hp = boss.maxHp * 0.2;
+    step(3);
+    expect(boss.boss!.phase).toBe(3);
+  });
+
+  it("a boss cannot be stunned or pushed, and has more health with more players", () => {
+    const one = bossFight(1), four = bossFight(4);
+    expect(four.boss.maxHp).toBeGreaterThan(one.boss.maxHp * 3);
+    const { w, p, boss } = one;
+    p.x = boss.x - 1.5; p.y = boss.y; (w as any).history = [];
+    w.cast("p0", "bash", 0, 0, 0, 0);
+    expect(boss.state).not.toBe("stun");
+    expect(boss.pushUntil).toBe(0);
+  });
+
+  it("every boss attack shows a warning for at least 0.8 seconds", () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const { w, p, step, boss } = bossFight(1, seed);
+      p.invulnUntil = 1e9;
+      boss.boss!.phase = 3;
+      const seen = new Set<number>();
+      for (let i = 0; i < 600; i++) {
+        step(1);
+        for (const t of w.telegraphs) if (t.shape !== "portal" && !seen.has(t.id)) { seen.add(t.id); expect(t.dur).toBeGreaterThanOrEqual(0.8); }
+      }
+      expect(seen.size).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("when the boss dies its helpers die with it and the room opens", () => {
+    const { w, p, step, boss, room } = bossFight();
+    (w as any).spawnEnemy("slime", boss.x + 2, boss.y, room.id);
+    (w as any).killEnemy(boss, p);
+    step(2);
+    expect(w.enemies.length).toBe(0);
+    expect(w.roomState[room.id]).toBe(2);
+  });
+});
+
+describe("gold and shops", () => {
+  it("everyone starts with 60 gold, and kills pay each player", () => {
+    const { w, room } = inFight(2);
+    const a = w.players.get("p0")!, b = w.players.get("p1")!;
+    expect(a.gold).toBe(START_GOLD);
+    alone(w);
+    for (let i = 0; i < 30; i++) (w as any).killEnemy((w as any).spawnEnemy("orc", a.x + 2, a.y, room.id), a);
+    expect(a.gold).toBeGreaterThan(START_GOLD + 20);
+    expect(b.gold).toBeGreaterThan(START_GOLD + 20);
+  });
+
+  it("the entrance shop sells potions for gold, three of a kind at most, and only from close by", () => {
+    const w = new World(7, 1, 0);
+    const p = w.addPlayer("a", "A", "wizard");
+    const shop = w.floor.shop!;
+    w.buy("a", "hp");
+    expect(p.gold).toBe(START_GOLD); // too far away
+    p.x = shop.x + 1; p.y = shop.y + 1;
+    w.buy("a", "hp");
+    expect(p.gold).toBe(START_GOLD - SHOP.entrance.hp);
+    expect(p.potions).toBe(2);
+    w.buy("a", "mp");
+    expect(p.manaPots).toBe(1);
+    w.buy("a", "mp");
+    expect(p.manaPots).toBe(1); // 15 gold left: not enough
+    w.buy("a", "feather");
+    expect(p.feather).toBe(false); // not sold here
+    p.gold = 500; p.potions = 3;
+    w.buy("a", "hp");
+    expect(p.gold).toBe(500);
+  });
+
+  it("a mana potion restores half your mana", () => {
+    const w = new World(7, 1, 0);
+    const p = w.addPlayer("a", "A", "wizard");
+    p.manaPots = 1; p.mana = 10;
+    w.potion("a", "mp");
+    expect(p.mana).toBe(75);
+    expect(p.manaPots).toBe(0);
+  });
+
+  it("the peddler sells a Phoenix Feather, which gets you up once", () => {
+    const w = new World(7, 3, 0);
+    const a = w.addPlayer("a", "A", "wizard");
+    w.addPlayer("b", "B", "crusader");
+    a.gold = 200; a.x = w.floor.shop!.x; a.y = w.floor.shop!.y + 1;
+    w.buy("a", "feather");
+    expect(a.feather).toBe(true);
+    (w as any).hurt(a, 9999, a.x + 1, a.y);
+    expect(a.state).toBe("alive");
+    expect(a.hp).toBe(32);
+    expect(a.feather).toBe(false);
+  });
+
+  it("a lesser chest gives each player gold and a potion, once", () => {
+    for (let seed = 1; seed < 40; seed++) {
+      const w = new World(seed, 1, 0);
+      if (!w.floor.chest) continue;
+      const p = w.addPlayer("a", "A", "ranger");
+      p.x = w.floor.chest.x; p.y = w.floor.chest.y + 1;
+      w.act("a");
+      const gold = p.gold;
+      expect(gold).toBeGreaterThanOrEqual(START_GOLD + 15);
+      expect(p.potions + p.manaPots).toBe(2);
+      w.act("a");
+      expect(p.gold).toBe(gold);
+      return;
+    }
   });
 });

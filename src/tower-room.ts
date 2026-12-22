@@ -4,7 +4,7 @@
 // seconds, not the run.
 
 import { DurableObject } from "cloudflare:workers";
-import { ABILITIES, MAX_PLAYERS, TICK, World, type ClassId, type Save } from "./tower/sim";
+import { ABILITY, CLASS_IDS, LAST_FLOOR, MAX_PLAYERS, TICK, World, type ClassId, type Save } from "./tower/sim";
 import { versionOf, type Env } from "./worker";
 
 interface Seat { id: string; token: string; name: string; cls: ClassId }
@@ -144,10 +144,12 @@ export class TowerRoom extends DurableObject<Env> {
     if (pid && w) {
       if (m.t === "in") return w.input(pid, m);
       if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, s: Date.now() });
-      if (m.t === "cast") return void (ABILITIES.includes(m.k) && w.cast(pid, m.k, +m.a, +m.x, +m.y, +m.rt));
+      if (m.t === "cast") return void (m.k in ABILITY && w.cast(pid, m.k, +m.a, +m.x, +m.y, +m.rt, +m.ch || 0));
+      if (m.t === "chan") return void (m.k in ABILITY && w.channel(pid, m.k, !!m.on));
       if (m.t === "roll") return w.roll(pid);
       if (m.t === "act") return w.act(pid);
-      if (m.t === "pot") return w.potion(pid);
+      if (m.t === "pot") return w.potion(pid, m.k === "mp" ? "mp" : "hp");
+      if (m.t === "buy") return w.buy(pid, String(m.item));
     }
     if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, s: Date.now() });
 
@@ -159,7 +161,8 @@ export class TowerRoom extends DurableObject<Env> {
       let seat = d.seats.find((s) => s.token === m.token);
       if (!seat) {
         if (d.seats.length >= MAX_PLAYERS) return fail("This room is full: four players at most.");
-        seat = { id: crypto.randomUUID().slice(0, 8), token: crypto.randomUUID(), name: cleanName(m.name), cls: "crusader" };
+        const cls: ClassId = CLASS_IDS.includes(m.cls) ? m.cls : "crusader";
+        seat = { id: crypto.randomUUID().slice(0, 8), token: crypto.randomUUID(), name: cleanName(m.name), cls };
         d.seats.push(seat);
         // Someone arriving in the middle of a run watches until the next floor.
         if (d.phase === "run" && this.world) this.world.addPlayer(seat.id, seat.name, seat.cls, true);
@@ -180,13 +183,22 @@ export class TowerRoom extends DurableObject<Env> {
 
     if (m.t === "name" && d.phase !== "run") {
       seat.name = cleanName(m.name);
+    } else if (m.t === "class" && d.phase !== "run" && CLASS_IDS.includes(m.cls)) {
+      seat.cls = m.cls;
     } else if (m.t === "start" && d.phase !== "run") {
       const here = new Set(this.sockets().map(([, id]) => id));
       d.seats = d.seats.filter((s) => here.has(s.id));
       d.phase = "run";
       d.result = undefined;
-      this.world = new World(crypto.getRandomValues(new Uint32Array(1))[0], 1, Date.now());
-      for (const s of d.seats) this.world.addPlayer(s.id, s.name, s.cls);
+      // On a developer's machine only (DEV_TOOLS in .dev.vars), a run may start on a later floor.
+      const firstFloor = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1" && m.floor >= 1 && m.floor <= LAST_FLOOR ? Math.floor(m.floor) : 1;
+      this.world = new World(crypto.getRandomValues(new Uint32Array(1))[0], firstFloor, Date.now());
+      for (const s of d.seats) {
+        const p = this.world.addPlayer(s.id, s.name, s.cls);
+        // Developer's machine only: a tough test player, for looking at late floors.
+        if (firstFloor > 1 && m.tough) { p.taken = 0.25; p.takenUntil = 1e9; }
+      }
+      if (firstFloor > 1 && m.boss) this.world.toBossDoor();
       this.world.newFloor = false;
       const floor = JSON.stringify(this.world.full());
       this.broadcastLobby();

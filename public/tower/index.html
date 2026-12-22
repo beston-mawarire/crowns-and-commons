@@ -29,7 +29,7 @@
         </form>
         <p id="small" class="note" hidden>Tower Raid needs a keyboard and a mouse, and a wider screen than this one.</p>
       </section>
-      <p class="foot">Test build: the Crusader, four floors of the Goblin Keep. <a href="/">Other games</a></p>
+      <p class="foot">Level 1: four classes, five floors of the Goblin Keep, and a boss at the top. <a href="/">Other games</a></p>
     </main>
 
     <main id="lobby" hidden>
@@ -41,26 +41,14 @@
         </div>
         <div id="result" class="result" hidden></div>
         <ul id="seats"></ul>
+        <h2 class="pick">Pick your class</h2>
+        <div id="classes"></div>
         <div class="roomline">
           <label>Your name <input id="lobbyname" maxlength="14" autocomplete="off" /></label>
           <button id="start" class="btn gold">Start the climb</button>
         </div>
-        <ul class="keys">
-          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
-          <li><kbd>Mouse</kbd> Aim</li>
-          <li><kbd>Left click</kbd> Sword</li>
-          <li><kbd>Right click</kbd> Shield Bash</li>
-          <li><kbd>Q</kbd> Aegis</li>
-          <li><kbd>E</kbd> Smite</li>
-          <li><kbd>R</kbd> Justice Avatar</li>
-          <li><kbd>Space</kbd> Dodge roll</li>
-          <li><kbd>1</kbd> Health potion</li>
-          <li><kbd>F</kbd> Open a chest</li>
-          <li><kbd>Tab</kbd> Map</li>
-          <li><kbd>M</kbd> Sound on or off</li>
-          <li><kbd>Esc</kbd> Menu</li>
-        </ul>
-        <p class="note">Red shapes on the floor are attacks about to land. Be out of them when they fill up, or roll: nothing can hit you during a roll.</p>
+        <ul class="keys" id="keys"></ul>
+        <p class="note">Red shapes on the floor are attacks about to land. Be out of them when they fill up, or roll: nothing can hit you during a roll. Slimes and sluglings give no warning: they hurt by touch.</p>
       </section>
     </main>
 
@@ -76,17 +64,12 @@
         <div class="bars">
           <div class="meter hp"><span id="hp"></span><b id="hptext"></b></div>
           <div class="meter mana"><span id="mana"></span><b id="manatext"></b></div>
+          <div class="purse"><span class="coin"></span><b id="gold">0</b><span id="feather" class="flask yellow small" title="Phoenix Feather: gets you up once" hidden></span></div>
         </div>
       </div>
-      <div id="bar">
-        <div class="slot" id="s-basic" title="Sword swing"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-10 10-3 1 1-3z M7 13l4 4-2 2-1-1-3 3-2-2 3-3-1-1z"/></svg><kbd>LMB</kbd><i></i></div>
-        <div class="slot" id="s-bash" title="Shield Bash: 20 mana"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z M12 6v12 M7 11h10" /></svg><kbd>RMB</kbd><i></i></div>
-        <div class="slot" id="s-aegis" title="Aegis: 40 mana"><svg viewBox="0 0 24 24"><path d="M3 19a9 9 0 0118 0z M12 3v4 M5 6l2 3 M19 6l-2 3"/></svg><kbd>Q</kbd><i></i></div>
-        <div class="slot" id="s-smite" title="Smite: 30 mana"><svg viewBox="0 0 24 24"><path d="M13 2L5 13h5l-2 9 9-12h-5z"/></svg><kbd>E</kbd><i></i></div>
-        <div class="slot ult" id="s-avatar" title="Justice Avatar"><svg viewBox="0 0 24 24"><path d="M3 18l-1-10 5 4 5-8 5 8 5-4-1 10z M3 21h18"/></svg><kbd>R</kbd><i></i></div>
-        <div class="slot gap" id="s-roll" title="Dodge roll"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1112 6.9 M16 14v5h5"/></svg><kbd>Space</kbd><i></i></div>
-        <div class="slot" id="s-pot" title="Health potion"><span class="flask"></span><kbd>1</kbd><i></i><em id="potcount"></em></div>
-      </div>
+      <div id="bar"></div>
+      <div id="bossbar" hidden><b id="bossname"></b><div class="meter"><span id="bosshp"></span></div></div>
+      <section id="shop" class="card" hidden></section>
     </div>
 
     <div id="menu" hidden>
