@@ -511,3 +511,8 @@ fire damage"), rolled only on gear for a class that deals that kind.
 Checked: 207 tests pass; in a browser, Shared Doom with two players, a shield in a Crusader's hand,
 the oath being taken, and the volume sliders. Not checked on screen: a ghost, Chain Spark, the fetch
 quest, the Ranger's and Wizard's trials, the effect timers and the elite name tags.
+
+## The two balance guards are removed (22 December 2026)
+
+At Beston's call, to keep the game hard: the 60% cap on a single enemy blow is gone (a heavy hit can
+kill from full again), and stuns, roots, silences and bleeds last as long alone as in a party.
