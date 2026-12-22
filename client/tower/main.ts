@@ -771,8 +771,8 @@ const HOW: Record<AbilityId, [string, string]> = {
   resurrect: ["One target", "Your ultimate. Brings a fallen friend back, once on each level of the tower. With nobody down, it heals you to full and you take half damage for 3 seconds."],
   shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall. Each arrow that lands gives 4 mana."],
   venom: ["Shot", "An arrow toward your cursor that poisons and slows. Each one adds a stack of poison, so keep them on one enemy."],
-  backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood. Your next 3 arrows hit harder."],
-  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Enemies that step on one bleed, three times as fast while they move."],
+  backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood. Enemies that cross them bleed and are crippled: much slower for 2 seconds, bosses excepted. Your next 3 arrows hit harder."],
+  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Enemies that step on one bleed, three times as fast while they move, and are crippled: much slower for 2 seconds, bosses excepted."],
   focus: ["Charge", "Hold the key to charge for up to 1.5 seconds, then let go to fire. A full charge does more than double. It goes through everything in its line."],
   icicle: ["Shot", "Click to throw an icicle toward your cursor. Each hit slows the enemy by a third for 2 seconds, so the whole party can catch it or get away; five hits on one enemy freeze it. Each hit gives 4 mana."],
   flame: ["Hold", "Hold the key for a cone of fire toward your cursor. Enemies keep burning. It drains mana while held; let go to stop."],
@@ -1899,8 +1899,10 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   sprite(ctx, name, sx, feet, scale * art.zoom, flip, squash);
   // What ails it shows on its body as a light wash of colour: poison green, bleed red, burn orange, chill blue.
   // With more than one, the colours take turns.
-  const washes = [[1, "#7be05a"], [2, "#ff3b52"], [4, "#ff9a2e"], [8, "#7fd0ff"]].filter(([bit]) => st & (bit as number));
+  const washes = [[1, "#7be05a"], [2, "#ff3b52"], [4, "#ff9a2e"], [8, "#7fd0ff"], [2048, "#9a8f80"]].filter(([bit]) => st & (bit as number));
   if (washes.length) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, washes[Math.floor(now / 320) % washes.length][1] as string, 0.3 + 0.1 * Math.sin(now / 110));
+  // Crippled: a snare round its feet.
+  if (st & 2048) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.45, px * 0.18, 0, 0, 7); ctx.strokeStyle = "#5c4a33"; ctx.lineWidth = scale * 2.5; ctx.setLineDash([scale * 2, scale * 2]); ctx.stroke(); ctx.setLineDash([]); }
   // A quick one of its kind is washed yellow and trails a streak.
   if (st & 1024) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffe14a", 0.28); label("»", sx, feet - tall - scale * 4, "#ffe14a", 1.1); }
   // Struck: a white flash for a moment.

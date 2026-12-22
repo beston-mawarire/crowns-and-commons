@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -914,10 +914,11 @@ describe("gold and shops", () => {
     w.buy("a", "hp");
     expect(p.gold).toBe(START_GOLD - SHOP.entrance.hp);
     expect(p.potions).toBe(2);
+    p.gold = SHOP.entrance.mp + 5;
     w.buy("a", "mp");
     expect(p.manaPots).toBe(1);
     w.buy("a", "mp");
-    expect(p.manaPots).toBe(1); // 15 gold left: not enough
+    expect(p.manaPots).toBe(1); // 5 gold left: not enough
     w.buy("a", "feather");
     expect(p.feather).toBe(false); // not sold here
     p.gold = 500; p.potions = 3;
@@ -1406,6 +1407,40 @@ describe("rewards for clearing rooms", () => {
     const gold = fe.p.gold;
     fe.w.questAct("p0");
     expect(q.done).toBe(true); expect(fe.p.gold).toBeGreaterThan(gold); expect(fe.p.pending.length).toBe(1);
+  });
+
+  it("a Ranger's traps and caltrops cripple: an enemy caught moves at under half speed for 2 seconds, and a boss is not slowed", () => {
+    const t = inFight(1, 7, ["ranger"]);
+    alone(t.w);
+    const w = t.w as any;
+    // Caltrops, left by Swift Dash where the Ranger stood.
+    const e = w.spawnEnemy("goblin", t.p.x + 0.3, t.p.y, t.room.id);
+    e.state = "stun"; e.until = 1e9; e.hp = e.maxHp = 1000;
+    const pace = w.paceOf(e);
+    t.p.mana = 100;
+    t.w.cast("p0", "backflip", 0, t.p.x + 3, t.p.y, 0);
+    t.step(14);
+    expect(w.paceOf(e) / pace).toBeCloseTo(CRIPPLE.slow, 5);
+    expect(CRIPPLE.slow).toBeLessThan(0.5);
+    // It wears off 2 seconds after the last touch.
+    w.zones.length = 0;
+    t.step(Math.ceil(CRIPPLE.secs / TICK) + 2);
+    expect(w.paceOf(e)).toBeCloseTo(pace, 5);
+    // A trap does the same when it is sprung.
+    alone(t.w);
+    t.p.ready = {}; t.p.mana = 100;
+    t.w.cast("p0", "traps", 0, t.p.x + 3, t.p.y, 0);
+    t.step(14);
+    const trap = w.traps[0];
+    const victim = w.spawnEnemy("goblin", trap.x, trap.y, t.room.id);
+    victim.state = "stun"; victim.until = 1e9; victim.hp = victim.maxHp = 1000;
+    const before = w.paceOf(victim);
+    t.step(3);
+    expect(w.paceOf(victim) / before).toBeCloseTo(CRIPPLE.slow, 5);
+    // A boss is not crippled.
+    const boss = w.spawnEnemy("ogre", t.p.x + 6, t.p.y, t.room.id);
+    w.cripple(boss);
+    expect(boss.st.crippleUntil).toBeUndefined();
   });
 
   it("the icicle slows what it chills by about a third", () => {

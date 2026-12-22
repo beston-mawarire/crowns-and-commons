@@ -516,3 +516,15 @@ quest, the Ranger's and Wizard's trials, the effect timers and the elite name ta
 
 At Beston's call, to keep the game hard: the 60% cap on a single enemy blow is gone (a heavy hit can
 kill from full again), and stuns, roots, silences and bleeds last as long alone as in a party.
+
+## Crippling traps, dearer supplies (22 December 2026)
+
+**Cripple** (`CRIPPLE`): an enemy that springs a Ranger's Spike Trap or stands in Swift Dash's
+caltrops moves at 45% of its speed for 2 s (refreshed while it stays in the caltrops). Bosses are
+not crippled. A crippled enemy shows a snare at its feet and a grey wash.
+
+**Prices** (`SHOP`): health potion 25 to 40 gold (peddler 30 to 48), mana potion 20 to 32 (25 to
+40), secret key and chaos orb 50 to 80 (55 to 90), herald key 100 to 150. The Phoenix Feather stays
+at 120.
+
+Checked: 208 tests pass. Not looked at in a browser.

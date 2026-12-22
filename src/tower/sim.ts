@@ -62,7 +62,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Revives a fallen friend, once per level. With nobody to revive: heal to full and take half damage for 3 seconds." },
   shot: { name: "Bow", mana: 0, cd: 0.5, how: "press", text: "An arrow. Each arrow that lands gives 4 mana." },
   venom: { name: "Venom Arrow", mana: 20, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
-  backflip: { name: "Swift Dash", mana: 15, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops, and your next 3 arrows hit harder." },
+  backflip: { name: "Swift Dash", mana: 15, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, and your next 3 arrows hit harder." },
   traps: { name: "Spike Traps", mana: 25, cd: 9, how: "press", text: "Two traps. Enemies that step on one bleed, three times as fast while they move." },
   focus: { name: "Focus Shot", mana: 40, cd: 45, how: "charge", text: "Hold to charge, release to fire. Goes through everything in its line." },
   icicle: { name: "Icicle", mana: 0, cd: 0.5, how: "press", text: "Chills. The fifth hit freezes. Each hit gives 4 mana." },
@@ -123,6 +123,8 @@ const VENOM = { total: 1.2, time: 4, stacks: 10, slow: 0.85 };
 /** Swift Dash: caltrops for 4 s where you stood; the next 3 arrows deal +30%. */
 const BACKFLIP = { r: 1.6, dur: 4, bleed: 1.0, arrows: 3, bonus: 1.3 };
 /** Spike Traps: 2 per cast, 4 at most; armed after 0.5 s for 30 s; bleed 150% over 4 s. */
+/** Crippled: an enemy caught by a Ranger's trap or caltrops moves at `slow` of its speed for `secs` seconds. Bosses are not crippled. */
+export const CRIPPLE = { slow: 0.45, secs: 2 };
 const TRAPS = { each: 2, max: 4, arm: 0.5, life: 30, r: 0.8, bleed: 1.5 };
 /** Bleed lasts 4 s and is tripled while the victim moves or attacks. */
 const BLEED = { time: 4, active: 3 };
@@ -159,8 +161,8 @@ const FEATHER_HP = 0.4;
 export const START_GOLD = 60;
 /** What each shop sells, and for how much. */
 export const SHOP: Record<"entrance" | "peddler", Record<string, number>> = {
-  entrance: { hp: 25, mp: 20, key: 50, orb: 50 },
-  peddler: { hp: 30, mp: 25, key: 55, orb: 55, feather: 120, herald: 100 },
+  entrance: { hp: 40, mp: 32, key: 80, orb: 80 },
+  peddler: { hp: 48, mp: 40, key: 90, orb: 90, feather: 120, herald: 150 },
 };
 /** Gold: per point of an enemy's cost, in a lesser chest, in a boss's purse and in a boss chest. */
 const GOLD = { perCost: [0.5, 1.1], chest: [15, 30], boss: 100, bossChest: 60 };
@@ -515,6 +517,8 @@ interface Status {
   bleedDps: number; bleedUntil: number;
   burnDps: number; burnUntil: number;
   chill: number; chillUntil: number; frozenUntil: number; freezeImmune: number; shattered?: boolean; burnStacks?: number; elem?: number[];
+  /** Crippled by a trap or caltrops until this time. */
+  crippleUntil?: number;
   shockUntil: number;
   next: number;
   by: string;
@@ -2847,7 +2851,7 @@ export class World {
 
   /** How fast an enemy moves right now: slower when chilled or poisoned, faster in a boss's last phase. */
   private paceOf(e: Enemy) {
-    return ENEMIES[e.type].speed * (e.quick ? QUICK.speed : 1) * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1) * (e.elite?.includes("swift") ? ELITE.swift : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzySpeed : 1);
+    return ENEMIES[e.type].speed * (e.quick ? QUICK.speed : 1) * (this.time < e.st.chillUntil ? ICICLE.slow : 1) * (e.st.poison.length ? VENOM.slow : 1) * (this.time < (e.st.crippleUntil ?? 0) ? CRIPPLE.slow : 1) * (e.boss && e.boss.phase === 3 ? BOSS.phaseSpeed : 1) * (e.elite?.includes("swift") ? ELITE.swift : 1) * (this.mods[e.room] === "frenzy" ? MODS.frenzySpeed : 1);
   }
 
   /** The radius an enemy uses against walls: big bodies are narrowed so they fit between pillars. */
@@ -3220,6 +3224,9 @@ export class World {
     return { k: "zone", id: z.id, kd: z.kind, x: round2(z.x), y: round2(z.y), r: z.r, ms0: z.ms0, dur: z.dur, f: z.follow };
   }
 
+  /** A trap or caltrops cripples what it catches: much slower for two seconds. Bosses shrug it off. */
+  private cripple(e: Enemy) { if (!e.boss && !this.isProp(e)) e.st.crippleUntil = this.time + CRIPPLE.secs; }
+
   private removeTrap(t: Trap) {
     const i = this.traps.indexOf(t);
     if (i >= 0) this.traps.splice(i, 1);
@@ -3259,7 +3266,7 @@ export class World {
         this.events.push({ k: "pulse", id: z.id });
       } else if (z.kind === "caltrops") {
         z.next += 0.5;
-        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) this.bleed(e, z.dmg, owner);
+        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); this.cripple(e); }
       } else if (z.kind === "lava") {
         z.next += 0.5;
         if (owner) for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { this.burn(e, owner); this.hitEnemy(e, z.dmg, owner, 4, true); }
@@ -3286,6 +3293,7 @@ export class World {
       if (!e || !owner) continue;
       if (owner.powers.has("snare")) this.stun(e, POWER.snare);
       this.bleed(e, (CLASSES[owner.cls].power * TRAPS.bleed * this.A(owner)) / BLEED.time, owner);
+      this.cripple(e);
       this.hitEnemy(e, CLASSES[owner.cls].power * 0.5 * this.A(owner), owner, 3);
       this.removeTrap(t);
     }
@@ -3404,7 +3412,7 @@ export class World {
       ]),
       e: this.enemies.map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
-        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
+        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
       ]),
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),
