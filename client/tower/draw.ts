@@ -14,6 +14,17 @@ export const atlas = new Image();
 atlas.src = "/tower/atlas.png";
 export const atlasReady = new Promise<void>((done) => (atlas.onload = () => done()));
 
+/**
+ * A sprite as a page element (for cards and lists, outside the canvas): it fits a box `size` pixels square.
+ * Empty if there is no such sprite or the sheet has not loaded yet.
+ */
+export function spriteHtml(name: string, size: number): string {
+  const s = A[name];
+  if (!s || !atlas.naturalWidth) return "";
+  const z = size / Math.max(s[2], s[3]);
+  return `<i class="spr" style="width:${s[2] * z}px;height:${s[3] * z}px;background:url(/tower/atlas.png) -${s[0] * z}px -${s[1] * z}px / ${atlas.naturalWidth * z}px auto"></i>`;
+}
+
 /** Draw a named sprite with its bottom centre at (x, y), `scale` screen pixels per art pixel. */
 export function sprite(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, scale: number, flip = false, squash = 1) {
   const s = A[name];

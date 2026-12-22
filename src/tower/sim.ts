@@ -2210,7 +2210,7 @@ export class World {
         this.setRoom(id, 2);
         this.wearBlessings();
         // Barrels nobody set off are cleared away with the fight.
-        for (const o of [...this.enemies]) if (o.room === id && this.isProp(o)) { this.enemies.splice(this.enemies.indexOf(o), 1); this.events.push({ k: "die", e: o.id, x: round2(o.x), y: round2(o.y), ty: ENEMY_TYPES.indexOf(o.type), fled: 1 }); }
+        for (const o of [...this.enemies]) if (o.room === id && this.isProp(o)) { this.enemies.splice(this.enemies.indexOf(o), 1); this.events.push({ k: "die", e: o.id, x: round2(o.x), y: round2(o.y), ty: ENEMY_TYPES.indexOf(o.type), prop: 1 }); }
         if (this.escort?.room === id) { this.escort.room = -1; this.escort.hp = Math.min(this.escort.maxHp, this.escort.hp + QUEST.escort.mend); }
         for (const q of this.players.values()) { if (!q.hitInRoom && q.state === "alive") q.momentum = Math.min(POWER.momentum.most, q.momentum + 1); q.hitInRoom = false; }
         // If the door promised a chest, it appears in the middle of the room. (A boss's chest is in the reward room.)
@@ -2382,7 +2382,7 @@ export class World {
     if (i < 0) return;
     this.enemies.splice(i, 1);
     const frost = e.type === "frostbarrel", B = BARREL;
-    this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type), fled: 1 });
+    this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type), prop: 1 });
     this.events.push({ k: "barrel", x: round2(e.x), y: round2(e.y), r: B.r, f: frost ? 1 : 0 });
     // The blast is somebody's: whoever hit the barrel, or failing that anyone still fighting.
     const owner = by ?? [...this.players.values()].find((p) => this.inPlay(p)) ?? null;

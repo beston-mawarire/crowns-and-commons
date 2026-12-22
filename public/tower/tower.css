@@ -289,3 +289,23 @@ button.lootcard:hover .choose { background: #ffd062; }
 #questlog { position: absolute; left: 18px; top: 190px; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; pointer-events: none; }
 #questlog li { background: var(--parchment); border: 3px solid var(--ink); border-left: 8px solid var(--green); border-radius: 10px; box-shadow: 0 3px 0 var(--ink); padding: 1px 12px; font-weight: 700; font-size: 15px; }
 #questlog li.bad { border-left-color: var(--red); }
+
+/* ---------- a bigger pointer, weapon pictures, the backpack ---------- */
+/* In the game the pointer is a gold ring with a dot, large and dark-edged so it is not lost in a fight. */
+#game { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='22' r='15' fill='none' stroke='%232b1d3a' stroke-width='7'/%3E%3Ccircle cx='22' cy='22' r='15' fill='none' stroke='%23ffd24a' stroke-width='3.5'/%3E%3Cpath d='M22 1v10M22 33v10M1 22h10M33 22h10' stroke='%232b1d3a' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M22 2v8M22 34v8M2 22h8M34 22h8' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='22' r='4.5' fill='%23d94b3d' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E") 22 22, crosshair; }
+.spr { display: block; image-rendering: pixelated; flex: none; }
+.lootcard .sloticon.art { width: 40px; height: 40px; margin: -6px 0; border-radius: 10px; }
+.lootcard .sloticon.art .spr { transform: rotate(40deg); }
+.gearbuy .lootcard .sloticon.art { width: 26px; height: 26px; margin: -3px 0; } .gearbuy .lootcard .sloticon.art .spr { scale: 0.62; }
+.lootcard .acts .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lootcard .acts .two:has(> :only-child) { grid-template-columns: 1fr; }
+.lootcard .acts .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.pack { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.pack .lootcard { box-shadow: none; padding: 0 10px 8px; }
+.pack .lootcard > header { margin: 0 -10px 2px; padding: 3px 8px; font-size: 12px; }
+.pack .lootcard .name { font-size: 20px; } .pack .lootcard ul.stats { font-size: 13px; } .pack .lootcard .power { font-size: 12.5px; padding: 4px 8px; } .pack .lootcard .old, .pack .lootcard .tag { font-size: 12px; }
+.pack .lootcard .acts .btn { font-size: 13px; padding: 2px 6px; } .pack .lootcard .acts .btn.gold { font-size: 15px; padding: 3px 8px; }
+.pack .lootcard.empty { min-height: 64px; place-content: center; text-align: center; border-style: dashed; background: transparent; opacity: 0.6; }
+#bag { width: min(100%, 940px); }
+.pack { align-items: start; }
+.lootcard > b:first-child { margin-top: 10px; }

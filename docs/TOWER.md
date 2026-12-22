@@ -333,3 +333,35 @@ Checked: 189 tests pass; in a browser every quest giver was talked to and each q
 followed the player, and Crossfire was seen in a boss fight. Not checked on screen: Shared Doom and
 Chain Spark (they need two players), a full escort to the lift, and the two return visits. Every
 number is a first guess.
+
+## Backpack, barrels, room shapes and fixes (22 December 2026)
+
+**Backpack.** Six slots (`BAG_SLOTS`) for gear that is not worn. From a chest a piece can be worn,
+kept or scrapped. Putting on something new (from a chest, a shop or the backpack) sends the old piece
+to the backpack; if it is full the old piece is scrapped. In the gear window (I) a kept piece can be
+worn (it swaps with what is worn), scrapped, or put down for a friend. Messages: `{t:"pick", …, keep}`
+and `{t:"bag", i, a}`. The forge still remakes the worn piece in place.
+
+**Room shapes.** Four in ten fight rooms are as before (no pillars, two or four). The rest are a
+grid of six pillars, a ring of eight, a round room (a stair of blocks in each corner) or a room with
+choke points (two walls with a gap across the middle). Shapes are built from the same 2 x 2 blocks
+as pillars, never touch the middle or a doorway, and are dropped if any open tile would be cut off.
+Each room has its own dice, so corridors and room sizes on existing seeds did not change.
+
+**Barrels** (`BARREL`): six in ten fight rooms have two to four; about a third are frost barrels.
+Any hit sets one off. Powder: 40 damage (growing with the floor) to enemies and 14 to players within
+2.8 m. Frost: enemies frozen 3 s, players slowed to a fifth of their speed for 1.6 s (a roll avoids
+it). A blast sets off barrels in reach, and so does an enemy's circle attack. Barrels sit in the
+enemy list so every attack can hit them, but are not counted as enemies, are never targeted by
+homing shots, and are cleared away when the room is won.
+
+**Slowing enemies** (`SLOWED`): a shaman's blast, a frost zombie's touch and a magma blob's touch
+leave a player at 60% speed for 2 s. A dashed blue ring at the feet shows it.
+
+**Fixes.** The how-to-play screen explains each ability once. The pointer in the game is a large gold
+ring with a dot. Cards show a weapon's own picture. Flame Thrower, Zip Zap and Blink had no sound and
+now do (made in the browser); Icicle has a glass sound of its own.
+
+Checked: 193 tests pass; in a browser a piece was kept in the backpack and swapped in, a round room
+and frost barrels were seen, and a slow was seen on the player. Not checked: the new sounds by ear,
+a barrel going off on screen, and the choke-point room on screen.

@@ -2,7 +2,7 @@
 // and music carried over from Deck Dungeon. Nothing plays until the player has clicked something,
 // because browsers do not allow it sooner.
 
-const NAMES = ["swing", "hit", "bash", "smite", "hurt", "lock", "open", "roll", "loot", "die", "aegis", "warn", "coins", "door", "bell", "page", "click", "crack"] as const;
+const NAMES = ["swing", "hit", "bash", "smite", "hurt", "lock", "open", "roll", "loot", "die", "aegis", "warn", "coins", "door", "bell", "page", "click", "crack", "ice"] as const;
 export type Sfx = (typeof NAMES)[number];
 
 let ctx: AudioContext | null = null;
@@ -33,6 +33,66 @@ export function sfx(name: Sfx, volume = 0.6, rate = 1) {
   gain.gain.value = volume;
   src.connect(gain).connect(ctx.destination);
   src.start();
+}
+
+/** A second of hiss, made once: the raw stuff of the fire and lightning sounds. */
+let hiss: AudioBuffer | null = null;
+function noise(): AudioBuffer {
+  if (hiss) return hiss;
+  hiss = ctx!.createBuffer(1, ctx!.sampleRate, ctx!.sampleRate);
+  const d = hiss.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return hiss;
+}
+
+/** A sound that plays for as long as a held ability is held. */
+let held: { kind: string; stop: () => void } | null = null;
+/**
+ * The sound of a held ability: "flame" is a low roar, "zap" a crackling buzz. Call it every frame with what is
+ * being held (or null); it starts and stops the sound only when that changes.
+ */
+export function holdSound(kind: "flame" | "zap" | null) {
+  if ((held?.kind ?? null) === kind) return;
+  held?.stop();
+  held = null;
+  if (!kind || !ctx || muted) return;
+  const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+  src.buffer = noise(); src.loop = true;
+  filter.type = "bandpass";
+  filter.frequency.value = kind === "flame" ? 420 : 2600; filter.Q.value = kind === "flame" ? 0.6 : 3;
+  gain.gain.setValueAtTime(0, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(kind === "flame" ? 0.34 : 0.16, ctx.currentTime + 0.08);
+  src.connect(filter).connect(gain).connect(ctx.destination);
+  src.start();
+  const extra: OscillatorNode[] = [];
+  if (kind === "zap") {
+    // A buzz under the crackle, wobbling quickly.
+    const buzz = ctx.createOscillator(), wobble = ctx.createOscillator(), depth = ctx.createGain(), vol = ctx.createGain();
+    buzz.type = "sawtooth"; buzz.frequency.value = 110; wobble.frequency.value = 31; depth.gain.value = 45; vol.gain.value = 0.07;
+    wobble.connect(depth).connect(buzz.frequency); buzz.connect(vol).connect(ctx.destination);
+    buzz.start(); wobble.start(); extra.push(buzz, wobble);
+  }
+  const c = ctx;
+  held = { kind, stop: () => { gain.gain.cancelScheduledValues(c.currentTime); gain.gain.setTargetAtTime(0, c.currentTime, 0.05); src.stop(c.currentTime + 0.25); for (const o of extra) o.stop(); } };
+}
+
+/** Short made-up sounds with no file: "blink" is a quick falling whoosh, "boom" a deep thump, "frost" a bright shatter. */
+export function synth(kind: "blink" | "boom" | "frost", volume = 0.5) {
+  if (!ctx || muted) return;
+  const t = ctx.currentTime, osc = ctx.createOscillator(), gain = ctx.createGain();
+  const [from, to, len, type]: [number, number, number, OscillatorType] = kind === "blink" ? [1400, 260, 0.22, "sine"] : kind === "boom" ? [150, 38, 0.5, "triangle"] : [2400, 900, 0.3, "triangle"];
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t); osc.frequency.exponentialRampToValueAtTime(to, t + len);
+  gain.gain.setValueAtTime(volume, t); gain.gain.exponentialRampToValueAtTime(0.001, t + len);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t); osc.stop(t + len + 0.05);
+  // A burst of hiss on top: air for the blink, the blast for the boom, ice for the frost.
+  const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), ng = ctx.createGain();
+  src.buffer = noise();
+  filter.type = kind === "boom" ? "lowpass" : "highpass"; filter.frequency.value = kind === "boom" ? 700 : kind === "frost" ? 3500 : 1800;
+  ng.gain.setValueAtTime(volume * (kind === "boom" ? 0.9 : 0.35), t); ng.gain.exponentialRampToValueAtTime(0.001, t + len * (kind === "boom" ? 1.2 : 0.8));
+  src.connect(filter).connect(ng).connect(ctx.destination);
+  src.start(t); src.stop(t + len * 1.3);
 }
 
 /**
@@ -79,6 +139,7 @@ export const isMuted = () => muted;
 /** Turn all sound off or back on. Remembered for next time. */
 export function toggleMute(): boolean {
   muted = !muted;
+  if (muted) holdSound(null);
   if (music) music.muted = muted;
   try { localStorage.setItem("tower:mute", muted ? "1" : "0"); } catch { /* private mode */ }
   return muted;

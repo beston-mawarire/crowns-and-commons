@@ -4,10 +4,10 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
-import { atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
+import { holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -58,9 +58,14 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
   { sprite: "imp", r: 0.3, zoom: 0.8, two: true },
   { sprite: "big_demon", r: 1.0, zoom: 1.3, two: true },
   { sprite: "chort", r: 0.8, zoom: 2.3, two: true },
+  // Barrels are drawn by drawBarrel; these two lines only keep the list in step with the server's.
+  { sprite: "", r: 0.45, zoom: 1, two: false },
+  { sprite: "", r: 0.45, zoom: 1, two: false },
 ];
 /** The place of a rift in the list of enemy kinds. */
 const RIFT_TYPE = 9;
+/** Powder and frost barrels, by their places in the server's list of enemy kinds. */
+const BARREL_TYPE = 24, FROST_BARREL_TYPE = 25;
 /** Colours of damage numbers: plain, critical, poison, bleed, burn, cold, lightning. */
 const TINTS = ["#ffffff", "#ffe066", "#8fe07a", "#ff9aa8", "#ffb04a", "#a9e4ff", "#d9c2ff"];
 /** Speed and reach of the shots this browser draws ahead of the server's word. */
@@ -158,6 +163,8 @@ const S = {
   lvl: 1, par: 0, fl0: 0, seed: 0, parTold: -1,
   /** The reward whose cards have already been dealt in, so they do not deal again after each choice. */
   dealt: 0,
+  /** The backpack: gear kept but not worn. */
+  pack: [] as Item[],
   /** The beam of light where you found a Legendary. */
   beam: null as null | { x: number; y: number; t0: number; my: boolean },
   /** Coins circling a player after a kill (Orbiting Hoard): until when. */
@@ -495,7 +502,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "ups") { S.ups = ev.ups; if (S.bag) renderBag(); }
       else if (ev.k === "spin") S.slot = { reels: ev.reels, t0: performance.now(), text: ev.text, win: ev.win };
       else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
-      else if (ev.k === "gear") { S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; if (S.bag) renderBag(); }
+      else if (ev.k === "gear") { S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
       else if (ev.k === "pending") {
         S.pending = ev.list;
         // Opening a chest shows what is inside at once.
@@ -562,6 +569,14 @@ function playEvent(ev: any, now: number) {
   if (ev.k === "dmg") {
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
     if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
+  } else if (ev.k === "barrel") {
+    const colour = ev.f ? "#7cc4ff" : "#ff8a3c";
+    for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now + i * 70, life: 380, r: ev.r * (0.5 + i * 0.25), colour });
+    S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 400 });
+    S.shake = Math.max(S.shake, ev.f ? 4 : 8);
+    if (ev.f) { synth("frost", 0.5); sfx("ice", 0.8, 0.7); } else { synth("boom", 0.7); sfx("bash", 0.7, 0.5); }
+  } else if (ev.k === "die" && ev.prop) {
+    // A barrel: its blast is drawn by its own event.
   } else if (ev.k === "die") {
     if (ev.fled) toast("The imp got away!");
     S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 });
@@ -595,12 +610,13 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "resurrect") { const [x, y] = where(ev.to); ultimateFx("resurrect", x, y, now); }
     else if (ev.a === "bash") { if (!mine) { S.swings.set(ev.id, now); bashFx(ev.x, ev.y, ev.ang, now, S.areas.get(ev.id) ?? 1); } }
     else if (ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
-    else if (ev.a === "blink") S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 });
+    else if (ev.a === "blink") { S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }); synth("blink", mine ? 0.45 : 0.25); }
     else if (!mine && (ev.a === "swing" || ev.a === "staff")) {
       S.swings.set(ev.id, now);
       S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: 0.9, r: ev.a === "swing" ? 1.9 : 2.2 });
       sfx("swing", 0.3);
-    } else if (!mine && (ev.a === "shot" || ev.a === "venom" || ev.a === "icicle")) sfx("swing", 0.25, 1.5);
+    } else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
+    else if (!mine && (ev.a === "shot" || ev.a === "venom")) sfx("swing", 0.25, 1.5);
   } else if (ev.k === "roll") { if (ev.id !== S.me) sfx("roll", 0.3); }
   else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
   else if (ev.k === "up") {
@@ -691,31 +707,34 @@ function openLore(page: number) {
 
 /** How each ability is used, in a few words (the tag) and a sentence. */
 const HOW: Record<AbilityId, [string, string]> = {
-  swing: ["Arc in front", "Click to swing. It hits every enemy in an arc toward your cursor."],
-  bash: ["Arc in front", "Hits every enemy in an arc toward your cursor, shoves them back and stuns them."],
-  aegis: ["Around you", "A dome appears where you stand. Stay inside it: it does not move."],
-  smite: ["One target", "Needs an enemy under your cursor and within reach. With nothing under the cursor, nothing happens and nothing is spent."],
-  avatar: ["Around you", "Your ultimate. Use it when the party is in trouble: you cannot be hurt and everything near turns on you."],
-  staff: ["Arc in front", "Click, click, click: a combo of three. The third hit is the strongest and knocks back. Wait too long and the combo starts again."],
-  sanctuary: ["Around you", "A circle appears where you stand and pulses once a second. Friends must stand in it to be healed."],
-  mend: ["One target", "Heals the friend under your cursor, within 8 metres. With no friend under the cursor, it heals you."],
-  palm: ["Dash", "You dash toward your cursor. What it does happens where the dash ends."],
-  resurrect: ["One target", "Your ultimate. Brings a fallen friend back, once on each level of the tower. With nobody down, it heals you to full instead."],
-  shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall."],
-  venom: ["Shot", "An arrow toward your cursor. Each one adds a stack of poison, so keep them on one enemy."],
-  backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood."],
-  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Lead enemies over them."],
+  swing: ["Arc in front", "Click to swing. It hits every enemy in an arc toward your cursor. Each swing that lands gives 4 mana."],
+  bash: ["Arc in front", "Hits every enemy in an arc toward your cursor for part of your armour, shoves them back, stuns them and makes them attack you."],
+  aegis: ["Around you", "A dome appears where you stand for 3 seconds. Enemies are pushed out and players inside take no damage. It does not move."],
+  smite: ["One target", "A heavy blow on the enemy under your cursor, within reach. With nothing under the cursor, nothing happens and nothing is spent."],
+  avatar: ["Around you", "Your ultimate. For 4 seconds you cannot be hurt and everything near must attack you. Use it when the party is in trouble."],
+  staff: ["Arc in front", "Click, click, click: a combo of three. The third hit is the strongest and knocks back. Each hit that lands gives 4 mana. Wait too long and the combo starts again."],
+  sanctuary: ["Around you", "A circle appears where you stand for 4 seconds. It heals players inside for 20% in all and hurts enemies. Friends must stand in it."],
+  mend: ["One target", "Heals the friend under your cursor for 40%, within 8 metres. With no friend under the cursor, it heals you."],
+  palm: ["Dash", "You dash toward your cursor. Where the dash ends, you and friends you reach are cured of poison and enemies are knocked back."],
+  resurrect: ["One target", "Your ultimate. Brings a fallen friend back, once on each level of the tower. With nobody down, it heals you to full and you take half damage for 3 seconds."],
+  shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall. Each arrow that lands gives 4 mana."],
+  venom: ["Shot", "An arrow toward your cursor that poisons and slows. Each one adds a stack of poison, so keep them on one enemy."],
+  backflip: ["Dash", "You flip away, backwards from your cursor, and leave caltrops where you stood. Your next 3 arrows hit harder."],
+  traps: ["Around you", "Two traps are set, one each side of you. They arm after half a second. Enemies that step on one bleed, three times as fast while they move."],
   focus: ["Charge", "Hold the key to charge for up to 1.5 seconds, then let go to fire. A full charge does more than double. It goes through everything in its line."],
-  icicle: ["Shot", "Click to throw an icicle toward your cursor. Five hits on one enemy freeze it."],
-  flame: ["Hold", "Hold the key for a cone of fire toward your cursor. It drains mana while held; let go to stop."],
-  zap: ["Hold", "Hold the key for a beam toward your cursor. It hits only the first enemy in its line and grows stronger the longer you hold it."],
+  icicle: ["Shot", "Click to throw an icicle toward your cursor. It chills; five hits on one enemy freeze it. Each hit gives 4 mana."],
+  flame: ["Hold", "Hold the key for a cone of fire toward your cursor. Enemies keep burning. It drains mana while held; let go to stop."],
+  zap: ["Hold", "Hold the key for a beam toward your cursor. It hits only the first enemy in its line and grows stronger the longer you hold it. Shocked enemies take more damage from everyone."],
   blink: ["Dash", "You vanish and appear up to 6 metres toward your cursor. It passes over enemies and gaps, not walls."],
-  eruption: ["At your cursor", "Your ultimate. The blast lands where your cursor is, up to 9 metres away, and leaves lava."],
+  eruption: ["At your cursor", "Your ultimate. The blast lands where your cursor is, up to 9 metres away, and leaves lava for 4 seconds."],
 };
 
 /** The second help page: what the things you find are for. */
 const GUIDE: [string, string][] = [
   ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
+  ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
+  ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
+  ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play; two or three with the same tag give a set bonus. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
@@ -752,7 +771,7 @@ function openHelp(tab: string | null) {
       `<ul class="kitlist">${def.kit.map((k, i) => {
         const a = ABILITY[k];
         const cost = [a.how === "hold" ? `${a.drain} mana a second` : a.mana ? `${a.mana} mana` : "No mana", i === 0 ? "" : `${a.cd} s cooldown`].filter(Boolean).join(", ");
-        return `<li><span class="slot static${i === 4 ? " ult" : ""}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span><div><b>${a.name}</b> <em class="tag">${HOW[k][0]}</em> <small>${cost}</small><p>${a.text}</p><p class="howto">${HOW[k][1]}</p></div></li>`;
+        return `<li><span class="slot static${i === 4 ? " ult" : ""}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span><div><b>${a.name}</b> <em class="tag">${HOW[k][0]}</em> <small>${cost}</small><p class="howto">${HOW[k][1]}</p></div></li>`;
       }).join("")}</ul>` +
       `<p class="note">Space is a dodge roll: nothing can hit you during it. Red shapes on the floor are attacks about to land.</p>`;
   }
@@ -933,7 +952,9 @@ function itemCard(it: Item, compare: boolean) {
   const legends = [it.legend, it.legend2].map((id) => LEGENDS.find((l) => l.id === id)).filter((l) => !!l);
   const powers = legends.filter((l) => l!.text).map((l, i) => `<p class="power${i ? " second" : ""}">${esc(l!.text!)}</p>`).join("");
   const oldPower = old ? [old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text).filter(Boolean).join(" ") : "";
-  return `<header><span class="sloticon">${SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
+  // A weapon shows its own picture; an offhand or armour shows its slot's.
+  const art = it.look ? spriteHtml(it.look, 30) : "";
+  return `<header><span class="sloticon${art ? " art" : ""}">${art || SLOT_ICON[it.slot]}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
     <ul class="stats">${rows.join("")}</ul>${powers}
     ${legends[0] ? `<small class="tag">${esc(tagLine(legends[0].tag))}</small>` : ""}
@@ -1014,7 +1035,7 @@ function renderPick() {
   const r = S.pending[0];
   if (!r) return openPick(false);
   const [title, colour] = sourceOf(r);
-  const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, or scrap it for gold." : "It is yours. Wear it, or scrap it for gold.")
+  const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, keep it in your backpack, or scrap it for gold." : "It is yours. Wear it, keep it in your backpack, or scrap it for gold.")
     : { gear: "Choose one. It replaces what you wear in that slot.", forge: "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
   // Cards deal in once for each reward, not again after every choice.
   const deal = S.dealt !== r.id ? " deal" : "";
@@ -1025,7 +1046,7 @@ function renderPick() {
       const it = c.item, old = S.gear[it.slot];
       const cls = `lootcard${deal} r${it.rarity}${it.legend2 ? " mythic" : ""}${it.rarity === 3 ? " shine" : ""}`;
       if (!r.all) return `<button class="${cls}" data-i="${i}" ${at}>${itemCard(it, true)}<span class="choose">Choose</span></button>`;
-      return `<div class="${cls}" ${at}>${itemCard(it, true)}<div class="acts"><button class="btn gold" data-i="${i}">${old ? "Swap" : "Wear"}</button><button class="btn" data-i="${i}" data-sell="1">Scrap for ${scrapGold(it)} gold</button></div></div>`;
+      return `<div class="${cls}" ${at}>${itemCard(it, true)}<div class="acts"><button class="btn gold" data-i="${i}">${old ? "Swap" : "Wear"}</button><div class="two"><button class="btn" data-i="${i}" data-keep="1"${S.pack.length >= BAG_SLOTS ? " disabled" : ""}>${S.pack.length >= BAG_SLOTS ? "Backpack full" : "Keep"}</button><button class="btn" data-i="${i}" data-sell="1">Scrap, ${scrapGold(it)} gold</button></div></div></div>`;
     }
     if (c.kind === "up") {
       const have = S.ups[c.up];
@@ -1043,7 +1064,7 @@ function renderPick() {
     <div class="cards n${r.cards.length}">${cards}</div>
     <div class="roomline">${other}<button class="btn" id="pick-later">Decide later</button></div>`;
   for (const b of document.querySelectorAll<HTMLElement>("#pick [data-i]")) b.onclick = () => {
-    send({ t: "pick", id: r.id, i: +b.dataset.i!, sell: b.dataset.sell ? 1 : 0 });
+    send({ t: "pick", id: r.id, i: +b.dataset.i!, sell: b.dataset.sell ? 1 : 0, keep: b.dataset.keep ? 1 : 0 });
     if (b.dataset.sell) sfx("coins", 0.8); else sfx("loot", 0.7, 1.2);
   };
   $("#pick-later").onclick = () => { sfx("click", 0.5); openPick(false); };
@@ -1064,11 +1085,18 @@ function renderBag() {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
+  <h3>Backpack, ${S.pack.length} of ${BAG_SLOTS}</h3>
+  <div class="pack">${Array.from({ length: BAG_SLOTS }, (_, i) => {
+    const it = S.pack[i];
+    if (!it) return '<div class="lootcard r0 empty"><small class="kind">Empty</small></div>';
+    return `<div class="lootcard r${it.rarity}${it.legend2 ? " mythic" : ""}">${itemCard(it, true)}<div class="acts"><button class="btn gold" data-pack="${i}" data-a="wear">${S.gear[it.slot] ? "Swap" : "Wear"}</button><div class="two"><button class="btn" data-pack="${i}" data-a="scrap">Scrap, ${scrapGold(it)}</button>${S.seats.length > 1 && !fighting() ? `<button class="btn" data-pack="${i}" data-a="drop">Put down</button>` : ""}</div></div></div>`;
+  }).join("")}</div>
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   <h3>Party level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
+  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" ? "coins" : "loot", 0.6, 1.2); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
 }
 
@@ -1150,7 +1178,8 @@ function tryCast(k: AbilityId) {
     const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
     const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
     ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
-  } else if (k in SHOT) sfx("swing", 0.35, 1.5);
+  } else if (k === "icicle") sfx("ice", 0.4, 1.5);
+  else if (k in SHOT) sfx("swing", 0.35, 1.5);
   else if (k === "palm") startDash(Math.cos(S.aim), Math.sin(S.aim), def.leap!, 0.2);
   else if (k === "backflip") startDash(-Math.cos(S.aim), -Math.sin(S.aim), def.leap!, 0.25);
   else if (k === "blink") {
@@ -1492,6 +1521,22 @@ function drawFight(f: Floor, sNow: number, now: number) {
 }
 
 /** A rift: a tear in the air that enemies climb out of. */
+/** A barrel: red-banded powder or blue frost. Hit it and it goes off. */
+function drawBarrel(sx: number, sy: number, frost: boolean, now: number) {
+  const px = tilePx(), w = px * 0.8, h = px * 1.0, u = scale;
+  shadow(sx, sy, px * 0.45);
+  const wood = frost ? "#5b8fd6" : "#8a5632", dark = frost ? "#2f5fa8" : "#5c3620", band = frost ? "#e8f4ff" : "#d94b3d";
+  ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx - w / 2 - u, sy - h - u, w + 2 * u, h + 2 * u);
+  ctx.fillStyle = wood; ctx.fillRect(sx - w / 2, sy - h, w, h);
+  ctx.fillStyle = dark; ctx.fillRect(sx - w / 2, sy - h, w * 0.18, h); ctx.fillRect(sx + w / 2 - w * 0.18, sy - h, w * 0.18, h);
+  ctx.fillStyle = band; ctx.fillRect(sx - w / 2, sy - h * 0.8, w, u * 2); ctx.fillRect(sx - w / 2, sy - h * 0.3, w, u * 2);
+  ctx.fillStyle = frost ? "#bfe3ff" : "#a86a3c"; ctx.fillRect(sx - w / 2 + u, sy - h, w - 2 * u, u * 2);
+  // What is inside: a spark on powder, a snowflake on frost.
+  const cy = sy - h * 0.52;
+  if (frost) { ctx.fillStyle = "#ffffff"; ctx.fillRect(sx - u * 3, cy - u / 2, u * 6, u); ctx.fillRect(sx - u / 2, cy - u * 3, u, u * 6); ctx.fillRect(sx - u * 2, cy - u * 2, u, u); ctx.fillRect(sx + u, cy - u * 2, u, u); ctx.fillRect(sx - u * 2, cy + u, u, u); ctx.fillRect(sx + u, cy + u, u, u); }
+  else { ctx.fillStyle = Math.sin(now / 120 + sx) > 0 ? "#f2b33d" : "#fff6d6"; ctx.fillRect(sx - u * 1.5, cy - u * 1.5, u * 3, u * 3); ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx - u / 2, cy - u / 2, u, u); }
+}
+
 function drawRift(sx: number, sy: number, hp: number, now: number) {
   const px = tilePx();
   for (let i = 3; i >= 0; i--) {
@@ -1735,6 +1780,7 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const px = tilePx();
   const [sx, sy] = toScreen(x, y);
   if (rb[1] === RIFT_TYPE) return drawRift(sx, sy + 0.4 * px, rb[4], now);
+  if (rb[1] === BARREL_TYPE || rb[1] === FROST_BARREL_TYPE) return drawBarrel(sx, sy + 0.4 * px, rb[1] === FROST_BARREL_TYPE, now);
   const base = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
   // Elites are bigger and wear a gold ring; a champion is bigger still.
   const art = st & 384 ? { ...base, zoom: base.zoom * (st & 256 ? 1.7 : 1.3), r: base.r * 1.2 } : base;
@@ -1815,6 +1861,7 @@ function drawPlayer(p: Drawn, now: number) {
     else spriteTurned(ctx, weapon, hx, hy, scale * art.weaponScale, p.aim + Math.PI / 2 + sweep, cls === "monk" ? 12 : 4);
   }
   ctx.globalAlpha = 1;
+  if (flags & 128) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.55, px * 0.22, 0, 0, 7); ctx.strokeStyle = "#7cc4ff"; ctx.lineWidth = scale * 2; ctx.setLineDash([scale * 3, scale * 2]); ctx.lineDashOffset = now / 60; ctx.stroke(); ctx.setLineDash([]); }
   if (flags & 32) { ctx.fillStyle = "#8fe07a"; for (let i = 0; i < 3; i++) ctx.fillRect(sx + Math.sin(now / 200 + i * 2) * px * 0.3, feet - px * (0.6 + ((now / 600 + i / 3) % 1)), scale * 2, scale * 2); }
 
   if (downed) {
@@ -2064,6 +2111,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
   $("#par").classList.toggle("late", spent > S.par);
   if (S.talking && !nearQuest()) openQuest(false);
+  // The roar of the Flame Thrower and the buzz of Zip Zap, for as long as you hold them.
+  holdSound(S.chan === "flame" || S.chan === "zap" ? S.chan : null);
   // What the party is in the middle of.
   const R = S.questRun, log: string[] = [];
   if (S.escort) log.push(`<li${S.escort.hp < 0.4 ? ' class="bad"' : ""}>Escort to the lift: ${Math.ceil(S.escort.hp * 100)}% health</li>`);
