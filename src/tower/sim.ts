@@ -11,8 +11,8 @@
 
 import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
-import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView } from "./quests";
-import { type Card, type StatId, lookOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
+import { type Card, type StatId, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -150,7 +150,9 @@ const DOWN = { bleed: 15, less: 3, min: 6, reach: 1.5, revive: 2.5, hp: 0.3, cra
 /** Health a ghost returns with at the next floor. */
 const GHOST_HP = 0.5;
 /** Playing alone: more damage, and one free revive. */
-const SOLO = { dmg: 1.2, reviveHp: 0.4 };
+const SOLO = { dmg: 1.2, reviveHp: 0.4, ail: 0.7 };
+/** No single hit takes more than this share of a player's full health: nothing in the tower kills from full in one blow. */
+export const HIT_CAP = 0.6;
 /** Potions: a health potion heals 35%, a mana potion restores 50%; three of each at most. */
 export const POTION = { heal: 0.35, mana: 0.5, max: 3 };
 /** A Phoenix Feather gets you up once at this share of health. */
@@ -459,6 +461,8 @@ export interface Player {
   stunUntil: number; rootUntil: number; silenceUntil: number; bleedUntil: number; bleedNext: number; stunSafe: number;
   /** A Monk who passed the test of faith: abilities hit harder for the rest of the run. */
   faith?: boolean;
+  /** Stats won from class trials, for the rest of the run. */
+  boons: [StatId, number][];
   /** Has this player opened this floor's hidden chest? */
   gotHidden: boolean;
   /** Blessings in force, and the fights each has left. */
@@ -647,15 +651,15 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { faith?: boolean; bag?: Item[]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { faith?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const angDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const newStatus = (): Status => ({ poison: [], bleedDps: 0, bleedUntil: 0, burnDps: 0, burnUntil: 0, chill: 0, chillUntil: 0, frozenUntil: 0, freezeImmune: 0, shockUntil: 0, next: 0, by: "" });
 
-/** Damage number colours sent to browsers: 0 plain, 1 critical, 2 poison, 3 bleed, 4 burn, 5 cold, 6 lightning. */
-type Tint = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/** Damage number colours sent to browsers: 0 plain, 1 critical, 2 poison, 3 bleed, 4 burn, 5 cold, 6 lightning, 7 a blade (drawn as plain). */
+type Tint = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export class World {
   floor: Floor;
@@ -744,7 +748,7 @@ export class World {
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
       gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
-      chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
+      chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
     this.players.set(id, p);
@@ -835,6 +839,8 @@ export class World {
     for (const t of tagBonuses(p.gear)) st[t.stat] += t.v;
     // A Monk who passed the test of faith.
     if (p.faith) st.ability += QUEST.faith.bonus;
+    // What a class trial won.
+    for (const [k, v] of p.boons) st[k] += v;
     // A second charge goes with the gear that gave it.
     for (const k of Object.keys(p.charges) as AbilityId[]) if (!p.powers.has(`charge:${k}` as PowerId)) delete p.charges[k];
     st.ease = Math.min(EASE_CAP, st.ease);
@@ -845,7 +851,7 @@ export class World {
     p.hp = Math.min(p.hp, max);
     p.mana = Math.min(p.mana, this.manaOf(p));
     this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag });
-    this.events.push({ k: "look", id: p.id, w: lookOf(p.gear.weapon), jet: p.powers.has("dragonBreath") ? 1 : 0 });
+    this.events.push({ k: "look", id: p.id, w: looksOf(p.gear), jet: p.powers.has("dragonBreath") ? 1 : 0 });
   }
 
   /** What the shopkeeper on this floor has for this player. */
@@ -1391,11 +1397,11 @@ export class World {
         if (p.powers.has("smiteMark")) best.markUntil = this.time + POWER.smiteMark.secs;
         // Execution Vow: the weak die at a word, and Smite is ready again.
         if (p.powers.has("execution") && !best.boss && best.hp < best.maxHp * POWER.execution) { this.killEnemy(best, p); p.ready.smite = 0; }
-        else this.hitEnemy(best, smite, p);
+        else this.hitEnemy(best, smite, p, 7);
         if (p.powers.has("smiteChain")) {
           const more = this.nearest(at.x, at.y, POWER.smiteChain.reach, POWER.smiteChain.n, (x) => x === best);
           if (more.length) this.events.push({ k: "arc", pts: [[round2(at.x), round2(at.y)], ...more.map((o) => [round2(o.x), round2(o.y)])] });
-          for (const o of more) this.hitEnemy(o, smite * POWER.smiteChain.dmg, p);
+          for (const o of more) this.hitEnemy(o, smite * POWER.smiteChain.dmg, p, 7);
         }
         if (p.powers.has("smiteGround")) { const z = this.addZone("lava", at.x, at.y, POWER.smiteGround.r, POWER.smiteGround.secs, p); z.dmg = c.power * POWER.smiteGround.dmg * A; }
         if (p.powers.has("hammerDawn")) for (let i = 0; i < POWER.hammerDawn.n; i++) {
@@ -1412,7 +1418,7 @@ export class World {
         // Waves of light: every third swing with the Dawnblade, every swing of the Sunblade in Avatar.
         if ((p.powers.has("holyWave") && ++p.swings % POWER.holyWave === 0) || (avatar && p.powers.has("avatarWaves"))) this.wave(p, aim, c.power * B * POWER.wave.dmg);
         for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
-          this.hitEnemy(e, c.power * B, p, 0, false, true); landed = true;
+          this.hitEnemy(e, c.power * B, p, 7, false, true); landed = true;
           // A very slight shove: enough to feel the blow, not enough to move the fight.
           if (this.enemies.includes(e) && !this.fixed(e)) { const d = Math.hypot(e.x - p.x, e.y - p.y) || 1; moveCircle(this.floor, this.shut, e, ((e.x - p.x) / d) * SWING_PUSH, ((e.y - p.y) / d) * SWING_PUSH, this.bodyOf(e)); }
         }
@@ -1905,7 +1911,7 @@ export class World {
     }
     if (this.time < by.avengeUntil) power *= POWER.avenge.mult;
     // Gear that raises one kind of damage: plain hits are physical, the coloured ones are bleed, poison, fire, cold and lightning.
-    const kind = ([["phys"], [], ["poison"], ["bleed"], ["fire"], ["cold"], ["shock"]] as StatId[][])[tint][0];
+    const kind = ([["phys"], [], ["poison"], ["bleed"], ["fire"], ["cold"], ["shock"], ["blade"]] as StatId[][])[tint][0];
     if (kind) power *= 1 + by.st[kind] / 100;
     if (!dot && by.rollBuff) {
       // The first attack after a roll: everything it hits in the same instant gets the bonus.
@@ -2061,6 +2067,7 @@ export class World {
     p.hp = 0;
     this.stopChannel(p);
     p.stats.downs++;
+    if (this.run.trial?.kind === "oath" && !this.run.trial.broken) { this.run.trial.broken = true; this.events.push({ k: "trial", t: "oath", lost: 1, by: p.name }); this.events.push(this.questEvent()); }
     for (const o of this.players.values()) if (o !== p && o.state === "alive" && o.powers.has("avenge")) { o.avengeUntil = this.time + POWER.avenge.secs; this.events.push({ k: "rage", id: o.id }); }
     // Second chances, in order: a Phoenix Feather, the Monk's own revive, the free revive for playing alone.
     const getUp = (share: number, why: string) => { p.hp = Math.round(p.maxHp * share); p.invulnUntil = this.time + 2; p.poisonUntil = 0; p.bleedUntil = 0; p.stunUntil = 0; p.rootUntil = 0; p.silenceUntil = 0; this.events.push({ k: "up", id: p.id, why }); };
@@ -2094,6 +2101,7 @@ export class World {
     if (!this.floorMs0) { this.floorMs0 = nowMs; this.events.push({ k: "fl0", ms: nowMs }); }
     this.chooseQuest();
     this.stepEscort();
+    this.stepFetch();
     this.time += TICK;
     if (Math.round(this.time / TICK) % 5 === 0) this.fields.clear();
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
@@ -2412,6 +2420,9 @@ export class World {
     this.spawnWave(room, w);
   }
 
+  /** An enemy's blow, held to the most one hit may take from this player. */
+  private capped(p: Player, dmg: number) { return Math.min(dmg, p.maxHp * HIT_CAP); }
+
   /** What this enemy's attacks leave on a player: its kind's own effect, or an elite's or champion's trait, which lasts longer. */
   private ailOf(e: Enemy): { ail?: Ail; ailSecs?: number } {
     const trait = e.elite?.includes("stunning") ? "stun" : e.elite?.includes("snaring") ? "root" : e.elite?.includes("hexing") ? "silence" : e.elite?.includes("rending") ? "bleed" : undefined;
@@ -2422,6 +2433,8 @@ export class World {
   /** Leave a stun, root, silence or bleed on a player. A stun cannot follow a stun for a few seconds. */
   private ail(p: Player, kind: Ail, secs: number) {
     if (p.state !== "alive") return;
+    // Alone there is nobody to cover for you, so they pass sooner.
+    if (this.solo) secs *= SOLO.ail;
     if (kind === "stun") { if (this.time < p.stunSafe) return; p.stunUntil = this.time + secs; p.stunSafe = this.time + secs + AIL.stunSafe; }
     else if (kind === "root") p.rootUntil = Math.max(p.rootUntil, this.time + secs);
     else if (kind === "silence") p.silenceUntil = Math.max(p.silenceUntil, this.time + secs);
@@ -2444,6 +2457,8 @@ export class World {
     if (i < 0) return;
     this.enemies.splice(i, 1);
     const frost = e.type === "frostbarrel", B = BARREL;
+    const trial = this.run.trial;
+    if (trial?.kind === "alchemy") { trial.n++; if (trial.n >= QUEST.alchemy.barrels) this.endTrial(true); else this.events.push(this.questEvent()); }
     this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type), prop: 1 });
     this.events.push({ k: "barrel", x: round2(e.x), y: round2(e.y), r: B.r, f: frost ? 1 : 0 });
     // The blast is somebody's: whoever hit the barrel, or failing that anyone still fighting.
@@ -2513,6 +2528,14 @@ export class World {
       if (this.level < 3 && !this.run.adv) options.push("adventurer");
       if (this.run.hunter === 0 && this.floorNo <= LAST_FLOOR - 2) options.push("hunter");
       if (!this.run.faith && !this.run.faithDone && this.floorNo <= LAST_FLOOR - QUEST.faith.floors && [...this.players.values()].some((p) => p.cls === "monk")) options.push("faith");
+      // A lost strongbox needs a fight room to be lost in; the class trials need their class and one trial at a time.
+      const fights = f.rooms.filter((x) => x.kind === "combat");
+      if (fights.length >= 2) options.push("fetch");
+      const has = (cls: ClassId) => [...this.players.values()].some((p) => p.cls === cls);
+      const open = (k: TrialKind) => !this.run.trial && !this.run.trials.includes(k) && this.floorNo <= LAST_FLOOR - 2;
+      if (has("crusader") && open("oath")) options.push("oath");
+      if (has("ranger") && open("wager") && inLevel < 4) options.push("wager");
+      if (has("wizard") && open("alchemy")) options.push("alchemy");
       const fresh = options.filter((k) => k !== this.run.last);
       kind = pick(r, fresh.length ? fresh : options);
       this.run.last = kind;
@@ -2523,6 +2546,11 @@ export class World {
       cost: QUEST.adventurer.cost + QUEST.adventurer.costPerFloor * this.floorNo,
       alive: r() < QUEST.adventurer.luck,
     };
+    if (kind === "fetch") {
+      // The strongbox lies in the deepest fight room.
+      const deep = f.rooms.filter((x) => x.kind === "combat").sort((a, b) => b.depth - a.depth || b.id - a.id)[0];
+      Object.assign(this.quest, { fx: deep.focus.x + 1.5, fy: deep.focus.y, froom: deep.id });
+    }
     this.events.push(this.questEvent());
   }
 
@@ -2561,6 +2589,15 @@ export class World {
         if (o.cls === "ranger") { const bow = makeItem(this.rng, "ranger", "weapon", 3, this.floorNo); this.announce(o, [{ kind: "gear", item: bow }]); o.pending.push({ id: this.nextId++, what: "gear", cards: [{ kind: "gear", item: bow }], gold: 0, chest: -7, all: true }); this.tell(o.id, { k: "pending", list: o.pending, fresh: 1 }); }
         else o.gold += QUEST.hunter.gold + QUEST.hunter.goldPerFloor * this.floorNo;
       }
+    } else if (q.kind === "fetch") {
+      if (!q.accepted) q.accepted = true;
+      else if (q.given) { q.done = true; for (const o of everyone) o.gold += QUEST.fetch.gold + QUEST.fetch.goldPerFloor * this.floorNo; gear(2); }
+      else return;
+    } else if (q.kind === "oath" || q.kind === "wager" || q.kind === "alchemy") {
+      const cls = ({ oath: "crusader", wager: "ranger", alchemy: "wizard" } as const)[q.kind];
+      if (this.run.trial || this.run.trials.includes(q.kind) || !everyone.some((o) => o.cls === cls)) return;
+      q.accepted = true;
+      this.run.trial = { kind: q.kind, until: this.floorNo + 2, broken: false, n: 0 };
     } else if (q.kind === "faith") {
       if (this.run.faith || this.run.faithDone || !everyone.some((o) => o.cls === "monk")) return;
       q.accepted = true;
@@ -2568,6 +2605,29 @@ export class World {
     }
     this.events.push(this.questEvent());
     this.dirty = true;
+  }
+
+  /** A class trial ends: won, its class gains a stat for the rest of the run and everyone else gold; lost, nothing. */
+  private endTrial(won: boolean) {
+    const trial = this.run.trial;
+    if (!trial) return;
+    this.run.trial = null; this.run.trials.push(trial.kind);
+    const [cls, boons, gold] = ({
+      oath: ["crusader", [["armour", QUEST.oath.armour]], QUEST.oath.gold],
+      wager: ["ranger", [["phys", QUEST.wager.phys]], QUEST.wager.gold],
+      alchemy: ["wizard", [["cold", QUEST.alchemy.bonus], ["fire", QUEST.alchemy.bonus], ["shock", QUEST.alchemy.bonus]], QUEST.alchemy.gold],
+    } as Record<TrialKind, [ClassId, [StatId, number][], number]>)[trial.kind];
+    if (won) for (const p of this.players.values()) { if (p.cls === cls) { p.boons.push(...boons); this.recalc(p); } else p.gold += gold; }
+    this.events.push({ k: "trial", t: trial.kind, won: won ? 1 : 0, end: 1 });
+    this.events.push(this.questEvent());
+    this.dirty = true;
+  }
+
+  /** The lost strongbox is picked up by walking over it, once its room has been cleared. */
+  private stepFetch() {
+    const q = this.quest;
+    if (!q || q.kind !== "fetch" || !q.accepted || q.given || q.done || q.froom === undefined || this.roomState[q.froom] !== 2) return;
+    for (const p of this.players.values()) if (p.state === "alive" && Math.hypot(p.x - q.fx!, p.y - q.fy!) <= QUEST.fetch.reach) { q.given = 1; this.events.push({ k: "fetched", by: p.name }); this.events.push(this.questEvent()); this.dirty = true; return; }
   }
 
   /**
@@ -2954,7 +3014,7 @@ export class World {
       if (!this.inPlay(p) || this.time < p.touchSafe || Math.hypot(p.x - e.x, p.y - e.y) > def.r + TOUCH.reach) continue;
       any = true;
       p.touchSafe = this.time + TOUCH.safe;
-      if (this.hurt(p, this.scaleDmg(def.dmg), e.x, e.y, e) && p.state === "alive") {
+      if (this.hurt(p, this.capped(p, this.scaleDmg(def.dmg)), e.x, e.y, e) && p.state === "alive") {
         if (e.type === "slime") { p.poisonUntil = this.time + SLIMED.time; p.poisonNext = this.time + 1; }
         if (def.slow) this.slow(p, SLOWED.by, SLOWED.secs);
       }
@@ -3118,8 +3178,8 @@ export class World {
       if (holder) { t.x = holder.x; t.y = holder.y; }
       if (t.share || t.spread) {
         const inside = [...this.players.values()].filter((p) => this.inPlay(p) && Math.hypot(p.x - t.x, p.y - t.y) <= t.r);
-        if (t.share) for (const p of inside) this.hurt(p, t.dmg / inside.length, t.x, t.y, e ?? null);
-        else if (inside.length >= 2) for (const p of inside) this.hurt(p, t.dmg, t.x, t.y, e ?? null);
+        if (t.share) for (const p of inside) this.hurt(p, this.capped(p, t.dmg / inside.length), t.x, t.y, e ?? null);
+        else if (inside.length >= 2) for (const p of inside) this.hurt(p, this.capped(p, t.dmg), t.x, t.y, e ?? null);
         this.events.push({ k: "boom", id: t.id });
         continue;
       }
@@ -3140,7 +3200,7 @@ export class World {
           const along = dx * Math.cos(t.a) + dy * Math.sin(t.a), across = Math.abs(-dx * Math.sin(t.a) + dy * Math.cos(t.a));
           hit = along >= -0.2 && along <= t.l && across <= t.w / 2;
         }
-        const landed = hit && this.hurt(p, t.dmg, t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null);
+        const landed = hit && this.hurt(p, this.capped(p, t.dmg), t.shape === "circle" ? t.x : e?.x ?? t.x, t.shape === "circle" ? t.y : e?.y ?? t.y, e ?? null);
         if (landed && e && !e.boss && ENEMIES[e.type].slow) this.slow(p, SLOWED.by, SLOWED.secs);
         if (landed && t.ail) this.ail(p, t.ail, t.ailSecs ?? 1);
       }
@@ -3250,6 +3310,9 @@ export class World {
     if (this.floorNo >= LAST_FLOOR) { this.over = "won"; return; }
     this.floorNo++;
     this.quest = null; this.questChosen = false; this.escort = null;
+    // The oath and the wager are judged on reaching the floor they named.
+    const trial = this.run.trial;
+    if (trial && trial.kind !== "alchemy" && this.floorNo >= trial.until) this.endTrial(trial.kind === "oath" ? !trial.broken : !!this.lastPar?.won);
     // The test of faith ends on the floor it named: passed if nobody drank a health potion.
     const faith = this.run.faith;
     if (faith && this.floorNo >= faith.until) {
@@ -3323,7 +3386,7 @@ export class World {
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
       areas: Object.fromEntries([...this.players.values()].map((p) => [p.id, this.W(p)])),
-      looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, lookOf(p.gear.weapon)])),
+      looks: Object.fromEntries([...this.players.values()].map((p) => [p.id, looksOf(p.gear)])),
       jets: [...this.players.values()].filter((p) => p.powers.has("dragonBreath")).map((p) => p.id),
       tg: this.telegraphs.map((t) => this.telegraphEvent(t)),
       zones: this.zones.map((z) => this.zoneEvent(z)),
@@ -3348,7 +3411,7 @@ export class World {
       ]),
       e: this.enemies.map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
-        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0),
+        (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
       ]),
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),
@@ -3365,6 +3428,7 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
+      ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.floorNo)),
       hid: p.gotHidden ? 1 : 0, chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,
       mm: this.manaOf(p), spd: round2(this.fastOf(p)), sh: Math.round(p.shield), chi: p.powers.has("chi") ? p.chi : -1, ch: CLASSES[p.cls].kit.map((k) => (this.maxCharges(p, k) > 1 ? this.chargeOf(p, k).n : -1)), bcd: round2(this.cdOf(p, CLASSES[p.cls].kit[0])), pn: p.pending.length,
@@ -3384,7 +3448,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, bag: p.bag, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -3402,7 +3466,7 @@ export class World {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
       p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups };
-      p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.bag = sp.bag ?? [];
+      p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;
       p.potions = sp.potions; p.manaPots = sp.manaPots ?? 0; p.feather = !!sp.feather; p.gold = sp.gold ?? START_GOLD;

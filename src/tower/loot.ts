@@ -17,13 +17,13 @@ export const RARITY = ["Common", "Magic", "Rare", "Legendary"];
 
 /**
  * Everything gear and Lesser Blessings can change about a player. All are percentages except `mana` and `armour`
- * (flat) and `regen` (% of full health a second). The last six raise one kind of damage: physical (swords, staffs,
- * arrows, fists), bleed, poison, cold, fire and lightning.
+ * (flat) and `regen` (% of full health a second). The last seven raise one kind of damage: physical (staffs,
+ * arrows, fists, a shield), blade (a sword's edge), bleed, poison, cold, fire and lightning.
  */
 export type StatId = "basic" | "ability" | "speed" | "hp" | "mana" | "regen" | "flow" | "haste" | "ease" | "fortune" | "reach"
-  | "armour" | "phys" | "bleed" | "poison" | "cold" | "fire" | "shock";
+  | "armour" | "phys" | "blade" | "bleed" | "poison" | "cold" | "fire" | "shock";
 export type Stats = Record<StatId, number>;
-export const noStats = (): Stats => ({ basic: 0, ability: 0, speed: 0, hp: 0, mana: 0, regen: 0, flow: 0, haste: 0, ease: 0, fortune: 0, reach: 0, armour: 0, phys: 0, bleed: 0, poison: 0, cold: 0, fire: 0, shock: 0 });
+export const noStats = (): Stats => ({ basic: 0, ability: 0, speed: 0, hp: 0, mana: 0, regen: 0, flow: 0, haste: 0, ease: 0, fortune: 0, reach: 0, armour: 0, phys: 0, blade: 0, bleed: 0, poison: 0, cold: 0, fire: 0, shock: 0 });
 /** Cooldown recovery from all sources stops here. */
 export const EASE_CAP = 40;
 
@@ -46,6 +46,7 @@ export function statLine(stat: StatId, v: number): string {
     case "reach": return `${signed}% melee reach and shot range`;
     case "armour": return `${signed} armour`;
     case "phys": return `${signed}% physical damage`;
+    case "blade": return `${signed}% blade damage`;
     case "bleed": return `${signed}% bleed damage`;
     case "poison": return `${signed}% poison damage`;
     case "cold": return `${signed}% cold damage`;
@@ -61,6 +62,7 @@ const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string
   armour: { prefix: "Sturdy", tiers: [8, 14, 20], slots: ["armour", "offhand"] },
   // One kind of damage each, and only for the classes that deal it.
   phys: { prefix: "Brutal", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["crusader", "monk", "ranger"] },
+  blade: { prefix: "Keen", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["crusader"] },
   bleed: { prefix: "Serrated", tiers: [12, 20, 30], slots: ["weapon", "offhand"], cls: ["ranger"] },
   poison: { prefix: "Venomous", tiers: [12, 20, 30], slots: ["weapon", "offhand"], cls: ["ranger"] },
   cold: { prefix: "Frozen", tiers: [10, 16, 24], slots: ["weapon", "offhand"], cls: ["wizard"] },
@@ -79,10 +81,10 @@ const AFFIX: Record<Exclude<StatId, "reach">, { prefix?: string; suffix?: string
 };
 
 /**
- * How much armour each class gets from gear, as a share of the Crusader's: plate, then a monk's wraps, a
- * ranger's leathers and a wizard's robe.
+ * How much armour each class gets from gear, as a share of the Crusader's: mail and plate first, a ranger's
+ * leather jerkin half of that, a monk's robes a quarter, and a wizard's mantle next to nothing.
  */
-export const ARMOUR_SHARE: Record<ClassId, number> = { crusader: 1, monk: 0.6, ranger: 0.45, wizard: 0.3 };
+export const ARMOUR_SHARE: Record<ClassId, number> = { crusader: 1, monk: 0.25, ranger: 0.5, wizard: 0.12 };
 /** The armour every piece of body armour gives a Crusader, at tiers 1 to 3 (other classes get their share), and a Crusader's shield. */
 export const ARMOUR_BASE = { armour: [12, 20, 28], shield: [6, 10, 14] };
 
@@ -424,7 +426,9 @@ export function styleOf(it: Item): number {
   return h % 1000;
 }
 /** How a weapon looks to everyone: its picture, its rarity and its style number, as "picture|rarity|style". Empty for no weapon. */
-export const lookOf = (it: Item | undefined): string => (it?.look ? `${it.look}|${it.rarity}|${styleOf(it)}` : "");
+export const lookOf = (it: Item | undefined): string => (it ? `${it.look ?? ""}|${it.rarity}|${styleOf(it)}` : "");
+/** How all three worn pieces look to everyone: weapon, offhand and armour, as "look~look~look". */
+export const looksOf = (gear: Partial<Record<Slot, Item>>): string => `${lookOf(gear.weapon)}~${lookOf(gear.offhand)}~${lookOf(gear.armour)}`;
 
 /** Gold an item you replace turns into. */
 export const scrapGold = (it: Item) => 5 + it.rarity * 6;

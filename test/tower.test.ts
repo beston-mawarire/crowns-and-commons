@@ -1,10 +1,10 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, HIT_CAP, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1270,7 +1270,8 @@ describe("rewards for clearing rooms", () => {
   it("armour: body armour always carries it, worth most on a Crusader; it adds to the class's own and cuts damage a little more", () => {
     const of = (cls: ClassId) => makeItem(rng32(3), cls, "armour", 0, 1).stats.find((x) => x[0] === "armour")![1];
     expect(of("crusader")).toBe(ARMOUR_BASE.armour[0]);
-    expect(of("crusader")).toBeGreaterThan(of("monk")); expect(of("monk")).toBeGreaterThan(of("ranger")); expect(of("ranger")).toBeGreaterThan(of("wizard")); expect(of("wizard")).toBeGreaterThan(0);
+    // Mail first, then a leather jerkin, a monk's robes, and a wizard's mantle with next to none.
+    expect(of("crusader")).toBeGreaterThan(of("ranger")); expect(of("ranger")).toBeGreaterThan(of("monk")); expect(of("monk")).toBeGreaterThan(of("wizard")); expect(of("wizard")).toBeLessThanOrEqual(2);
     expect(makeItem(rng32(3), "crusader", "offhand", 0, 1).stats.some((x) => x[0] === "armour")).toBe(true);
     expect(makeItem(rng32(3), "wizard", "offhand", 0, 1).stats.some((x) => x[0] === "armour")).toBe(false);
     const hit = (armour: number) => {
@@ -1301,6 +1302,110 @@ describe("rewards for clearing rooms", () => {
     t.p.gear.weapon = { slot: "weapon", rarity: 1, name: "x", stats: [["cold", 20]] }; (t.w as any).recalc(t.p);
     expect(deal(5)).toBe(Math.round(plain * 1.2));
     expect(deal(4)).toBe(plain); // fire is not cold
+  });
+
+  it("blade damage is its own kind: it raises a Crusader's sword and Smite, not the shield bash", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    (t.w as any).rng = () => 0.99;
+    const blow = (k: string) => { const e = dummy(t.w, t.p, t.room.id, 1.2); t.p.ready = {}; t.p.mana = 100; t.w.cast("p0", k as any, 0, e.x, e.y, e.id); return 1000 - e.hp; };
+    const swing = blow("swing"), bash = blow("bash"), smite = blow("smite");
+    t.p.gear.weapon = { slot: "weapon", rarity: 1, name: "x", stats: [["blade", 50]] }; (t.w as any).recalc(t.p);
+    expect(blow("swing")).toBeGreaterThan(swing * 1.4);
+    expect(blow("smite")).toBeGreaterThan(smite * 1.4);
+    expect(blow("bash")).toBe(bash);
+    expect(makeItem(rng32(1), "wizard", "weapon", 2, 4).stats.some((x) => x[0] === "blade")).toBe(false);
+  });
+
+  it("no enemy blow takes more than 60% of your health at once, and alone a stun passes sooner", () => {
+    const t = inFight(1, 7, ["wizard"], 15);
+    alone(t.w);
+    const w = t.w as any;
+    t.p.hp = t.p.maxHp;
+    t.w.telegraphs.push(w.newTelegraph({ shape: "circle", x: t.p.x, y: t.p.y, r: 3, dur: 0.05, dmg: 5000, src: 0, room: t.room.id }));
+    t.step(3);
+    expect(t.p.state).toBe("alive");
+    expect(t.p.hp).toBeGreaterThanOrEqual(Math.floor(t.p.maxHp * (1 - HIT_CAP)));
+    w.ail(t.p, "stun", 1);
+    expect(t.p.stunUntil - w.time).toBeCloseTo(0.7, 5);
+  });
+
+  it("an elite's traits are sent to browsers so they can be named", () => {
+    const t = inFight(1);
+    alone(t.w);
+    const e = (t.w as any).spawnEnemy("goblin", t.room.x + 4, t.room.y + 4, t.room.id, ["swift", "hexing"]);
+    const row = (t.w.common(0) as any).e.find((r: number[]) => r[0] === e.id);
+    const bits = row[7] >> 12;
+    expect(ELITE_TRAITS.filter((_, i) => bits & (1 << i))).toEqual(["swift", "hexing"]);
+  });
+
+  it("class trials and the fetch quest: the oath is lost by a down, the wager is won on par, the alchemist counts barrels, and the strongbox must be found and brought back", () => {
+    const make = (kind: string, classes: ClassId[]) => {
+      let seed = 1;
+      while (!makeFloor(seed, 2).quest) seed++;
+      const w = new World(seed, 2, 0);
+      classes.forEach((c, i) => w.addPlayer("p" + i, "P" + i, c));
+      w.step(50);
+      Object.assign(w.quest!, { kind, accepted: false, done: false, given: 0 });
+      const p = w.players.get("p0")!;
+      p.x = w.quest!.x + 1; p.y = w.quest!.y;
+      return { w, p, friend: w.players.get("p1")! };
+    };
+    // Oath: needs a Crusader; kept, Crusaders gain armour and the others gold; a down loses it.
+    const no = make("oath", ["wizard", "monk"]);
+    no.w.questAct("p0"); expect(no.w.run.trial).toBeNull();
+    const oath = (down: boolean) => {
+      const t = make("oath", ["crusader", "monk"]);
+      t.w.questAct("p0");
+      expect(t.w.run.trial).toMatchObject({ kind: "oath", until: 4, broken: false });
+      const armour = t.p.st.armour, gold = t.friend.gold;
+      if (down) { t.friend.hp = 1; (t.w as any).hurt(t.friend, 500, t.friend.x + 1, t.friend.y, null); }
+      (t.w as any).nextFloor(); (t.w as any).nextFloor();
+      return { gain: t.p.st.armour - armour, paid: t.friend.gold - gold >= QUEST.oath.gold, over: t.w.run.trial === null && t.w.run.trials.includes("oath") };
+    };
+    expect(oath(false)).toEqual({ gain: QUEST.oath.armour, paid: true, over: true });
+    expect(oath(true)).toMatchObject({ gain: 0, over: true });
+    // Wager: the floor after the one it is taken on must be finished under par.
+    const wager = (quick: boolean) => {
+      const t = make("wager", ["ranger"]);
+      t.w.questAct("p0");
+      const phys = t.p.st.phys;
+      (t.w as any).nextFloor();
+      (t.w as any).time += quick ? 5 : 5000;
+      (t.w as any).nextFloor();
+      return t.p.st.phys - phys;
+    };
+    expect(wager(true)).toBe(QUEST.wager.phys);
+    expect(wager(false)).toBe(0);
+    // Alchemy: five barrels, wherever they are, and the Wizard's elements grow at once.
+    const al = make("alchemy", ["wizard"]);
+    al.w.questAct("p0");
+    const room = al.w.floor.rooms.find((r) => r.kind === "combat")!;
+    for (let i = 0; i < QUEST.alchemy.barrels; i++) {
+      expect(al.p.st.fire).toBe(0);
+      const b = (al.w as any).spawnEnemy("barrel", room.focus.x + 3, room.focus.y, room.id);
+      al.p.x = room.focus.x - 8; al.p.y = room.focus.y;
+      (al.w as any).hitEnemy(b, 1, al.p);
+    }
+    expect([al.p.st.cold, al.p.st.fire, al.p.st.shock]).toEqual([QUEST.alchemy.bonus, QUEST.alchemy.bonus, QUEST.alchemy.bonus]);
+    const kept = World.load(JSON.parse(JSON.stringify(al.w.save())));
+    expect(kept.players.get("p0")!.st.fire).toBe(QUEST.alchemy.bonus);
+    // Fetch: nothing to pick up until the deepest room is cleared; then walk over it and bring it back.
+    const fe = make("fetch", ["monk"]);
+    const q = fe.w.quest!;
+    Object.assign(q, { fx: 0, fy: 0, froom: 0 });
+    const deep = fe.w.floor.rooms.filter((r) => r.kind === "combat").sort((a, b) => b.depth - a.depth || b.id - a.id)[0];
+    Object.assign(q, { fx: deep.focus.x + 1.5, fy: deep.focus.y, froom: deep.id });
+    fe.w.questAct("p0"); expect(q.accepted).toBe(true);
+    const home = { x: fe.p.x, y: fe.p.y };
+    fe.p.x = q.fx!; fe.p.y = q.fy!;
+    (fe.w as any).stepFetch(); expect(q.given).toBe(0);
+    (fe.w as any).roomState[deep.id] = 2;
+    (fe.w as any).stepFetch(); expect(q.given).toBe(1);
+    fe.p.x = home.x; fe.p.y = home.y;
+    const gold = fe.p.gold;
+    fe.w.questAct("p0");
+    expect(q.done).toBe(true); expect(fe.p.gold).toBeGreaterThan(gold); expect(fe.p.pending.length).toBe(1);
   });
 
   it("the icicle slows what it chills by about a third", () => {
@@ -1576,7 +1681,8 @@ describe("rewards for clearing rooms", () => {
     w.ail(p, "stun", 1); expect(p.stunUntil).toBe(until);
     // Bleed: damage each second for its length.
     const before = p.hp;
-    w.ail(p, "bleed", 3);
+    // Alone, everything passes 30% sooner, so ask for the longer one.
+    w.ail(p, "bleed", 3 / 0.7);
     t.step(Math.ceil(3.6 / TICK));
     expect(before - p.hp).toBeGreaterThanOrEqual(3 * Math.floor(w.scaleDmg(AIL.bleedDmg)));
     expect(before - p.hp).toBeLessThanOrEqual(4 * Math.ceil(w.scaleDmg(AIL.bleedDmg)));
