@@ -553,9 +553,14 @@ export const MOD_NAME: Record<RoomMod, [string, string]> = {
 };
 /** The first floor each modifier can appear on, so new kinds of room keep turning up as the run goes on. */
 export const MOD_FROM: Record<RoomMod, number> = {
-  frenzy: 2, swarm: 2, stampede: 2, vanguard: 2, third: 2, volatile: 2, nest: 2, ambush: 2,
-  rush: 3, spikes: 3, dark: 3, bounty: 3, cursed: 3, thief: 4, ring: 4, hold: 4, portals: 4, ward: 5, challenge: 3,
+  // From the first floor: twists that change the fight without asking much new of the players.
+  frenzy: 1, swarm: 1, stampede: 1, third: 1, volatile: 1, nest: 1, ambush: 1, spikes: 1, dark: 1, rush: 1, bounty: 1,
+  // From the second: elites, and the ones with a choice or an objective.
+  vanguard: 2, cursed: 2, thief: 2, ring: 2, hold: 2,
+  portals: 3, challenge: 3, ward: 4,
 };
+/** How often a fight room has a modifier: on the first floor, and on every floor after. */
+export const MOD_CHANCE = [0.35, 0.5];
 /** Modifiers that bring their own chest, so they only go in rooms with no chest promised. */
 const OWN_CHEST: RoomMod[] = ["rush", "ward", "cursed", "challenge"];
 /** Modifiers that must be a choice, so they only go in a room off the main path. */
@@ -621,10 +626,11 @@ export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorS
     const pool: RewardKind[] = floorNo >= 3 ? ["gear", "sigil", "mystery", "forge"] : ["gear", "sigil", "mystery"];
     for (const i of fork) plan[i].reward = pool.splice(int(r, 0, pool.length - 1), 1)[0];
   }
-  if (floorNo >= 2) {
+  {
     const mods = (Object.keys(MOD_NAME) as RoomMod[]).filter((m) => MOD_FROM[m] <= floorNo);
-    for (let i = 0; i < fights; i++) {
-      if (plan[i].champion || fork?.includes(i) || r() >= 0.5) continue;
+    // The very first fight of a run is always a plain one.
+    for (let i = floorNo === 1 ? 1 : 0; i < fights; i++) {
+      if (plan[i].champion || fork?.includes(i) || r() >= MOD_CHANCE[floorNo === 1 ? 0 : 1]) continue;
       // A Cursed Bargain must be a choice, so it only goes in a room off the main path.
       const fits = mods.filter((m) => (!OWN_CHEST.includes(m) || !plan[i].reward) && (!BY_CHOICE.includes(m) || shape.optional?.[i]));
       if (!fits.length) continue;

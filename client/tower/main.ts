@@ -343,6 +343,8 @@ function onMessage(m: any) {
     S.seats = m.players; S.phase = m.phase; S.result = m.result;
     const mine = S.seats.find((s) => s.id === S.me);
     if (mine) S.cls = mine.cls;
+    // A run that has just ended, by death or by reaching the top, gets a screen of its own before the lobby.
+    if (S.phase === "over" && S.result && !$("#game").hidden && S.result.how !== "left") openOver();
     if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; S.looks.clear(); S.chests.clear(); }
   } else if (m.t === "floor") {
     loadFloor(m);
@@ -716,6 +718,24 @@ const LORE = [
   "Fifteen floors stand between the door and the top: the Goblin Keep, the Restless Crypt and the Ember Crown.",
   "This year, you are one of them.",
 ];
+/** The end of a run: "You died" (or the win), how far the party got, and each player's numbers. */
+function openOver() {
+  const r = S.result, won = r.how === "won";
+  const el = $("#over");
+  el.className = won ? "won" : "";
+  el.innerHTML = `<article class="overpage"><h1 class="title">${won ? "The tower is yours" : S.seats.length > 1 ? "The party fell" : "You died"}</h1>
+    <p class="says">${won ? `All ${r.floor} floors climbed in <b>${fmtTime(r.ms)}</b>.` : `The tower keeps you on <b>floor ${r.floor} of ${S.lastFloor}</b>, in ${LEVEL_NAMES[Math.min(2, Math.floor((r.floor - 1) / 5))].replace(/^The /, "the ")}, after ${fmtTime(r.ms)}.`}</p>
+    <table><tr><th></th><th>Damage</th><th>Kills</th><th>Healed</th><th>Downs</th><th>Gold</th></tr>
+    ${r.players.map((p: any) => `<tr><td>${esc(p.name)}, ${CLASSES[p.cls as ClassId]?.name ?? ""}</td><td>${p.dmg}</td><td>${p.kills}</td><td>${p.healed ?? 0}</td><td>${p.downs}</td><td>${p.gold ?? 0}</td></tr>`).join("")}</table>
+    <p class="note">Floors under par: ${r.players[0]?.pars ?? 0}. Seed: ${r.seed ?? ""}.</p>
+    <div class="roomline"><button id="over-again" class="btn gold">${won ? "Back to the lobby" : "Try again"}</button><button id="over-quit" class="btn">Main menu</button></div></article>`;
+  el.hidden = false;
+  sfx(won ? "bell" : "die", 0.9, won ? 1 : 0.5);
+  if (won) fanfare(false);
+  $("#over-again").onclick = () => { el.hidden = true; };
+  $("#over-quit").onclick = leaveRoom;
+}
+
 /** Is the story page showing? */
 let storyOpen = false;
 /** The story has a page of its own. It opens when a climb begins, and from the title screen and the menu. */
@@ -1420,7 +1440,7 @@ function draw(now: number, dt: number) {
     const x = ra && !jump ? ra[2] + (rb[2] - ra[2]) * k : rb[2], y = ra && !jump ? ra[3] + (rb[3] - ra[3]) * k : rb[3];
     things.push({ y, draw: () => drawEnemy(rb, ra, x, y, now) });
   }
-  for (const p of players) if (p.row[6] !== 2) things.push({ y: p.y, draw: () => drawPlayer(p, now) });
+  for (const p of players) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
   things.sort((m, n) => m.y - n.y);
   for (const t of things) t.draw();
 
@@ -1865,6 +1885,24 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
   if ((rb[4] < 1 || st & 384) && rb[0] !== S.boss?.id) bar(sx, feet - tall - scale * 2, px * (st & 256 ? 1.6 : 0.9), rb[4], st & 384 ? "#f2b33d" : "#d94b3d");
+}
+
+/** A player who has died: a grey, see-through ghost hovering where they fell, until the next floor brings them back. */
+function drawGhost(p: Drawn, now: number) {
+  const px = tilePx();
+  // Your own ghost stays where you fell, not where the server last heard from you.
+  const row = p.row, [sx, sy] = toScreen(row[1], row[2]);
+  const feet = sy + 0.4 * px - px * (0.25 + 0.08 * Math.sin(now / 420));
+  const art = CLASS_ART[classOf(p.id)];
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  // Black and white where the browser can do it; see-through everywhere.
+  if ("filter" in ctx) ctx.filter = "grayscale(1) brightness(1.25)";
+  sprite(ctx, frame(art.sprite, "idle", now), sx, feet, scale, Math.cos(row[3]) < 0);
+  ctx.restore();
+  ctx.globalAlpha = 0.6;
+  label(p.mine ? "Your ghost" : `${S.seats[seatIndex(p.id)]?.name ?? ""} (ghost)`, sx, feet - px * 1.75, "#d8d2e0", 0.75);
+  ctx.globalAlpha = 1;
 }
 
 function drawPlayer(p: Drawn, now: number) {

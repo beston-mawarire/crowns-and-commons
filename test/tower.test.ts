@@ -982,7 +982,9 @@ describe("rewards for clearing rooms", () => {
       if (floor === 1) {
         const first = rooms.sort((x, y) => x.depth - y.depth || x.id - y.id)[0];
         expect(w.rewards[first.id]).toBe("gear");
-        expect(w.mods.every((m) => !m)).toBe(true);
+        // The first fight of a run is always a plain one; later rooms on floor 1 may have a twist that is allowed there.
+        expect(w.mods[first.id]).toBe("");
+        for (const m of w.mods) if (m) expect(MOD_FROM[m as RoomMod]).toBe(1);
       }
     }
     expect(withChest / fights).toBeLessThan(0.65);
@@ -1258,6 +1260,19 @@ describe("rewards for clearing rooms", () => {
     const vault = vaultCards(rng32(4), "monk", 15);
     expect(vault.length).toBe(3);
     expect(vault.every((c) => c.kind === "gear" && !!c.item.legend2)).toBe(true);
+  });
+
+  it("room twists start on floor 1: about a third of its fights after the first have one, such as Spike Floor or Darkness", () => {
+    let twisted = 0, rooms = 0;
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 300; seed++) {
+      const plan = planFloor(rng32(seed), 4, 1);
+      expect(plan[0].mod).toBe("");
+      for (const x of plan.slice(1)) { rooms++; if (x.mod) { twisted++; seen.add(x.mod); } }
+    }
+    expect(twisted / rooms).toBeGreaterThan(0.25); expect(twisted / rooms).toBeLessThan(0.45);
+    expect(seen.has("spikes")).toBe(true); expect(seen.has("dark")).toBe(true);
+    expect(seen.has("ward")).toBe(false); expect(seen.has("vanguard")).toBe(false);
   });
 
   it("a room with no reward leaves no chest", () => {

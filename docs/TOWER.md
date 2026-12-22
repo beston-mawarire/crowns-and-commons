@@ -433,3 +433,21 @@ would wear 2 of 3", with the step you would reach marked green.
 
 Checked: 199 tests pass; the set box was looked at in a browser. Not checked on screen: the four
 effects on a player and the three new boss mechanics.
+
+## Twists from floor 1, the end screen and ghosts (22 December 2026)
+
+**Room modifiers start on floor 1** (`MOD_FROM`, `MOD_CHANCE`). The first fight of a run is always
+plain; after it, 35% of floor 1's fights have a twist (50% on later floors, as before). From floor 1:
+Frenzy, Swarm Tide, Stampede, Third Wave, Volatile, Caster Nest, Ambush, Spike Floor, Darkness, Timed
+Rush and Bounty. From floor 2: Elite Vanguard, Cursed Bargain, Treasure Thief, Ring, Hold. Portal
+Siege and Challenge Room from 3, Ward from 4.
+
+**The end of a run has a screen of its own**: "You died" (alone) or "The party fell", or "The tower
+is yours" for a win, with the floor reached, the time, each player's numbers, and "Try again" (to
+the lobby) or "Main menu". A run that was called off still goes straight to the lobby.
+
+**Ghosts.** A player who has died is drawn where they fell as a grey, see-through, hovering ghost
+with their name, until the next floor brings them back. They were not drawn at all before.
+
+Checked: 200 tests pass; the "You died" screen was seen in a browser. Not checked on screen: a ghost
+(it needs two players) and the win screen.
