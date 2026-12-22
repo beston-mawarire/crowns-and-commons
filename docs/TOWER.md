@@ -211,3 +211,16 @@ The numbers live at the top of `src/tower/sim.ts`.
   is `HOW` and `GUIDE` in `client/tower/main.ts`.
 - **Sigils are now called Lesser Blessings** everywhere a player reads. In the code they are still `sigil`.
 - **The first shop sells no gear.** Gear in shops starts at the peddler on floor 3.
+
+## Enchantments, quicker elites, the last fifteen Legendaries and the story (22 December 2026)
+
+- **Shrine buffs are called enchantments** where a player reads them. In the code they are still `bless`.
+- **Elites wind up faster:** an elite's or champion's attack warning lasts 70% as long (`ELITE.warn`).
+- **132 Legendaries.** The fifteen left out before are in. To build them, `hurt` now knows which enemy struck
+  (Taunting Oath, Mirror Dome), enemies remember frost, fire and lightning hits (Elemental Harmony), arrows can
+  turn in flight (`pjv` events), traps can shoot, and two held spells can run at once (channel code 3).
+  Reinterpreted, since the fight has only one ailment (poison): Twin Purge cures twice as far and shields those
+  cured; Rebound triggers on any attack dodged with a roll; Mirror Dome returns the damage of an attack that lands
+  on the dome; Orbiting Hoard's coins come from kills.
+- **The story.** A run that has just begun opens with four lines (`LORE` in `client/tower/main.ts`). Any key or
+  click moves on; Skip or Esc ends it.

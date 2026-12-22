@@ -85,7 +85,8 @@ export type PowerId =
   | "walkingAegis" | "sunDome" | "shieldThrow" | "reprisal" | "hammerDawn" | "execution" | "storedWrath" | "sharedGlory" | "holyWave" | "bashFar" | "bashPull" | "smiteChain" | "smiteGround" | "avatarWaves" | "aegisGuard" | "tauntPulse" | "giant"
   | "thorns" | "wanderSanct" | "martyr" | "thousandPalms" | "phoenixRite" | "staffEchoes" | "ironVigil" | "mendJump" | "palmEcho" | "selfRes" | "healHurts" | "charge:sanctuary"
   | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
-  | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball";
+  | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
+  | "tauntingOath" | "twinPurge" | "purgeBlast" | "rebound" | "harmony" | "smiteMark" | "homing" | "turret" | "aegisReflect" | "blinkSwap" | "orbit" | "chi" | "pogo" | "dualCast" | "zapAllies";
 
 /** Every Legendary belongs to one of seven themes. Wearing two of a theme gives a small bonus, three a large one. */
 export type TagId = "Frost" | "Venom" | "Holy" | "Storm" | "Iron" | "Ember" | "Fortune";
@@ -115,6 +116,9 @@ export const POWER = {
   hydra: 0.25, plague: { n: 3, reach: 5 }, volley: { n: 5, angle: 0.12, dmg: 0.45 }, deadeye: 0.1, barbed: 8, snare: 1.5, windRunner: 3, trapLine: [2, 3.5, 5], focusEcho: { secs: 1, dmg: 0.5 }, focusPin: 4,
   glacialSpike: 5, dragonBreath: { range: 1.8, half: 0.5 }, wildfire: 3, arcChain: { n: 3, reach: 5, dmg: 0.5 }, overcharge: { secs: 2, width: 2 }, livingEruption: 1.2, twinCraters: { off: 3, r: 0.6, dmg: 0.5 },
   meltdown: 3, frostNova: { r: 3, stacks: 3 }, aftershocks: { n: 3, dmg: 0.4 }, dragIn: 2, snowball: { r: 0.05, dmg: 0.08 },
+  tauntingOath: 0.8, twinPurge: { reach: 2, taken: 0.7, secs: 2 }, purgeBlast: { stacks: 3, mult: 3, reach: 8 }, harmony: { secs: 4, mult: 1.3 }, smiteMark: { secs: 6, heal: 2 },
+  homing: { turn: 4, reach: 5, cone: 1.0 }, turret: { secs: 5, every: 0.8, reach: 6, dmg: 0.4 }, blinkSwap: { pick: 1.3, reach: 7 }, orbit: { secs: 4, r: 1.6, dmg: 0.3 },
+  chi: { hits: 10, most: 3, size: 2 }, pogo: 3, dualCast: 0.6, zapAllies: { speed: 1.3, secs: 2 },
 };
 /** Rules that stop builds breaking the game: projectiles alive from one cast, healing over time, shields, seconds between uses of a charged ability. */
 export const CAPS = { projectiles: 12, healPerSec: 8, shield: 50, chargeGap: 0.5 };
@@ -250,6 +254,22 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "frostnova", name: "Frost Nova", slot: "armour", tag: "Frost", cls: ["wizard"], power: "frostNova", text: "Blink leaves a burst of frost where you were" },
   { id: "aftershocks", name: "Aftershocks", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "aftershocks", text: "Eruption blasts three more times, a second apart" },
   { id: "dragin", name: "Maw of the Mountain", slot: "offhand", tag: "Iron", cls: ["wizard"], power: "dragIn", text: "Eruption drags enemies toward its middle before it blows" },
+  // The last fifteen.
+  { id: "tauntingoath", name: "Taunting Oath", slot: "offhand", tag: "Iron", cls: ["crusader"], power: "tauntingOath", text: "Enemies you have made to attack you hit 20% softer" },
+  { id: "mirrordome", name: "Mirror Dome", slot: "offhand", tag: "Holy", cls: ["crusader"], power: "aegisReflect", text: "An attack that lands on your Aegis hurts the enemy that made it instead" },
+  { id: "markofmercy", name: "Mark of Mercy", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "smiteMark", text: "Smite marks its target for 6 seconds: anyone who hits it is healed a little" },
+  { id: "twinpurge", name: "Twin Purge", slot: "armour", tag: "Holy", cls: ["monk"], power: "twinPurge", text: "Cleansing Palm cures twice as far, and those it cures take 30% less damage for 2 seconds" },
+  { id: "purgeblast", name: "Purge Blast", slot: "offhand", tag: "Venom", cls: ["monk"], power: "purgeBlast", text: "Poison that Cleansing Palm cures is thrown at the nearest enemy, three times as strong" },
+  { id: "chistaff", name: "Chi Staff", slot: "weapon", tag: "Holy", cls: ["monk"], power: "chi", text: "Every ten staff hits builds Chi. With three Chi, your next Sanctuary is free and twice the size" },
+  { id: "pogostaff", name: "Pogo Staff", slot: "weapon", tag: "Storm", cls: ["monk"], power: "pogo", text: "The third staff hit vaults you 3 metres forward" },
+  { id: "rebound", name: "Rebound", slot: "armour", tag: "Storm", cls: ["ranger"], power: "rebound", text: "Dodging an attack with a roll makes Swift Dash ready again" },
+  { id: "seekerbow", name: "Seeker Bow", slot: "weapon", tag: "Venom", cls: ["ranger"], power: "homing", text: "Your arrows curve gently toward enemies" },
+  { id: "clockwork", name: "Clockwork Traps", slot: "offhand", tag: "Iron", cls: ["ranger"], power: "turret", text: "Spike Traps are tiny turrets instead: for 5 seconds each one shoots at enemies near it" },
+  { id: "harmony", name: "Elemental Harmony", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "harmony", text: "An enemy hit by frost, fire and lightning within 4 seconds takes 30% more damage from you" },
+  { id: "trickster", name: "Trickster's Cloak", slot: "armour", tag: "Storm", cls: ["wizard"], power: "blinkSwap", text: "Blink at an enemy to swap places with it" },
+  { id: "twinfocus", name: "Twin Focus", slot: "weapon", tag: "Storm", cls: ["wizard"], power: "dualCast", text: "Holding Flame Thrower or Zip Zap casts both at once, each at 60% strength" },
+  { id: "galvanize", name: "Galvanize", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "zapAllies", text: "Friends your Zip Zap beam passes through attack 30% faster for 2 seconds" },
+  { id: "orbit", name: "Orbiting Hoard", slot: "offhand", tag: "Fortune", power: "orbit", text: "After each kill, coins circle you for 4 seconds and hurt enemies they touch" },
   { id: "snowball", name: "Snowball", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "snowball", text: "Icicle is a snowball that grows and hits harder the further it rolls" },
 ];
 
@@ -419,7 +439,7 @@ export const XP = { room: 10, champion: 15, boss: 30 };
 
 // ---------------------------------------------------------------- shrines and slot machines
 
-/** Blessings: buffs that wear off after a few fights. */
+/** Enchantments (called blessings in the code): buffs from shrines and slot machines that wear off after a few fights. */
 export type BlessId = "swift" | "might" | "stone" | "vigor" | "fury" | "clarity" | "luck" | "quick";
 export const BLESSINGS: Record<BlessId, { name: string; text: string; stats?: [StatId, number][]; taken?: number }> = {
   swift: { name: "Swiftness", text: "+15% movement speed", stats: [["haste", 15]] },

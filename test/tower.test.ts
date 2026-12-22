@@ -2338,4 +2338,96 @@ describe("Legendaries", () => {
     const bursts = (t.w.events as any[]).filter((ev) => ev.k === "burst" && ev.c === 4).length;
     expect(bursts).toBeGreaterThanOrEqual(1 + 2 + 2);
   });
+
+  it("an elite's attack winds up in 70% of the usual time", () => {
+    const run = (elite: boolean) => {
+      const t = duel();
+      const e = (t.w as any).spawnEnemy("goblin", t.p.x + 1.2, t.p.y, t.room.id, elite ? ["shielded"] : undefined);
+      t.p.invulnUntil = 1e9;
+      for (let i = 0; i < 80; i++) { t.step(1); const tg = t.w.telegraphs.find((x) => x.src === e.id); if (tg) return tg.dur; }
+      return 0;
+    };
+    const plain = run(false);
+    expect(plain).toBeGreaterThan(0);
+    expect(run(true) / plain).toBeCloseTo(0.7);
+  });
+
+  it("the last fifteen: oaths, mirrors, marks and a dodge that gives the dash back", () => {
+    const t = duel();
+    const e = t.foe(1.5);
+    const blow = (src: any = null) => { t.p.hp = t.p.maxHp; (t.w as any).hurt(t.p, 40, e.x, e.y, src); return t.p.maxHp - t.p.hp; };
+    (t.w as any).rng = () => 0.9; // no blocks
+    const plain = blow(e);
+    t.p.powers.add("tauntingOath"); e.taunt = "p0"; e.tauntUntil = 1e9;
+    expect(blow(e) / plain).toBeCloseTo(0.8, 1);
+    expect(blow(null)).toBe(plain);
+    t.p.powers.add("aegisReflect"); t.cast("aegis");
+    const hp = e.hp;
+    expect(blow(e)).toBe(0);
+    t.step(1);
+    expect(hp - e.hp).toBeGreaterThanOrEqual(40);
+    t.p.powers.add("smiteMark"); t.p.ready = {}; t.step(80);
+    t.w.cast("p0", "smite", 0, e.x, e.y, 0);
+    t.p.hp = 10;
+    t.hit(e);
+    expect(t.p.hp).toBeCloseTo(10 + t.p.maxHp * 0.02, 0);
+    const r = duel("ranger");
+    r.p.powers.add("rebound"); r.p.ready.backflip = 1e9;
+    r.w.roll("p0");
+    (r.w as any).hurt(r.p, 10, r.p.x + 1, r.p.y);
+    expect(r.p.ready.backflip).toBe(0);
+  });
+
+  it("the last fifteen: arrows that seek, traps that shoot, and a Chi Sanctuary", () => {
+    const t = duel("ranger");
+    const off = t.foe(5, 1.6);
+    t.cast("shot", 0); t.step(14);
+    expect(off.hp).toBe(off.maxHp); // a straight arrow goes by
+    t.p.powers.add("homing");
+    t.cast("shot", 0); t.step(14);
+    expect(off.hp).toBeLessThan(off.maxHp);
+    expect((t.w.events as any[]).some((ev) => ev.k === "pjv")).toBe(true);
+    t.p.powers.add("turret"); t.p.ready = {};
+    const hp = off.hp;
+    off.x = t.p.x + 3; off.y = t.p.y + 3;
+    t.cast("traps");
+    t.step(40);
+    expect(off.hp).toBeLessThan(hp);
+    t.step(100);
+    expect((t.w as any).traps.length).toBe(0); // five seconds, then gone
+    const m = duel("monk");
+    m.p.powers.add("chi");
+    const e = m.foe(1.2);
+    for (let i = 0; i < 30; i++) m.hit(e, true);
+    expect(m.p.chi).toBe(3);
+    m.p.mana = 50;
+    m.cast("sanctuary");
+    expect(m.p.mana).toBeCloseTo(50, 0);
+    expect((m.w as any).zones.at(-1).r).toBeCloseTo(3.5 * 2);
+    expect(m.p.chi).toBe(0);
+  });
+
+  it("the last fifteen: three elements in harmony, a swap of places, and two spells held at once", () => {
+    const t = duel("wizard");
+    const e = t.foe(3);
+    t.p.powers.add("harmony");
+    const hit = (tint: number) => { const b = e.hp; (t.w as any).hitEnemy(e, 100, t.p, tint); return b - e.hp; };
+    const plain = hit(5);
+    hit(4);
+    expect(hit(6) / plain).toBeCloseTo(1.3, 1);
+    t.step(90);
+    expect(hit(5)).toBe(plain); // the other two are stale
+    t.p.powers.delete("harmony"); t.p.powers.add("blinkSwap");
+    const from = { x: t.p.x, y: t.p.y };
+    t.w.cast("p0", "blink", 0, e.x, e.y, 0);
+    expect(e.x).toBe(from.x); expect(e.y).toBe(from.y);
+    t.p.powers.add("dualCast");
+    e.x = t.p.x + 2; e.y = t.p.y; t.p.aim = 0; t.p.mana = 80;
+    t.w.events.length = 0;
+    t.w.channel("p0", "flame", true);
+    t.step(10);
+    const tints = new Set((t.w.events as any[]).filter((ev) => ev.k === "dmg").map((ev) => ev.c));
+    expect(tints.has(4) && tints.has(6)).toBe(true);
+    expect(80 - t.p.mana).toBeGreaterThan((8 + 6) * 0.4);
+  });
 });

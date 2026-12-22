@@ -129,6 +129,10 @@ const S = {
   ups: { area: 0, cd: 0, dur: 0 } as Record<UpId, number>,
   /** The party's shared level and experience. */
   xp: { xp: 0, need: 40, lv: 1, max: 0 },
+  /** The run whose story has been shown, so it shows once. */
+  loreFor: 0,
+  /** Coins circling a player after a kill (Orbiting Hoard): until when. */
+  orbits: new Map<string, number>(),
   /** Players whose Flame Thrower is a long narrow jet (Dragon's Breath). */
   jets: new Set<string>(),
   /** How much wider than normal each player's abilities are. */
@@ -148,7 +152,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -279,6 +283,8 @@ function onMessage(m: any) {
     if (S.phase !== "run") { show("lobby"); renderLobby(); S.floor = null; openMenu(false); openShop(false); openPick(false); openBag(false); S.pending = []; S.gear = {}; S.sigils = []; S.looks.clear(); S.chests.clear(); }
   } else if (m.t === "floor") {
     loadFloor(m);
+    // A run that has only just begun opens with the story.
+    if (m.no === 1 && Date.now() - m.ms0 < 15000 && S.loreFor !== m.ms0) { S.loreFor = m.ms0; openLore(0); }
   } else if (m.t === "error") {
     $("#lost").hidden = true;
     alert(m.message);
@@ -366,6 +372,8 @@ function onSnapshot(m: any) {
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast("A chest appears!"); }
     else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
     else if (ev.k === "arc") { S.fx.push({ kind: "arc", x: ev.pts[0][0], y: ev.pts[0][1], pts: ev.pts, t0: performance.now(), life: 180 }); }
+    else if (ev.k === "pjv") { const sh = S.shots.find((x) => x.id === ev.id); if (sh) Object.assign(sh, { x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range }); }
+    else if (ev.k === "orbit") S.orbits.set(ev.id, performance.now() + ev.secs * 1000);
     else if (ev.k === "zmove") { const z = S.zones.get(ev.id); if (z) { z.x = ev.x; z.y = ev.y; } }
     else if (ev.k === "mod") S.fight = ev;
     else if (ev.k === "xp") S.xp = ev;
@@ -396,6 +404,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
       else if (ev.k === "shop") { if (ev.ok) sfx("loot", 0.6, 1.2); else toast(ev.text); }
       else if (ev.k === "opened") S.opened = new Set(ev.ids);
+      else if (ev.k === "vault") startDash(Math.cos(S.aim), Math.sin(S.aim), ev.d, 0.2);
       else if (ev.k === "chaos") {
         banner(ev.name); toast(`Chaos orb: ${ev.text}`);
         S.flash = { t0: performance.now(), colour: ev.id === "dust" ? "#3b2a4a" : "#8e4fd0" }; S.shake = Math.max(S.shake, 5);
@@ -403,7 +412,7 @@ function onSnapshot(m: any) {
       }
       else if (ev.k === "bless") {
         S.bless = ev.list;
-        if (ev.got) { toast(`Blessed: ${BLESSINGS[ev.got as BlessId].name}. ${BLESSINGS[ev.got as BlessId].text} for ${ev.list.find((b: any) => b.id === ev.got)?.left} fights.`); sfx("aegis", 0.6); }
+        if (ev.got) { toast(`Enchanted: ${BLESSINGS[ev.got as BlessId].name}. ${BLESSINGS[ev.got as BlessId].text} for ${ev.list.find((b: any) => b.id === ev.got)?.left} fights.`); sfx("aegis", 0.6); }
         for (const id of ev.lost ?? []) toast(`${BLESSINGS[id as BlessId].name} has worn off`);
         if (S.shop) renderShop();
       }
@@ -581,6 +590,26 @@ addEventListener("mouseup", (e) => { if (e.button === 0) release(0); else if (e.
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /** Open or close the Esc menu. Keys and clicks stop reaching your character while it is open. */
+// ---------- the story ----------
+
+/** The story, a line at a time. Shown when a run begins; any key or click moves on, and Skip ends it. */
+const LORE = [
+  "Every ten years, the tower rises from the earth.",
+  "Within are many riches, and divine blessings.",
+  "Adventurers from around the world enter the tower, hoping to best it and claim the bounties held in its halls.",
+  "This year, you are one of them.",
+];
+let lorePage = -1;
+function openLore(page: number) {
+  lorePage = page >= LORE.length ? -1 : page;
+  $("#lore").hidden = lorePage < 0;
+  if (lorePage < 0) return;
+  $("#lore-text").textContent = LORE[lorePage];
+  $("#lore-next").textContent = lorePage === LORE.length - 1 ? "Enter the tower" : "Next";
+  // Restart the fade for each line.
+  const el = $("#lore-text"); el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
+}
+
 // ---------- how to play ----------
 
 /** How each ability is used, in a few words (the tag) and a sentence. */
@@ -616,8 +645,8 @@ const GUIDE: [string, string][] = [
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, a second pick, a strong bonus with a drawback, or all Legendary."],
   ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest gives two picks each, and a secret chest is certain."],
   ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
-  ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. Blessings from a shrine are strong but wear off after 5 fights."],
-  ["Slot machine", "Costs gold each spin. It can pay gold, potions, a blessing or, rarely, a Lesser Blessing. Often it pays nothing."],
+  ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
+  ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
   ["The forge", "An orange chest. It makes one piece you already wear better."],
   ["Levels", "The whole party shares the purple bar at the top. When it fills, everyone picks one small upgrade to their abilities: wider, quicker or longer."],
   ["Doors and the map", "A door's badge shows the chest behind it. A red spark means the fight has a twist; its name shows when the doors shut. Two doors side by side with different chests are a fork: take one and the other seals."],
@@ -845,7 +874,7 @@ function renderBag() {
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   <h3>Level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
-  ${S.bless.length ? `<h3>Blessings</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
+  ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
 }
@@ -1499,6 +1528,8 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
 function drawPlayer(p: Drawn, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(p.x, p.y);
+  // Orbiting Hoard: three coins circling.
+  if ((S.orbits.get(p.id) ?? 0) > now) for (let i = 0; i < 3; i++) { const an = now / 160 + i * 2.094; sprite(ctx, `coin_anim_f${Math.floor(now / 100 + i) % 4}`, sx + Math.cos(an) * px * 1.5, sy + Math.sin(an) * px * 0.8, scale * 1.2); }
   const feet = sy + 0.4 * px;
   const colour = COLOURS[seatIndex(p.id)];
   const cls = classOf(p.id), art = CLASS_ART[cls];
@@ -1561,8 +1592,9 @@ function drawPlayer(p: Drawn, now: number) {
 function drawHeld(p: Drawn, now: number) {
   const px = tilePx();
   const [sx, sy] = toScreen(p.x, p.y - 0.1);
-  const chan = p.mine ? (S.chan === "flame" ? 1 : S.chan === "zap" ? 2 : 0) : p.row[10];
-  if (chan === 1) {
+  // 1 is Flame Thrower, 2 is Zip Zap, 3 is both at once (Twin Focus).
+  const chan = p.mine ? (S.chan === "flame" || S.chan === "zap" ? (wearing("twinfocus") ? 3 : S.chan === "flame" ? 1 : 2) : 0) : p.row[10];
+  if (chan & 1) {
     for (let i = 0; i < 26; i++) {
       const jet = S.jets.has(p.id);
       const u = ((now / 420 + i / 26) % 1), an = p.aim + (((i * 7919) % 100) / 100 - 0.5) * 2 * FLAME.half * (jet ? POWER.dragonBreath.half : 1) * u;
@@ -1570,7 +1602,8 @@ function drawHeld(p: Drawn, now: number) {
       ctx.fillStyle = `rgba(255, ${Math.round(220 - 130 * u)}, 60, ${0.85 * (1 - u * 0.7)})`;
       ctx.fillRect(sx + Math.cos(an) * d - size / 2, sy + Math.sin(an) * d - size / 2, size, size);
     }
-  } else if (chan === 2) {
+  }
+  if (chan & 2) {
     // For yourself the beam follows your aim at once; its length is the server's.
     const len = (p.row[11] || 12) * px;
     ctx.lineJoin = "round";
@@ -1815,7 +1848,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     el.classList.toggle("short", you.mana < (def.how === "hold" ? 4 : def.mana));
     el.classList.toggle("active", active);
     el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
-    if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : "";
+    if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : (you.chi ?? -1) >= 0 ? `Chi ${you.chi}` : "";
     // An ability with a second charge shows how many are ready.
     else { const n = you.ch?.[i] ?? -1; const text = n >= 0 ? `×${n}` : ""; const em = el.querySelector("em")!; if (em.textContent !== text) em.textContent = text; }
   });
@@ -1895,6 +1928,11 @@ function start() {
   $("#menu-help").onclick = () => { openMenu(false); openHelp(S.cls); };
   $("#lobby-help").onclick = () => openHelp(S.cls);
   $("#help-close").onclick = () => openHelp(null);
+  $("#lore-next").onclick = (e) => { e.stopPropagation(); openLore(lorePage + 1); };
+  $("#lore-skip").onclick = (e) => { e.stopPropagation(); openLore(-1); };
+  $("#lore").onclick = () => openLore(lorePage + 1);
+  // While the story is up, keys turn its pages and do nothing else.
+  addEventListener("keydown", (e) => { if (lorePage < 0) return; e.stopImmediatePropagation(); e.preventDefault(); if (e.repeat) return; openLore(e.key === "Escape" ? -1 : lorePage + 1); }, true);
   // Esc closes the help window from the lobby too, where the game's own keys are not listening.
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#help").hidden && S.phase !== "run") openHelp(null); });
   $("#menu-sound").onclick = () => { toggleMute(); $("#menu-sound").textContent = isMuted() ? "Sound: off" : "Sound: on"; };
