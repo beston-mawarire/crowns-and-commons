@@ -71,6 +71,9 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "swampy", r: 0.42, zoom: 1.05, two: false, tint: "#ffd23a" },
   { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
 ];
+/** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
+const AID_COLOUR = { guard: "#f2d27a", tonic: "#7fe0a0", lifeline: "#ff9db8", attune: "#7fb8ff" };
+const lifelines = new Map<string, string>();
 const boltsHeard = new Set<number>();
 let lastStep = 0, stepFoot = 0;
 /** Jumps under way: where the jumper took off, where it will land, and when it leaves the ground and lands (browser time). */
@@ -107,8 +110,12 @@ const ICON: Record<AbilityId, string> = {
   zap: "M3 12l4-5 4 8 4-8 3 5h3",
   blink: "M12 2l2 8 8 2-8 2-2 8-2-8-8-2 8-2z",
   eruption: "M3 21l6-10h6l6 10z M12 2v5 M7 4l2 4 M17 4l-2 4",
+  guard: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z M12 7v8 M8.5 11h7",
+  tonic: "M9 2h6 M10 2v5l-4 9a4 4 0 004 6h4a4 4 0 004-6l-4-9V2 M7.5 14h9",
+  lifeline: "M12 21C6 16 3 12.5 3 9a4.5 4.5 0 019-1 4.5 4.5 0 019 1c0 3.5-3 7-9 12z M8 11h2l1.5-3 2 6 1.5-3h2",
+  attune: "M12 2c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z M12 10v6 M9.5 13.5l2.5 2.5 2.5-2.5",
 };
-const KEYS = ["LMB", "RMB", "Q", "E", "R"];
+const KEYS = ["LMB", "RMB", "Q", "E", "R", "C"];
 
 interface Seat { id: string; name: string; cls: ClassId; here: boolean }
 type PRow = [string, number, number, number, number, number, number, number, number, number, number, number];
@@ -335,7 +342,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>M</kbd>", "Open or close the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>N</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>C</kbd>", ABILITY[k[5]].name], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>M</kbd>", "Open or close the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>N</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -554,6 +561,14 @@ function onSnapshot(m: any) {
       if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
       else if (ev.st === 1 && was.st === 0) { banner(ev.kind === "crystal" ? "Guard the crystal" : "Hold the circle"); sfx("door", 0.7); }
       else if (ev.st === 2 && was.st !== 2) { banner(ev.lost ? "The crystal is broken" : ev.kind === "cursed" ? "Cursed: you take more damage on this floor" : waves ? "Challenge won" : ev.kind === "crystal" ? "The crystal held" : "The circle is held"); }
+    } else if (ev.k === "aid") {
+      // A helping ability lands on someone: a ring in its colour, and for a Lifeline, who it is tied to.
+      const colour = AID_COLOUR[ev.t as keyof typeof AID_COLOUR] ?? "#fff";
+      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 500, r: 1.5, colour });
+      emit(SPARK, ev.x, ev.y, 10, colour, { z: 0.6, up: 2.2, life: 0.7, speed: 1.2 });
+      if (ev.t === "lifeline") lifelines.set(ev.id, ev.to);
+      if (ev.to === S.me && ev.id !== S.me) toast(`${S.seats.find((o) => o.id === ev.id)?.name ?? "A friend"}: ${ABILITY[ev.t as AbilityId].name}`);
+      sfx("page", 0.5, ev.t === "guard" ? 0.8 : 1.3);
     } else if (ev.k === "well") {
       S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: ev.kd === "hp" ? "#ff6b7d" : "#6fb4ff" });
       emit(SPARK, ev.x, ev.y, 14, ev.kd === "hp" ? "#ffb3bd" : "#bfe0ff", { z: 0.4, up: 2.5, life: 0.8, speed: 1.5 });
@@ -834,7 +849,7 @@ const tilePx = () => T * scale;
 let camX = 0, camY = 0;
 const toScreen = (x: number, y: number): [number, number] => [(x - camX) * tilePx() + canvas.width / 2, (y - camY) * tilePx() + canvas.height / 2];
 const toWorld = (sx: number, sy: number): [number, number] => [(sx - canvas.width / 2) / tilePx() + camX, (sy - canvas.height / 2) / tilePx() + camY];
-const KEY_SLOT: Record<string, number> = { q: 2, e: 3, r: 4 };
+const KEY_SLOT: Record<string, number> = { q: 2, e: 3, r: 4, c: 5 };
 
 addEventListener("keydown", (e) => {
   if ($("#game").hidden || e.repeat) return;
@@ -940,6 +955,10 @@ const HOW: Record<AbilityId, [string, string]> = {
   zap: ["Hold", "Hold the key for a beam toward your cursor. It hits only the first enemy in its line and grows stronger the longer you hold it. Shocked enemies take more damage from everyone."],
   blink: ["Dash", "You vanish and appear up to 6 metres toward your cursor. It passes over enemies and gaps, not walls."],
   eruption: ["At your cursor", "Your ultimate. The blast lands where your cursor is, up to 9 metres away, and leaves lava for 4 seconds."],
+  guard: ["On a player", "Point at a friend within 12 metres and press C: they take 40% less damage for 6 seconds. With nobody under your cursor it is cast on you."],
+  tonic: ["On a player", "Point at a friend within 12 metres and press C: they run 50% faster and have a 35% chance to dodge any hit, for 5 seconds. With nobody under your cursor you drink it."],
+  lifeline: ["Hold on a player", "Point at a friend within 12 metres and hold C: they are healed four times a second and kept free of poison, bleeds, stuns, roots, slows and silences, for as long as you hold it and have mana. With nobody under your cursor it works on you. You walk at half speed while holding it."],
+  attune: ["On a player", "Point at a friend within 12 metres and press C: their mana comes back ten times as fast for 8 seconds. With nobody under your cursor it is cast on you."],
 };
 
 /** The second help page: what the things you find are for. */
@@ -1400,7 +1419,8 @@ function press(slot: number) {
   if (def.how === "hold") {
     if (S.you.mana < 4) return void toast("Not enough mana");
     S.chan = k; S.charge = null;
-    send({ t: "chan", k, on: true });
+    const [cx, cy] = toWorld(S.mouse.x, S.mouse.y);
+    send({ t: "chan", k, on: true, x: cx, y: cy });
   } else {
     if (S.you.mana < def.mana) return void toast("Not enough mana");
     S.charge = { k, t0: now };
@@ -1902,6 +1922,23 @@ function draw(now: number, dt: number) {
   for (const p of players) if (p.row[6] === 0) drawHeld(p, now);
   stepParts(dt);
   drawParts(false);
+  // A Monk's Lifeline: a soft pink thread from the Monk to the one it heals.
+  for (const p of players) {
+    const held = p.id === S.me ? S.chan === "lifeline" : p.row[10] === 4;
+    const to = held ? players.find((o) => o.id === lifelines.get(p.id)) : undefined;
+    if (!held || !to) continue;
+    const [ax, ay] = toScreen(p.x, p.y - 0.6), [bx, by] = toScreen(to.x, to.y - 0.6);
+    ctx.lineCap = "round";
+    for (const [w, alpha, colour] of [[6, 0.25, "#ff9db8"], [2.5, 0.9, "#fff0f4"]] as const) {
+      ctx.globalAlpha = alpha; ctx.strokeStyle = colour; ctx.lineWidth = scale * w;
+      ctx.beginPath(); ctx.moveTo(ax, ay);
+      const mx = (ax + bx) / 2 + Math.sin(now / 180) * px * 0.3, my = (ay + by) / 2 - px * 0.6;
+      ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.lineCap = "butt";
+    glow(to.x, to.y - 0.5, 1.4, "#ff9db8", 0.35 + 0.1 * Math.sin(now / 120));
+    if (Math.random() < 0.2) emit(SPARK, to.x + (Math.random() - 0.5) * 0.6, to.y, 1, "#ffc2d3", { z: 0.4, up: 1.8, life: 0.6, speed: 0.3 });
+  }
   drawFx(now);
   // What enemies have let fly: a bright head and a short tail, moved on from where the last snapshot had it.
   const since = Math.min(0.2, (performance.now() - S.boltsAt) / 1000);
@@ -3219,9 +3256,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   // What is on you now, and for how much longer.
   const ailLeft = S.you?.ails ?? [];
   const ailChips = [["Stunned", "#ffe066"], ["Rooted", "#c9b38a"], ["Silenced", "#d9c2ff"], ["Bleeding", "#ff6b7d"], ["Slowed", "#7cc4ff"]].map(([word, colour], i) => (ailLeft[i] > 0 ? `<li style="--c:${colour}"><b>${word}</b> ${ailLeft[i].toFixed(1)}s</li>` : "")).join("");
+  const aidLeft: number[] = (S.you as any)?.aid ?? [];
+  const aidChips = [["Blessed", AID_COLOUR.guard], ["Hasted", AID_COLOUR.tonic], ["Attuned", AID_COLOUR.attune]].map(([word, colour], i) => (aidLeft[i] > 0 ? `<li style="--c:${colour}"><b>${word}</b> ${aidLeft[i].toFixed(1)}s</li>` : "")).join("");
   const knackLeft = (S.you as any)?.knack ?? 0;
   const knackChip = knackLeft > 0 ? `<li style="--c:#7fe0a0"><b>${KNACK_NAME[S.cls]}</b> ${knackLeft.toFixed(1)}s</li>` : "";
-  if (ailChips + knackChip !== S.ailHtml) { S.ailHtml = ailChips + knackChip; $("#ails").innerHTML = ailChips + knackChip; }
+  if (ailChips + knackChip + aidChips !== S.ailHtml) { S.ailHtml = ailChips + knackChip + aidChips; $("#ails").innerHTML = ailChips + knackChip + aidChips; }
   $("#bar").classList.toggle("silenced", !!((myRow()?.[7] ?? 0) & 1024));
   $("#bar").classList.toggle("stunned", !!((myRow()?.[7] ?? 0) & 256));
   // The roar of the Flame Thrower and the buzz of Zip Zap, for as long as you hold them.

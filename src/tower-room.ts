@@ -146,7 +146,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "in") return w.input(pid, m);
       if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, s: Date.now() });
       if (m.t === "cast") return void (m.k in ABILITY && w.cast(pid, m.k, +m.a, +m.x, +m.y, +m.rt, +m.ch || 0));
-      if (m.t === "chan") return void (m.k in ABILITY && w.channel(pid, m.k, !!m.on));
+      if (m.t === "chan") return void (m.k in ABILITY && w.channel(pid, m.k, !!m.on, +m.x, +m.y));
       if (m.t === "roll") return w.roll(pid);
       if (m.t === "act") return w.act(pid);
       if (m.t === "recall") return w.recall(pid);

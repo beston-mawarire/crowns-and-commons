@@ -210,6 +210,17 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
 - **The palace is furnished:** torches along the walls, each with a steady pool of light on the floor; urns against
   the walls; a blue rug in the middle of each room.
 
+## A sixth ability for each class (23 December 2026, late)
+
+- **Key C.** Each helps the player under the cursor (within 2.5 tiles of it and 12 of the caster), or the caster when
+  nobody is there (`AID`, `World.friendAt`).
+- **Crusader, Guardian's Blessing** (30 mana, 16 s): 40% less damage taken for 6 s.
+- **Ranger, Haste Tonic** (30 mana, 18 s): 50% faster on foot and a 35% chance to dodge any hit, for 5 s.
+- **Monk, Lifeline** (hold; 14 mana a second; 6 s after letting go): heals 3% of the target's health four times a
+  second and clears every ailment each time. Ends when the target is dead or more than 13 tiles away.
+- **Wizard, Attunement** (20 mana, 20 s): 12 mana a second more for 8 s (ten times the usual).
+- **Ranger abilities cost more:** Venom Arrow 35 (was 25), Swift Dash 28 (20), Spike Traps 40 (30), Focus Shot 65 (50).
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

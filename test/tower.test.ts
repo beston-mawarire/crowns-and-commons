@@ -781,9 +781,9 @@ describe("abilities belong to classes", () => {
     expect(p.chan).toBe(null);
   });
 
-  it("every class has five abilities, and every ability has a name and a line of help", () => {
+  it("every class has six abilities, the sixth one that helps a friend, and every ability has a name and a line of help", () => {
     for (const c of Object.values(CLASSES)) {
-      expect(c.kit.length).toBe(5);
+      expect(c.kit.length).toBe(6);
       for (const k of c.kit) { expect(ABILITY[k].name.length).toBeGreaterThan(2); expect(ABILITY[k].text.length).toBeGreaterThan(10); }
     }
   });

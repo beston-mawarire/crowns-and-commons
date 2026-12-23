@@ -32,6 +32,7 @@ export type AbilityId =
   | "swing" | "bash" | "aegis" | "smite" | "avatar"
   | "staff" | "sanctuary" | "mend" | "palm" | "resurrect"
   | "shot" | "venom" | "backflip" | "traps" | "focus"
+  | "guard" | "tonic" | "lifeline" | "attune"
   | "icicle" | "flame" | "zap" | "blink" | "eruption";
 
 /**
@@ -39,10 +40,10 @@ export type AbilityId =
  * percentages are taken from. `kit` is the abilities on left mouse, right mouse, Q, E and R.
  */
 export const CLASSES: Record<ClassId, { name: string; role: string; hp: number; mana: number; armour: number; speed: number; power: number; threat: number; block: number; kit: AbilityId[] }> = {
-  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 20, speed: 4.4, power: 14, threat: 2, block: 0.1, kit: ["swing", "bash", "aegis", "smite", "avatar"] },
-  monk: { name: "Monk", role: "Melee healer", hp: 95, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect"] },
-  ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.0, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus"] },
-  wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 4.6, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption"] },
+  crusader: { name: "Crusader", role: "Tank and protector", hp: 150, mana: 80, armour: 20, speed: 4.4, power: 14, threat: 2, block: 0.1, kit: ["swing", "bash", "aegis", "smite", "avatar", "guard"] },
+  monk: { name: "Monk", role: "Melee healer", hp: 95, mana: 100, armour: 20, speed: 4.6, power: 10, threat: 1, block: 0, kit: ["staff", "sanctuary", "mend", "palm", "resurrect", "lifeline"] },
+  ranger: { name: "Ranger", role: "Ranged damage and control", hp: 90, mana: 100, armour: 10, speed: 5.0, power: 11, threat: 1, block: 0, kit: ["shot", "venom", "backflip", "traps", "focus", "tonic"] },
+  wizard: { name: "Wizard", role: "Area damage and elements", hp: 80, mana: 130, armour: 5, speed: 4.6, power: 14, threat: 1, block: 0, kit: ["icicle", "flame", "zap", "blink", "eruption", "attune"] },
 };
 
 /**
@@ -62,15 +63,28 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   palm: { name: "Cleansing Palm", mana: 20, cd: 6, how: "press", leap: 4, text: "A dash. Cures poison, bleeds, stuns, roots, slows and silences on you and friends you reach, and knocks enemies back." },
   resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Revives a fallen friend, once per level. With nobody to revive: heal to full and take half damage for 3 seconds." },
   shot: { name: "Bow", mana: 0, cd: 0.5, how: "press", text: "An arrow. Each arrow that lands gives 4 mana." },
-  venom: { name: "Venom Arrow", mana: 25, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
-  backflip: { name: "Swift Dash", mana: 20, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, and your next 3 arrows hit harder." },
-  traps: { name: "Spike Traps", mana: 30, cd: 9, how: "press", text: "Two traps. Enemies that step on one bleed, three times as fast while they move." },
-  focus: { name: "Focus Shot", mana: 50, cd: 45, how: "charge", text: "Hold to charge, release to fire. Goes through everything in its line." },
+  venom: { name: "Venom Arrow", mana: 35, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
+  backflip: { name: "Swift Dash", mana: 28, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, and your next 3 arrows hit harder." },
+  traps: { name: "Spike Traps", mana: 40, cd: 9, how: "press", text: "Two traps. Enemies that step on one bleed, three times as fast while they move." },
+  focus: { name: "Focus Shot", mana: 65, cd: 45, how: "charge", text: "Hold to charge, release to fire. Goes through everything in its line." },
   icicle: { name: "Icicle", mana: 0, cd: 0.5, how: "press", text: "Chills. The fifth hit freezes. Each hit gives 4 mana." },
   flame: { name: "Flame Thrower", mana: 0, cd: 4, how: "hold", drain: 10, text: "Hold for a cone of fire. Enemies keep burning." },
   zap: { name: "Zip Zap", mana: 0, cd: 3, how: "hold", drain: 8, text: "Hold for a lightning beam that grows stronger. Shocked enemies take more damage from everyone." },
   blink: { name: "Blink", mana: 25, cd: 7, how: "press", leap: 6, text: "Teleport toward your cursor." },
   eruption: { name: "Eruption", mana: 65, cd: 40, how: "press", text: "A blast at your cursor, then lava for 4 seconds." },
+  // The sixth ability of each class helps a friend: the player under your cursor, or yourself with nobody there.
+  guard: { name: "Guardian's Blessing", mana: 30, cd: 16, how: "press", text: "The player under your cursor, or you, takes 40% less damage for 6 seconds." },
+  tonic: { name: "Haste Tonic", mana: 30, cd: 18, how: "press", text: "Throw a tonic at the player under your cursor, or drink it: 50% faster on foot and a 35% chance to dodge any hit, for 5 seconds." },
+  lifeline: { name: "Lifeline", mana: 0, cd: 6, how: "hold", drain: 14, text: "Hold on a player up to 12 metres away, or on yourself: heals 3% of their health four times a second and keeps clearing poison, bleeds, stuns, roots, slows and silences." },
+  attune: { name: "Attunement", mana: 20, cd: 20, how: "press", text: "The player under your cursor, or you, gets mana back ten times as fast for 8 seconds." },
+};
+/** The numbers of the four helping abilities above. `pick`: how near the cursor a friend must be. `reach`: how far from you. */
+export const AID = {
+  pick: 2.5, reach: 12,
+  guard: { secs: 6, taken: 0.6 },
+  tonic: { secs: 5, haste: 1.5, evade: 0.35 },
+  lifeline: { every: 0.25, heal: 0.03 },
+  attune: { secs: 8, regen: 12 },
 };
 
 /** The dodge roll: 4 m in 0.3 s, nothing can hit you meanwhile, 3 s between rolls. */
@@ -564,6 +578,8 @@ export interface Player {
   /** Reforges taken at the forge, and how many times each; a count of swings for Thunderclap. */
   forges: Forges;
   forgeSwings: number;
+  /** A Crusader's blessing, a Ranger's tonic and a Wizard's attunement on this player last until these times. */
+  guardUntil: number; tonicUntil: number; attuneUntil: number;
   /** The class's knack (see KNACK) lasts until this time; a Wizard's is spent by the next hit. */
   knackUntil: number;
   avengeUntil: number;
@@ -582,7 +598,7 @@ export interface Player {
   /** Ranger: arrows left that hit harder. */
   sharp: number;
   /** A held ability in use. */
-  chan: { k: AbilityId; since: number; next: number; twin?: { k: AbilityId; since: number; next: number } } | null;
+  chan: { k: AbilityId; since: number; next: number; to?: string; twin?: { k: AbilityId; since: number; next: number } } | null;
   beam: number;
   /** How far the browser may jump the player (roll, dash, blink) until `leapUntil`. */
   leap: number;
@@ -947,7 +963,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1025,7 +1041,7 @@ export class World {
     p.knackUntil = this.time + KNACK[p.cls].secs;
     if (fresh) this.events.push({ k: "knack", id: p.id });
   }
-  private fastOf(p: Player) { return (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
+  private fastOf(p: Player) { return (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (this.time < p.tonicUntil ? AID.tonic.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
@@ -1819,6 +1835,15 @@ export class World {
         z.next = this.time + 1; z.left = pulses; z.dmg = (p.powers.has("scorch") ? POWER.scorch : c.power * SANCTUARY.dmg) * A;
         return;
       }
+      case "guard": case "tonic": case "attune": {
+        const who = this.friendAt(p, tx, ty);
+        this.spend(p, k); say({ to: who.id });
+        if (k === "guard") who.guardUntil = this.time + AID.guard.secs * this.D(p);
+        else if (k === "tonic") who.tonicUntil = this.time + AID.tonic.secs * this.D(p);
+        else who.attuneUntil = this.time + AID.attune.secs * this.D(p);
+        this.events.push({ k: "aid", t: k, id: p.id, to: who.id, x: round2(who.x), y: round2(who.y) });
+        return;
+      }
       case "mend": {
         // The player under the cursor, or yourself.
         let who = p, bd = MEND.pick;
@@ -1976,7 +2001,17 @@ export class World {
   }
 
   /** Start or stop a held ability (Flame Thrower, Zip Zap). */
-  channel(id: string, k: AbilityId, on: boolean) {
+  /** The living player nearest the cursor, if one is close to it and within reach; otherwise the caster. */
+  private friendAt(p: Player, tx: number, ty: number): Player {
+    let who = p, bd = AID.pick;
+    for (const o of this.players.values()) {
+      const d = Math.hypot(o.x - tx, o.y - ty);
+      if (o !== p && o.state === "alive" && d <= bd && Math.hypot(o.x - p.x, o.y - p.y) <= AID.reach) { who = o; bd = d; }
+    }
+    return who;
+  }
+
+  channel(id: string, k: AbilityId, on: boolean, tx = NaN, ty = NaN) {
     const p = this.players.get(id);
     if (!p) return;
     if (!on) return this.stopChannel(p);
@@ -1985,6 +2020,11 @@ export class World {
     if (p.state !== "alive" || !def || def.how !== "hold" || !CLASSES[p.cls].kit.includes(k) || !this.isReady(p, k) || p.mana < 3) return;
     this.stopChannel(p);
     p.chan = { k, since: this.time, next: this.time };
+    if (k === "lifeline") {
+      const who = Number.isFinite(tx) && Number.isFinite(ty) ? this.friendAt(p, tx, ty) : p;
+      p.chan.to = who.id;
+      this.events.push({ k: "aid", t: k, id: p.id, to: who.id, x: round2(who.x), y: round2(who.y) });
+    }
   }
 
   private stopChannel(p: Player) {
@@ -2447,6 +2487,8 @@ export class World {
       if (p.cls === "ranger") this.giveKnack(p);
       return false;
     }
+    // A Haste Tonic: some hits simply miss.
+    if (this.time < p.tonicUntil && this.rng() < AID.tonic.evade) { this.events.push({ k: "dodge", id: p.id }); return false; }
     if (this.time < p.invulnUntil || this.zones.some((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r)) {
       if (this.time < p.avatarUntil && p.powers.has("storedWrath")) p.wrath += base;
       // Mirror Dome: what lands on the dome goes back to whoever sent it.
@@ -2467,6 +2509,7 @@ export class World {
     const front = angDiff(Math.atan2(fromY - p.y, fromX - p.x), p.aim) < Math.PI / 2;
     const blockedHit = c.block > 0 && front && this.rng() < c.block;
     if (this.knack(p, "crusader")) dmg *= KNACK.crusader.taken;
+    if (this.time < p.guardUntil) dmg *= AID.guard.taken;
     if (blockedHit) { dmg *= 0.25; this.giveKnack(p); }
     if (blockedHit && p.powers.has("reprisal")) { p.ready.bash = 0; if (p.charges.bash) p.charges.bash.n = this.maxCharges(p, "bash"); }
     p.hitInRoom = true; p.momentum = 0;
@@ -2551,7 +2594,7 @@ export class World {
         continue;
       }
       if (p.state === "alive") {
-        p.mana = Math.min(this.manaOf(p), p.mana + MANA_REGEN * (1 + p.st.flow / 100) * TICK);
+        p.mana = Math.min(this.manaOf(p), p.mana + (MANA_REGEN * (1 + p.st.flow / 100) + (this.time < p.attuneUntil ? AID.attune.regen : 0)) * TICK);
         if (p.st.regen > 0) this.trickle(p, ((p.maxHp * p.st.regen) / 100) * TICK);
         this.stepCharges(p);
         if (p.powers.has("charge:roll") && p.rollCharge.n < 2 && this.time >= p.rollCharge.at) { p.rollCharge.n++; p.rollCharge.at = this.time + ROLL.cd; }
@@ -2613,7 +2656,20 @@ export class World {
   }
 
   /** One held spell's work for this step. `strength` weakens it when two are held at once. */
-  private channelTick(p: Player, ch: { k: AbilityId; since: number; next: number }, strength: number) {
+  private channelTick(p: Player, ch: { k: AbilityId; since: number; next: number; to?: string }, strength: number) {
+    if (ch.k === "lifeline") {
+      // Heals and cleanses the one it is held on, for as long as they are alive and in reach.
+      const who = this.players.get(ch.to ?? p.id);
+      if (!who || who.state !== "alive" || Math.hypot(who.x - p.x, who.y - p.y) > AID.reach + 1) return this.stopChannel(p);
+      if (this.time < ch.next) return;
+      ch.next = this.time + AID.lifeline.every;
+      this.heal(who, who.maxHp * AID.lifeline.heal * this.A(p), p);
+      if (who.poisonUntil > this.time || Math.max(who.bleedUntil, who.stunUntil, who.rootUntil, who.slowUntil, who.silenceUntil) > this.time) {
+        who.poisonUntil = 0; who.bleedUntil = 0; who.stunUntil = 0; who.rootUntil = 0; who.slowUntil = 0; who.silenceUntil = 0;
+        this.events.push({ k: "cure", id: who.id });
+      }
+      return;
+    }
     if (ch.k === "zap") {
       // The beam stops at the first wall or the first enemy.
       let len = 0;
@@ -4292,7 +4348,7 @@ export class World {
         p.id, round2(p.x), round2(p.y), round2(p.aim), Math.ceil(p.hp), p.maxHp, ST[p.state],
         (t < p.rollUntil - ROLL_GRACE ? 1 : 0) | (t < p.avatarUntil ? 2 : 0) | (t < p.armourUntil ? 4 : 0) | (p.conn ? 8 : 0) | (p.moving ? 16 : 0) | (t < p.poisonUntil ? 32 : 0) | (t < p.takenUntil ? 64 : 0) | (t < p.slowUntil ? 128 : 0) | (t < p.stunUntil ? 256 : 0) | (t < p.rootUntil ? 512 : 0) | (t < p.silenceUntil ? 1024 : 0) | (t < p.bleedUntil ? 2048 : 0),
         p.state === "downed" ? round2(p.revive / DOWN.revive) : 0, p.state === "downed" ? Math.ceil(p.bleedLeft) : 0,
-        p.chan ? (p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
+        p.chan ? (p.chan.k === "lifeline" ? 4 : p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
       ]),
       e: this.enemies.filter((e) => !e.asleep).map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
@@ -4317,6 +4373,7 @@ export class World {
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
       knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10),
+      aid: [p.guardUntil, p.tonicUntil, p.attuneUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.tier)),
       hid: p.gotHidden ? 1 : 0, chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,

@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
+import { AID, KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -612,5 +612,50 @@ describe("playing on an open floor", () => {
     expect([t.p.gold, q.gold]).toEqual([40, 65]);
     t.w.giveGold("p0", "p1", 999); t.w.giveGold("p0", "p0", 10); t.w.giveGold("p0", "p1", -5);
     expect([t.p.gold, q.gold]).toEqual([40, 65]);
+  });
+
+  it("each class's sixth ability helps the player under the cursor, or the caster: a blessing, a tonic, a lifeline, an attunement", () => {
+    const pair = (cls: "crusader" | "ranger" | "monk" | "wizard") => {
+      const w = new World(5, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", cls), o = w.addPlayer("p1", "P1", "crusader"); let ms = 0;
+      const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); }; step(2);
+      p.mana = 999; o.x = p.x + 4; o.y = p.y; p.hp = p.maxHp; o.hp = o.maxHp;
+      return { w, p, o, step };
+    };
+    // Crusader: the friend under the cursor takes less; with nobody there, the Crusader does.
+    let t = pair("crusader");
+    t.w.cast("p0", "guard", 0, t.o.x, t.o.y, 0);
+    expect(t.o.guardUntil).toBeGreaterThan(t.w.time); expect(t.p.guardUntil).toBe(0);
+    const hit = (who: any) => { const before = who.hp; t.w.rng = () => 0.99; t.w.hurt(who, 20, who.x, who.y - 1); return before - who.hp; };
+    const guarded = hit(t.o); t.o.guardUntil = 0; t.o.hp = t.o.maxHp;
+    expect(guarded).toBeCloseTo(hit(t.o) * AID.guard.taken, 0);
+    t.p.ready = {};
+    t.w.cast("p0", "guard", 0, t.p.x + 30, t.p.y, 0);
+    expect(t.p.guardUntil).toBeGreaterThan(t.w.time);
+    // Ranger: faster, and some hits miss.
+    t = pair("ranger");
+    const walk = t.w.speedOf(t.o);
+    t.w.cast("p0", "tonic", 0, t.o.x, t.o.y, 0);
+    expect(t.w.speedOf(t.o)).toBeCloseTo(walk * AID.tonic.haste);
+    t.w.rng = () => 0.1; t.o.hp = t.o.maxHp;
+    expect(t.w.hurt(t.o, 20, t.o.x, t.o.y - 1)).toBe(false);
+    expect(t.o.hp).toBe(t.o.maxHp);
+    // Monk: held, it heals and cleanses again and again, costs mana, and stops when let go or out of reach.
+    t = pair("monk");
+    t.o.hp = 10; t.o.stunUntil = t.w.time + 9; t.o.bleedUntil = t.w.time + 9;
+    t.w.channel("p0", "lifeline", true, t.o.x, t.o.y);
+    expect(t.p.chan.to).toBe("p1");
+    const mana = t.p.mana;
+    t.step(20);
+    expect(t.o.hp).toBeGreaterThan(10 + t.o.maxHp * AID.lifeline.heal * 2);
+    expect(t.o.stunUntil).toBe(0); expect(t.o.bleedUntil).toBe(0);
+    expect(t.p.mana).toBeLessThan(mana);
+    expect((t.w.common(0) as any).p.find((r: any) => r[0] === "p0")[10]).toBe(4);
+    t.o.x = t.p.x + AID.reach + 5; t.step(2);
+    expect(t.p.chan).toBe(null);
+    // Wizard: mana comes back fast.
+    t = pair("wizard");
+    t.w.cast("p0", "attune", 0, t.o.x, t.o.y, 0);
+    t.o.mana = 0; t.step(20);
+    expect(t.o.mana).toBeGreaterThan(AID.attune.regen * 0.9);
   });
 });
