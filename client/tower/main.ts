@@ -110,6 +110,11 @@ interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pill
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
+  /** An open floor's goal (its kind and the state of its three places), and whether the way out has been found. */
+  goal: { kind: "", st: [] as number[] },
+  liftFound: false,
+  /** Choosing a level-up (opened with L) and not a chest's reward. */
+  pickLevel: false,
   code: "",
   ws: null as WebSocket | null,
   me: "",
@@ -302,7 +307,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>Tab</kbd>", "Map"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>Tab</kbd>", "Hold for the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -367,6 +372,7 @@ function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
+  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
   // The first floor of each level says where you are.
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
@@ -416,7 +422,7 @@ function loadFloor(m: any) {
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
   banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
-  if (S.floor.open) toast("A test of the new maps. Find the way out. Hold Tab for the map.");
+  if (S.floor.open) toast(S.floor.boss ? "Find the boss's hall. Hold Tab for the map." : `${GOAL_TEXT[S.goal.kind]?.[0] ?? "Find the way out"}. Hold Tab for the map.`);
 }
 
 function banner(text: string) {
@@ -463,7 +469,6 @@ function onSnapshot(m: any) {
         sfx("door", 0.8); S.clearedAt.set(ev.id, performance.now());
         if (ev.id !== S.floor?.hidden?.room) toast(was === 3 ? "The way on is open" : "Room cleared");
         // A level gained in the fight is chosen once the fight is over.
-        if (S.pending.some((x) => x.what === "level")) setTimeout(() => { if (!fighting() && !S.picking && S.pending.length) openPick(true); }, 900);
       }
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast(ev.kd === "arms" ? "An armoury chest appears!" : "A chest appears!"); if (ev.kd === "arms") { const t0 = performance.now(); S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0, life: 700, r: 4, colour: CHEST_COLOUR.arms, n: 0.8 }); emit(EMBER, ev.x, ev.y, 20, "#ffb3d6", { speed: 2.5, up: 3, life: 1.2 }); sfx("bell", 0.5, 1.5); } }
     else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
@@ -493,6 +498,18 @@ function onSnapshot(m: any) {
       if (ev.end && ev.won) { banner(`${name}: won!`); toast({ oath: `Every Crusader gains ${QUEST.oath.armour} armour. The others get gold.`, wager: `Every Ranger deals ${QUEST.wager.phys}% more physical damage. The others get gold.`, alchemy: `Every Wizard deals ${QUEST.alchemy.bonus}% more cold, fire and lightning damage. The others get gold.` }[ev.t as string] ?? ""); sfx("bell", 0.8); }
       else if (ev.end) toast(`${name} is lost.`);
       else if (ev.lost) { toast(`${ev.by} went down. The oath is broken.`); sfx("die", 0.5, 0.7); }
+    }
+    else if (ev.k === "goal") {
+      const before = S.goal.st.filter((x) => x === 2).length;
+      S.goal = { kind: ev.kind, st: ev.st };
+      const done = ev.st.filter((x: number) => x === 2).length;
+      if (done > before) { sfx("loot", 0.8, done === ev.st.length ? 1.4 : 1.1); if (done === ev.st.length) { banner("The lift is open"); toast(S.liftFound ? "The lift is open. Press T to teleport to it." : "The lift is open. Find the way out."); } else toast(goalLine()); }
+      else if (ev.st.includes(1)) toast("The seal's guards are here!");
+    } else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
+    else if (ev.k === "recall") {
+      const t0 = performance.now();
+      for (const [x, y] of [[ev.x, ev.y], [ev.tx, ev.ty]]) { S.fx.push({ kind: "ring", x, y, t0, life: 500, r: 1.6, colour: "#7fd6ff" }); emit(SPARK, x, y, 14, "#bfeaff", { z: 0.6, up: 2.5, life: 0.6, speed: 2.5 }); }
+      sfx("page", 0.7, 1.5);
     }
     else if (ev.k === "tusk") { toast(`A tusk for the hunter: ${ev.n} of ${ev.need}`); sfx("loot", 0.6, 1.3); }
     else if (ev.k === "faith") { if (ev.won) { banner("Faith rewarded!"); toast(`The test of faith is passed. Monks hit ${QUEST.faith.bonus}% harder with abilities; the others get ${QUEST.faith.gold} gold.`); sfx("bell", 0.8); } else { toast(`${ev.by} drank a health potion. The test of faith is broken.`); sfx("die", 0.5, 0.7); } }
@@ -549,9 +566,9 @@ function onSnapshot(m: any) {
       else if (ev.k === "pending") {
         S.pending = ev.list;
         // Opening a chest shows what is inside at once.
-        if (ev.level) sfx("page", 0.8);
+        // A level-up never opens by itself: the player presses L when they are ready.
+        if (ev.level) { sfx("page", 0.8); toast("Level up! Press L to choose your upgrade."); }
         if (ev.fresh) { sfx("open", 0.8); if (!fighting()) openPick(true); }
-        else if (ev.level && !fighting() && !S.shop) openPick(true);
         else if (S.picking) renderPick();
       }
     }
@@ -772,6 +789,8 @@ addEventListener("keydown", (e) => {
   else if (k === "f") interact();
   else if (k === "g") special();
   else if (k === "i") openBag(!S.bag);
+  else if (k === "l") openPick(!(S.picking && S.pickLevel), true);
+  else if (k === "t") { if (S.floor?.open) send({ t: "recall" }); }
   else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
 });
 addEventListener("keyup", (e) => {
@@ -888,7 +907,7 @@ const GUIDE: [string, string][] = [
   ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
   ["The forge", "An orange chest. It makes one piece you already wear better."],
   ["The tower", "Three levels of five floors: the Goblin Keep, the Restless Crypt and the Ember Crown. Each has its own enemies and a boss on its fifth floor. New kinds of Legendary turn up on each level."],
-  ["Party level", "The whole party shares the purple bar at the top. When it fills, everyone picks one small upgrade to their abilities: wider, quicker or longer."],
+  ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
   ["Doors and the map", "A door's badge shows the chest behind it. A red spark means the fight has a twist; its name shows when the doors shut. Two doors side by side with different chests are a fork: take one and the other seals."],
   ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
   ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
@@ -1017,7 +1036,7 @@ function orbTarget(): boolean {
   const c = nearChest();
   if (c && !S.opened.has(c.id) && (c.kd === "gear" || c.kd === "champion")) return true;
   const b = S.floor?.bossChest;
-  return !!b && near2(b) && !S.you?.bchest && S.rooms[b.room] !== 3;
+  return !!b && near2(b) && !S.you?.bchest && S.rooms[b.room] !== 3 && (!S.floor?.open || S.rooms[S.floor.boss!.room] === 2);
 }
 /** Am I at the boss's door, with the boss still asleep and no herald called yet? */
 function heraldSpot(): boolean {
@@ -1050,7 +1069,7 @@ function interact() {
   if (nearShop() || nearShrine()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   // A chest you have opened but not chosen from opens again.
-  if (S.pending.length && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
+  if (S.pending.some((x) => x.what !== "level") && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
   send({ t: "act" });
 }
 
@@ -1197,16 +1216,23 @@ function sourceOf(r: Pending): [string, string] {
 }
 
 /** The reward panel: three cards, or the gold. The fight does not wait for it, so it only opens between fights. */
-function openPick(open: boolean) {
-  if (open && fighting()) return void toast("Finish the fight first");
-  if (open && !S.pending.length) return void toast("No reward is waiting");
+function openPick(open: boolean, level = false) {
+  if (open && !level && fighting()) return void toast("Finish the fight first");
+  if (open && !shownReward(level)) return void toast(level ? "No level-up is waiting" : "No reward is waiting");
+  if (open) S.pickLevel = level;
   S.picking = open;
   $("#pick").hidden = !open;
   if (open) { openBag(false); openShop(false); renderPick(); }
 }
 
+/** The reward the panel shows: the first level-up when it was opened with L, otherwise the first from a chest. */
+function shownReward(level = S.pickLevel): Pending | undefined {
+  return S.pending.find((x) => (x.what === "level") === level);
+}
+
 function renderPick() {
-  const r = S.pending[0];
+  let r = shownReward();
+  // The last level-up chosen: go on to nothing. The last chest reward chosen: the same.
   if (!r) return openPick(false);
   const [title, colour] = sourceOf(r);
   const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, keep it in your backpack, or scrap it for gold." : "It is yours. Wear it, keep it in your backpack, or scrap it for gold.")
@@ -1233,7 +1259,7 @@ function renderPick() {
   const all = r.cards.reduce((n, c) => n + (c.kind === "gear" ? scrapGold(c.item) : 0), 0);
   const other = r.all ? (r.cards.length > 1 ? `<button class="btn" data-i="-1" data-sell="1">Scrap everything for ${all} gold</button>` : "<span></span>")
     : r.what !== "level" && r.gold > 0 ? `<button class="btn" data-i="-1" data-sell="1">Take ${r.gold} gold instead</button>` : "<span></span>";
-  $("#pick").innerHTML = `<header class="pickhead" style="--chest:${colour}"><span class="lid"></span><h2>${esc(title)}</h2>${S.pending.length > 1 ? `<span class="more">${S.pending.length - 1} more after this</span>` : ""}</header>
+  $("#pick").innerHTML = `<header class="pickhead" style="--chest:${colour}"><span class="lid"></span><h2>${esc(title)}</h2>${S.pending.filter((x) => (x.what === "level") === S.pickLevel).length > 1 ? `<span class="more">${S.pending.filter((x) => (x.what === "level") === S.pickLevel).length - 1} more after this</span>` : ""}</header>
     <p class="note">${note}</p>
     <div class="cards n${r.cards.length}">${cards}</div>
     <div class="roomline">${other}<button class="btn" id="pick-later">Decide later</button></div>`;
@@ -1756,6 +1782,7 @@ function draw(now: number, dt: number) {
 
   drawExits(f, now);
   drawElevator(f, b.el, now);
+  drawGoals(f, now);
   drawProps(f, now);
   drawFight(f, sNow, now);
   drawZones(sNow, now);
@@ -1851,10 +1878,107 @@ function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod 
   if (mod && kind) spark(x + r * 0.75, y - r * 0.75, r * 0.42);
 }
 
+/** What each kind of floor goal is called: the order given at the start, and one of its three things. */
+const GOAL_TEXT: Record<string, [string, string, string]> = {
+  hunt: ["Kill the three captains to open the lift", "captain", "captains"],
+  levers: ["Pull the three levers to open the lift", "lever", "levers"],
+  seals: ["Break the three seals to open the lift", "seal", "seals"],
+};
+/** "2 of 3 captains" and so on; nothing where the floor has no goal. */
+function goalLine(): string {
+  const words = GOAL_TEXT[S.goal.kind];
+  if (!words) return "";
+  const done = S.goal.st.filter((x) => x === 2).length;
+  return done >= S.goal.st.length ? "The lift is open" : `${words[2][0].toUpperCase()}${words[2].slice(1)}: ${done} of ${S.goal.st.length}`;
+}
+/** Will the lift take the party up now? */
+function liftOpen(): boolean {
+  const f = S.floor;
+  if (!f?.open) return true;
+  return f.boss ? S.rooms[f.boss.room] === 2 : S.goal.st.every((x) => x === 2);
+}
+/** The lever or seal within reach that still needs doing, or -1. */
+function nearGoal(): number {
+  const f = S.floor;
+  if (!f?.open || S.goal.kind === "hunt" || !S.goal.kind) return -1;
+  return f.open.goals.findIndex((g, i) => S.goal.st[i] === 0 && Math.hypot(g.x - S.x, g.y - S.y) <= 2.2);
+}
+
+/** The levers and seals of an open floor's goal. */
+function drawGoals(f: Floor, now: number) {
+  if (!f.open || S.goal.kind === "hunt") return;
+  const px = tilePx();
+  f.open.goals.forEach((g, i) => {
+    const [x, y] = toScreen(g.x, g.y), st = S.goal.st[i] ?? 0;
+    if (x < -px * 4 || y < -px * 4 || x > canvas.width + px * 4 || y > canvas.height + px * 4) return;
+    ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+    ctx.lineWidth = scale; ctx.strokeStyle = "#2b1d3a";
+    if (S.goal.kind === "levers") {
+      // A stone block with a lever: up and glowing until it is pulled.
+      ctx.fillStyle = "#8f7566"; ctx.fillRect(x - px * 0.6, y - px * 0.5, px * 1.2, px * 0.8); ctx.strokeRect(x - px * 0.6, y - px * 0.5, px * 1.2, px * 0.8);
+      const a = st === 2 ? 0.9 : -0.9;
+      ctx.save(); ctx.translate(x, y - px * 0.4); ctx.rotate(a);
+      ctx.fillStyle = "#3b2a4a"; ctx.fillRect(-scale * 1.5, -px * 1.1, scale * 3, px * 1.1);
+      ctx.beginPath(); ctx.arc(0, -px * 1.1, px * 0.24, 0, 7); ctx.fillStyle = st === 2 ? "#6b5d50" : "#f2b33d"; ctx.fill(); ctx.stroke();
+      ctx.restore();
+      if (st !== 2) glow(g.x, g.y - 0.6, 1.6, "#f2b33d", 0.35 + 0.15 * Math.sin(now / 300));
+    } else {
+      // A seal: a ring of runes on the floor, red while its guards live, dark when broken.
+      const colour = st === 2 ? "rgba(60, 50, 70, 0.6)" : st === 1 ? "#ff5a4a" : "#c58bff";
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.55);
+      ctx.lineWidth = scale * 2; ctx.strokeStyle = colour;
+      ctx.beginPath(); ctx.arc(0, 0, px * 1.5, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, px * 1.05, 0, 7); ctx.setLineDash([scale * 4, scale * 4]); ctx.lineDashOffset = st === 2 ? 0 : now / 80; ctx.stroke(); ctx.setLineDash([]);
+      if (st !== 2) for (let k = 0; k < 3; k++) { const an = now / 900 + (k * Math.PI * 2) / 3; ctx.beginPath(); ctx.moveTo(Math.cos(an) * px * 1.05, Math.sin(an) * px * 1.05); ctx.lineTo(Math.cos(an + 2.094) * px * 1.05, Math.sin(an + 2.094) * px * 1.05); ctx.stroke(); }
+      else { ctx.beginPath(); ctx.moveTo(-px * 1.2, -px * 0.6); ctx.lineTo(px * 0.2, px * 0.1); ctx.lineTo(-px * 0.3, px * 0.3); ctx.lineTo(px * 1.1, px * 0.9); ctx.stroke(); }
+      ctx.restore();
+      if (st !== 2) glow(g.x, g.y, 2.2, st === 1 ? "#ff5a4a" : "#c58bff", 0.3 + 0.12 * Math.sin(now / 260));
+    }
+    if (st === 0) label(S.goal.kind === "levers" ? "Lever" : "Seal", x, y - px * 2.1, "#f2b33d", 0.8);
+  });
+}
+
+/** The gate over the lift on an open floor: two stone posts, an arch, and a swirl of light between them (grey while the lift is shut). */
+function drawGate(ex: number, ey: number, now: number, open: boolean) {
+  const px = tilePx(), w = px * 2.1, top = ey - px * 4.2, base = ey - px * 0.2;
+  const light = open ? "#7fd6ff" : "#8a8296";
+  // The swirl.
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(ex - w + px * 0.5, base); ctx.lineTo(ex - w + px * 0.5, top + w); ctx.arc(ex, top + w, w - px * 0.5, Math.PI, 0); ctx.lineTo(ex + w - px * 0.5, base); ctx.closePath(); ctx.clip();
+  const g = ctx.createLinearGradient(ex, top, ex, base);
+  g.addColorStop(0, open ? "rgba(190, 235, 255, 0.95)" : "rgba(120, 112, 135, 0.7)"); g.addColorStop(1, open ? "rgba(70, 120, 220, 0.75)" : "rgba(60, 54, 74, 0.7)");
+  ctx.fillStyle = g; ctx.fillRect(ex - w, top, w * 2, base - top);
+  if (open) {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.7)"; ctx.lineWidth = scale * 1.5;
+    for (let k = 0; k < 4; k++) { const t = now / 500 + k * 1.57, r = px * (0.35 + 0.32 * k); ctx.beginPath(); ctx.ellipse(ex, (top + base) / 2 + px * 0.3, r, r * 1.5, 0, t, t + 2.2); ctx.stroke(); }
+  }
+  ctx.restore();
+  // The stonework.
+  ctx.fillStyle = "#8f7566"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
+  for (const side of [-1, 1]) {
+    const x = ex + side * (w - px * 0.25) - px * 0.35;
+    ctx.fillRect(x, top + w, px * 0.7, base - top - w + px * 0.3); ctx.strokeRect(x, top + w, px * 0.7, base - top - w + px * 0.3);
+    ctx.fillStyle = "#aa8d7a"; ctx.fillRect(x - px * 0.12, base + px * 0.05, px * 0.94, px * 0.3); ctx.strokeRect(x - px * 0.12, base + px * 0.05, px * 0.94, px * 0.3); ctx.fillStyle = "#8f7566";
+  }
+  ctx.beginPath(); ctx.arc(ex, top + w, w + px * 0.1, Math.PI, 0); ctx.arc(ex, top + w, w - px * 0.6, 0, Math.PI, true); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // A keystone that shines when the way is open.
+  ctx.beginPath(); ctx.moveTo(ex - px * 0.3, top - px * 0.2); ctx.lineTo(ex + px * 0.3, top - px * 0.2); ctx.lineTo(ex + px * 0.2, top + px * 0.7); ctx.lineTo(ex - px * 0.2, top + px * 0.7); ctx.closePath();
+  ctx.fillStyle = open ? "#f2b33d" : "#6b5d50"; ctx.fill(); ctx.stroke();
+  if (open && Math.random() < 0.3) emit(SPARK, S.floor!.elevator.x + (Math.random() - 0.5) * 2.4, S.floor!.elevator.y - 0.3, 1, light, { z: 0.4 + Math.random() * 2.5, up: 1.6, life: 0.9, speed: 0.4 });
+}
+
 function drawElevator(f: Floor, held: number, now: number) {
   if (!S.seen.has(f.elevator.room)) return;
+  // In a boss's hall the lift is not there until the boss is dead.
+  if (f.open && f.boss && S.rooms[f.boss.room] !== 2) return;
   const px = tilePx();
   const [ex, ey] = toScreen(f.elevator.x, f.elevator.y);
+  if (f.open) {
+    if (ex < -px * 6 || ey < -px * 6 || ex > canvas.width + px * 6 || ey > canvas.height + px * 8) return;
+    drawGate(ex, ey - px * 1.6, now, liftOpen());
+    if (liftOpen()) glow(f.elevator.x, f.elevator.y - 3, 4, "#7fd6ff", 0.3 + 0.1 * Math.sin(now / 400));
+    if (!liftOpen()) return;
+  }
   ctx.beginPath(); ctx.arc(ex, ey, 2.2 * px, 0, 7);
   ctx.fillStyle = "rgba(242, 179, 61, 0.16)"; ctx.fill();
   ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2b33d"; ctx.setLineDash([scale * 6, scale * 4]); ctx.lineDashOffset = -now / 60; ctx.stroke(); ctx.setLineDash([]);
@@ -2048,7 +2172,7 @@ function drawProps(f: Floor, now: number) {
       if (Math.random() < 0.14) emit(EMBER, c.x + (Math.random() - 0.5) * 1.1, c.y + 0.2, 1, Math.random() < 0.5 ? "#ffb3d6" : "#fff1c4", { z: 0.2, up: 2.2, life: 1.1, speed: 0.3 });
     }
   }
-  if (f.bossChest && S.seen.has(f.bossChest.room)) {
+  if (f.bossChest && S.seen.has(f.bossChest.room) && (!f.open || S.rooms[f.boss!.room] === 2)) {
     // The boss's chest: big, gold, and glowing until you have opened it.
     const [gx, gy] = toScreen(f.bossChest.x, f.bossChest.y);
     if (!S.you?.bchest) {
@@ -2657,7 +2781,12 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
     ctx.font = `700 ${Math.round(r * 1.5)}px "Baloo 2", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#2b1d3a"; ctx.fillText(text, ox + x * u, oy + y * u + r * 0.1);
   };
   // The way out, once someone has seen it; chests waiting to be opened.
-  if (known(f.elevator.x, f.elevator.y)) mark(f.elevator.x, f.elevator.y, "▲", "#f2b33d");
+  // The way out once found; the floor's goal from the start, so the party knows where to head; shops and the like once seen.
+  if (S.liftFound) mark(f.open!.gate.x, f.open!.gate.y, "▲", liftOpen() ? "#7fd6ff" : "#f2b33d");
+  f.open!.goals.forEach((g, i) => { if (S.goal.st[i] !== 2) mark(g.x, g.y, "!", S.goal.st[i] === 1 ? "#ff5a4a" : "#ff9d3c"); });
+  if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
+  if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
+  if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
   for (const p of players) {
     if (p.row[6] === 2 || !inView(p.x, p.y)) continue;
@@ -2742,8 +2871,9 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#mana").style.width = `${(you.mana / (you.mm || c.mana)) * 100}%`;
   $("#manatext").textContent = `${you.mana} / ${you.mm || c.mana}`;
   const badge = $("#reward");
+  const levels = S.pending.filter((x) => x.what === "level").length, loot = S.pending.length - levels;
   badge.hidden = !S.pending.length || S.picking;
-  badge.textContent = S.pending.length > 1 ? `${S.pending.length} rewards unclaimed: click to choose` : "A reward unclaimed: click to choose";
+  badge.textContent = levels ? (levels > 1 ? `${levels} level-ups: press L` : "Level up: press L") + (loot ? `, and ${loot} unclaimed` : "") : loot > 1 ? `${loot} rewards unclaimed: click to choose` : "A reward unclaimed: click to choose";
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
@@ -2797,8 +2927,10 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   const carry = [you.keys ? `${you.keys} ${you.keys === 1 ? "key" : "keys"}` : "", you.orbs ? `${you.orbs} ${you.orbs === 1 ? "orb" : "orbs"}` : "", you.hkeys ? "herald key" : ""].filter(Boolean).join(", ");
   if ($("#carry").textContent !== carry) $("#carry").textContent = carry;
   const goalEl = $("#goal");
-  if (goalEl.textContent !== goal) goalEl.textContent = goal;
-  goalEl.hidden = !goal;
+  // Outside a fight with its own task, an open floor shows what the lift is waiting for.
+  const aim = goal || (S.floor?.open ? (S.floor.boss ? (liftOpen() ? "The lift is open" : "Kill the boss") : goalLine()) : "");
+  if (goalEl.textContent !== aim) goalEl.textContent = aim;
+  goalEl.hidden = !aim;
   kit().forEach((k, i) => {
     const el = $("#s-" + i), def = ABILITY[k];
     const left = i === 0 ? 0 : cdLeft(k);
@@ -2858,7 +2990,9 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
   else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest) || near(f.hidden))) text = "Press F to see your reward";
   else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.some((q) => q.row[6] === 2) ? `The lift brings back the fallen for ${S.reviveCost} gold each, from the party's purses` : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
-  else if (you.solo && roomAt(f, S.x, S.y) === 0 && S.floorNo === 1) text = "Alone, you hit harder and get one free revive.";
+  const spot = nearGoal();
+  if (spot >= 0 && (!text || text.startsWith("Press F to see"))) text = S.goal.kind === "levers" ? "Press F to pull the lever" : "Press F to break the seal. Its guards will come.";
+  if (f.open && near(f.elevator, 2.4) && !liftOpen()) text = f.boss ? "The lift wakes when the boss is dead." : `The lift is shut. ${goalLine()}`;
   const hint = $("#hint");
   hint.textContent = text;
   hint.hidden = !text;
@@ -2892,7 +3026,7 @@ function start() {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };
   $("#leave").onclick = leaveRoom;
-  $("#reward").onclick = () => openPick(true);
+  $("#reward").onclick = () => openPick(true, !S.pending.some((x) => x.what !== "level"));
   $("#menu-resume").onclick = () => openMenu(false);
   $("#menu-help").onclick = () => { openMenu(false); openHelp(S.cls); };
   $("#lobby-help").onclick = () => openHelp(S.cls);

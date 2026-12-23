@@ -222,6 +222,8 @@ export class TowerRoom extends DurableObject<Env> {
         if (q) { q.kind = m.quest as typeof q.kind; q.need = m.quest === "potions" || m.quest === "adventurer" ? 3 : 0; }
       }
       if (firstFloor > 1 && m.boss) this.world.toBossDoor();
+      // Developer's machine only: start beside a place on an open floor ("gate", "goal", "shop"), for looking at it.
+      if (dev && typeof m.at === "string") this.world.devGo(m.at);
       // Developer's machine only: start with some experience and gold, for looking at level-ups, shrines and slot machines.
       if (dev && m.xp > 0) (this.world as unknown as { gainXp(n: number): void }).gainXp(+m.xp);
       if (dev && m.gold > 0) for (const p of this.world.players.values()) p.gold = +m.gold;

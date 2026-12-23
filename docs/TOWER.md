@@ -680,3 +680,9 @@ seven rules for them; `/tower/maps.html` shows them. **The game itself is unchan
 Ticking "New maps (test)" in the lobby starts a nine-floor run on the open maps: roaming packs that sleep until the party
 is near, elite leaders that drop chests, a map that draws itself in, and the lift at the far end. The ordinary game is
 unchanged. Rules and numbers are in `docs/OPEN_MAPS.md` under "Step 2, as built".
+
+## Open maps, step 3: goals, places, bosses (23 December 2026)
+
+Open floors now have a goal that opens the lift (captains, levers or seals), a boss hall on floors 3, 6 and 9, a shop on
+every floor, shrines and slot machines, a gate over the lift and a teleport to it (T). In both games a level-up no
+longer opens by itself: press L. The line "Alone, you hit harder..." is gone. Details: `docs/OPEN_MAPS.md`, "Step 3, as built".

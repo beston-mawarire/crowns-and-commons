@@ -29,7 +29,7 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
 1. **Maps and a viewer.** Done 23 December 2026. Three makers, a checker, tests, and `/tower/maps.html` to look at them.
 2. **The engine on an open map.** Done 23 December 2026 (see "Step 2, as built" below). Walking and walls, enemies that sleep until the party is near, path-finding around each
    player instead of per room, and sending each browser only what is near it. Caves playable as a test floor.
-3. **Goals, places and bosses.** The floor's goal and way out; shop, shrine, slot machine, chests and champions' vaults as
+3. **Goals, places and bosses.** Done 23 December 2026 (see "Step 3, as built" below), but for champions' vaults and fog. The floor's goal and way out; shop, shrine, slot machine, chests and champions' vaults as
    places; the boss arena on the third floor of a level; fog and the map.
 4. **The labyrinth and the palace in play; the tower becomes nine floors.** Every per-floor number is moved from fifteen
    floors to nine (enemy strength, gear strength, rarity, experience for twelve level-ups, shops, par). The old floors and
@@ -60,6 +60,31 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
 
 Checked: 240 tests; an open floor walked in a browser at 60 frames a second with 29 enemies awake; an ordinary run
 still starts floor 1 of 15. Not checked: four players at once, floors 4 to 9 on screen, how long a floor takes to play.
+
+## Step 3, as built
+
+- **Every floor has a goal, and the lift is shut until it is done.** Floors 1-2 (caves): kill three captains (champions,
+  each at the head of a pack). Floors 4-5 (labyrinth): pull three levers (F), each guarded by a pack. Floors 7-8
+  (palace): break three seals (F); six guards step out, and the seal breaks when they are dead. Finishing the goal pays
+  each player 20 gold plus 8 a floor. The three places are picked to be far from the way in, the way out and each
+  other (`openAsFloor`), and are marked on the map from the start.
+- **Floors 3, 6 and 9: the boss is the goal.** Its hall (28 by 20) is cut out of rock near the way out, or built over a
+  corner of the map where there is no rock, and joined by a tunnel with a door. It is a real second room, so the old
+  boss fight runs unchanged: walking in shuts the door and pulls the party in. The lift and the boss chests appear in
+  the hall when the boss is dead.
+- **Places:** the gatekeeper's stall by the way in on floor 1; a peddler halfway along the shortest route on every other
+  floor; a shrine on 60% of floors and a slot machine on 40%. Packs keep 9 tiles from them.
+- **The gate and the teleport:** the lift stands under a stone gate, grey while shut and lit when open. The way out is
+  "found" when a player comes within 12 tiles (on a boss floor: the hall's door). From then on T teleports a player
+  there, unless a boss fight is on or an awake enemy is within 22 tiles.
+- **Packs are 5 to 8** (were 3 to 5). A splitting or molten elite now does its thing on open floors too.
+- **Level-ups do not pop up.** A notice says "press L"; L opens the choice at any time, even in a fight.
+- **Not built:** champions' vaults, extra standing chests, fog, twists, quests. A captain's pack that was met before a
+  reload comes back whole.
+
+Checked: 245 tests (goal on every floor of 12 seeds, hall closed but for its door, everything reachable); in a browser:
+the gate, a lever pulled, a seal broken and its guards, walking into a boss hall and the boss appearing. Not checked on
+screen: a whole floor played to its lift, the hall after the boss dies, four players.
 
 ## The makers, in short
 
