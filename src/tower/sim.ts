@@ -250,20 +250,20 @@ export type EnemyType =
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
   | "barrel" | "frostbarrel"
-  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker";
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
-  "leaper", "archer", "seer", "lancer", "burster", "stalker",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter",
 ];
 /**
  * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
  * Level 3). Each has a colour of its own.
  */
-export const EXTRA_FOES: EnemyType[][] = [["leaper", "archer", "burster"], ["leaper", "archer", "burster", "seer"], ["leaper", "archer", "burster", "seer", "lancer"]];
+export const EXTRA_FOES: EnemyType[][] = [["leaper", "archer", "burster", "spitter"], ["leaper", "archer", "burster", "spitter", "seer"], ["leaper", "archer", "burster", "spitter", "seer", "lancer"]];
 /** How often an ordinary pack member is one of them. */
 export const EXTRA_SHARE = 0.3;
 /**
@@ -274,9 +274,11 @@ export const BOLT = {
   bolt: { speed: 9, r: 0.25, life: 1.6, turn: 0 },
   orb: { speed: 3.2, r: 0.4, life: 4.5, turn: 2.2 },
   shard: { speed: 6.5, r: 0.25, life: 1.3, turn: 0 },
+  /** A spitter's glob: slow enough to walk round, and it comes with no warning on the floor. */
+  glob: { speed: 4, r: 0.38, life: 3.2, turn: 0 },
 } as const;
 export type BoltKind = keyof typeof BOLT;
-export const BOLT_KINDS: BoltKind[] = ["bolt", "orb", "shard"];
+export const BOLT_KINDS: BoltKind[] = ["bolt", "orb", "shard", "glob"];
 /** A leaper's jump: from how far, how wide it lands. A lancer's beam: how long and wide. An archer shoots from this far. */
 /** `warn`: the least time between the crouch and the landing, elite or not: it crouches, then is in the air for the last `air` seconds. */
 export const LEAP = { from: 8, r: 1.9, warn: 0.95, air: 0.4 };
@@ -295,7 +297,7 @@ export const LEVEL_FOES: { lunge: EnemyType; charge: EnemyType; cast: EnemyType;
  * Enemy numbers on floor 1. `cost` is what it takes from a room's budget. `touch` enemies show no warning:
  * they hurt by running into you. `boss` enemies are built from attack parts (see BOSS).
  */
-export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge" | "jump" | "shoot" | "orb" | "laser"; burst?: boolean; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
+export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge" | "jump" | "shoot" | "orb" | "laser" | "spit"; burst?: boolean; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
   /** Chaser: runs at you and lunges. */
   goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2, ai: "lunge" },
   /** Charger: lines you up and dashes. */
@@ -359,6 +361,8 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   lancer: { hp: 40, speed: 2.4, r: 0.4, cost: 3, dmg: 14, warn: 1.0, rest: 4, ai: "laser" },
   /** Burster: hurts by touch, and throws four shards up, down, left and right as it dies. */
   burster: { hp: 30, speed: 3.0, r: 0.42, cost: 1.5, dmg: 6, warn: 0, rest: 1.4, touch: true, burst: true },
+  /** Spitter: keeps away and spits slow globs straight at you. No warning on the floor: the glob itself is the warning. */
+  spitter: { hp: 30, speed: 2.7, r: 0.42, cost: 2, dmg: 9, warn: 0.65, rest: 2.2, ai: "spit" },
   /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
   stalker: { hp: 950, speed: 3.5, r: 0.85, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   frostbarrel: { hp: 1, speed: 0, r: 0.45, cost: 0, dmg: 0, warn: 0, rest: 0, prop: true },
@@ -3473,6 +3477,14 @@ export class World {
           this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: LEAP.r * (e.champion ? 1.4 : e.elite ? 1.2 : 1), ...this.ailOf(e), dur: Math.max(LEAP.warn, this.warnOf(e)), dmg: this.scaleDmg(def.dmg), src: e.id, room, leap: true }));
           this.events.push({ k: "jump", e: e.id, x: round2(t.x), y: round2(t.y), d: Math.max(LEAP.warn, this.warnOf(e)) });
         } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
+      } else if (def.ai === "spit") {
+        // No warning shape: it stops for a moment and spits. An elite spits three.
+        if (canAttack && dist <= SHOOT.from + 1 && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
+          const n = e.champion || e.elite ? 3 : 1;
+          for (let i = 0; i < n; i++) this.launchBolt(e, e.x, e.y, e.face + (i - (n - 1) / 2) * 0.3, "glob", this.scaleDmg(def.dmg));
+          e.ready = this.time + def.rest; e.state = "rest"; e.until = this.time + 0.5;
+        } else if (dist < SHOOT.near) this.walk(e, -dx / (dist || 1), -dy / (dist || 1));
+        else if (dist > SHOOT.from || !clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) this.walk(e, ...this.steer(e, t.x, t.y));
       } else if (def.ai === "shoot" || def.ai === "orb" || def.ai === "laser") {
         // Keeps its distance and shoots when it has a clear line.
         if (canAttack && dist <= SHOOT.from + 2 && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {

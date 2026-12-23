@@ -224,13 +224,14 @@ export function strike(kind: number, big = false, volume = 0.5) {
   else { tone("sine", 1320, 990, 0.14, 0.3); tone("sine", 1980, 1760, 0.1, 0.18); hiss("highpass", 5000, 0.05, 0.25); }
 }
 
-/** A footstep: a soft, short knock of low noise. Left and right feet sit a little apart in pitch. */
+/** A footstep: a soft, muffled pad of low noise that swells in and dies away. Left and right feet sit a little apart in pitch. */
 export function footstep(left: boolean) {
   if (!ctx || muted) return;
-  const now = ctx.currentTime, len = Math.floor(ctx.sampleRate * 0.045), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  const now = ctx.currentTime, len = Math.floor(ctx.sampleRate * 0.09), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+  // No sharp start: the noise rises over the first fifth, then falls away.
+  for (let i = 0; i < len; i++) { const u = i / len; data[i] = (Math.random() * 2 - 1) * (u < 0.2 ? u / 0.2 : (1 - u) / 0.8) ** 2; }
   const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  n.buffer = buf; f.type = "lowpass"; f.frequency.value = left ? 520 : 640; g.gain.value = 0.16 * loud.sound;
+  n.buffer = buf; f.type = "lowpass"; f.frequency.value = left ? 260 : 310; f.Q.value = 0.3; g.gain.value = 0.085 * loud.sound;
   n.connect(f).connect(g).connect(ctx.destination); n.start(now);
 }
 

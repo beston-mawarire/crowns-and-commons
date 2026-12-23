@@ -70,6 +70,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "necromancer", r: 0.4, zoom: 1.1, two: false, tint: "#6fd0ff" },
   { sprite: "swampy", r: 0.42, zoom: 1.05, two: false, tint: "#ffd23a" },
   { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
+  // The spitter (lime): spits slow globs with no warning line.
+  { sprite: "muddy", r: 0.42, zoom: 1.05, two: false, tint: "#8fe84a" },
 ];
 /** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
 const AID_COLOUR = { guard: "#f2d27a", tonic: "#7fe0a0", lifeline: "#ff9db8", attune: "#7fb8ff" };
@@ -79,7 +81,7 @@ let lastStep = 0, stepFoot = 0;
 /** Jumps under way: where the jumper took off, where it will land, and when it leaves the ground and lands (browser time). */
 const jumps = new Map<number, { x0: number; y0: number; x1: number; y1: number; up: number; land: number }>();
 /** Colours of what enemies shoot: bolt, orb, shard. */
-const BOLT_COLOUR = ["#ffb04a", "#c58bff", "#ffe14a"];
+const BOLT_COLOUR = ["#ffb04a", "#c58bff", "#ffe14a", "#8fe84a"];
 /** The place of a rift in the list of enemy kinds. */
 const RIFT_TYPE = 9;
 /** Powder and frost barrels, by their places in the server's list of enemy kinds. */
@@ -988,7 +990,7 @@ const GUIDE: [string, string][] = [
   ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
-  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
+  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
   ["Giving gold", "With friends, open your gear with I and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
@@ -1589,7 +1591,7 @@ function loop(now: number) {
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
       // Footsteps: left, right, a little apart in pitch.
-      if (S.moving && state === 0 && performance.now() - lastStep > 290 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
+      if (S.moving && state === 0 && performance.now() - lastStep > 430 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
     }
     // If a door shut on top of us, the server will move us; do not fight it.
     if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
@@ -1943,7 +1945,7 @@ function draw(now: number, dt: number) {
   // What enemies have let fly: a bright head and a short tail, moved on from where the last snapshot had it.
   const since = Math.min(0.2, (performance.now() - S.boltsAt) / 1000);
   for (const bt of S.bolts) {
-    const bx = bt[1] + bt[3] * since, by = bt[2] + bt[4] * since, colour = BOLT_COLOUR[bt[5]] ?? "#fff", big = bt[5] === 1;
+    const bx = bt[1] + bt[3] * since, by = bt[2] + bt[4] * since, colour = BOLT_COLOUR[bt[5]] ?? "#fff", big = bt[5] === 1 || bt[5] === 3;
     const [hx, hy] = toScreen(bx, by - 0.5), sp = Math.hypot(bt[3], bt[4]) || 1, tail = big ? 0.5 : 0.9;
     const [tx, ty] = toScreen(bx - (bt[3] / sp) * tail, by - 0.5 - (bt[4] / sp) * tail);
     shadow(...toScreen(bx, by), px * (big ? 0.3 : 0.18));
@@ -2120,6 +2122,13 @@ function brazier(wx: number, wy: number, colour: string, now: number) {
   glow(wx, wy - 1.3, 1.5, colour, 0.35 * f);
   if (Math.random() < 0.08) emit(EMBER, wx, wy, 1, colour, { z: 1.4, up: 1.6, life: 0.8, speed: 0.3 });
 }
+/** The six small stones round a challenge stone: the ones behind it (`back`) or the ones in front. */
+function ringStones(site: { x: number; y: number }, back: boolean) {
+  for (let k = 0; k < 6; k++) {
+    const an = (k * Math.PI) / 3 + 0.5, behind = Math.sin(an) < 0;
+    if (behind === back) post(site.x + Math.cos(an) * 3, site.y + Math.sin(an) * 1.8, S.event.st === 1 && k < S.event.wave * 2 ? "#ff5a4a" : "#6b5d50");
+  }
+}
 /** A short stone post with a coloured cap. */
 function post(wx: number, wy: number, cap: string) {
   const px = tilePx(), [x, y] = toScreen(wx, wy);
@@ -2216,14 +2225,16 @@ function drawGoals(f: Floor, now: number) {
         for (let k = 0; k < 4; k++) { const an = Math.PI / 4 + (k * Math.PI) / 2; post(site.x + Math.cos(an) * OPEN.event.r, site.y + Math.sin(an) * OPEN.event.r * 0.6, "#f2b33d"); }
         if (S.event.st === 1) label(String(Math.max(0, OPEN.event.hold - S.event.held)), x, y, "#fff6d6", 1.6);
       } else {
+        // A ring of small standing stones around it; one lights for each wave reached. Those behind the big stone go down first, so it stands in front of them.
+        ringStones(site, true);
         // A standing stone with a red gem.
         ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
         ctx.fillStyle = "#8f7566"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
         ctx.beginPath(); ctx.moveTo(x - px * 0.6, y + px * 0.3); ctx.lineTo(x - px * 0.4, y - px * 1.9); ctx.lineTo(x, y - px * 2.4); ctx.lineTo(x + px * 0.4, y - px * 1.9); ctx.lineTo(x + px * 0.6, y + px * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y - px * 1.4, px * 0.24, 0, 7); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.stroke();
         glow(site.x, site.y - 1.4, 1.6, "#ff5a4a", 0.35 + 0.15 * Math.sin(now / 280));
-        // A ring of small standing stones around it; one lights for each wave reached.
-        for (let k = 0; k < 6; k++) { const an = (k * Math.PI) / 3 + 0.5; post(site.x + Math.cos(an) * 3, site.y + Math.sin(an) * 1.8, S.event.st === 1 && k < S.event.wave * 2 ? "#ff5a4a" : "#6b5d50"); }
+        // (The small stones in front of it, drawn after it; the ones behind were drawn first.)
+        ringStones(site, false);
       }
     }
   }
@@ -3228,7 +3239,10 @@ function buildBar() {
   $("#bar").innerHTML = slots.join("") +
     `<div class="slot gap" id="s-roll" title="Dodge roll: nothing can hit you during it"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1112 6.9 M16 14v5h5"/></svg><kbd>Space</kbd><i></i></div>
      <div class="slot" id="s-pot" title="Health potion"><span class="flask red"></span><kbd>1</kbd><em></em></div>
-     <div class="slot" id="s-mpot" title="Mana potion"><span class="flask blue"></span><kbd>2</kbd><em></em></div>`;
+     <div class="slot" id="s-mpot" title="Mana potion"><span class="flask blue"></span><kbd>2</kbd><em></em></div>
+     <div class="slot gap short" id="s-tp" title="Teleport to the way out, once someone has found it. Not while enemies are after you."><svg viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 0114 0v11 M9 21V11a3 3 0 016 0v10 M3 21h18"/></svg><kbd>T</kbd></div>`;
+  $("#s-tp").style.pointerEvents = "auto"; $("#s-tp").style.cursor = "pointer";
+  $("#s-tp").onclick = () => { if (S.floor?.open) send({ t: "recall" }); };
   $("#me .hero").style.cssText = `--x:${CLASS_ART[S.cls].x};--y:${CLASS_ART[S.cls].y};--z:3`;
 }
 
@@ -3328,6 +3342,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   const roll = rollLeft(), rollEl = $("#s-roll");
   rollEl.style.setProperty("--cd", String(Math.min(1, roll / ROLL.cd)));
   rollEl.querySelector("i")!.textContent = roll > 0.05 ? roll.toFixed(1) : "";
+  $("#s-tp").classList.toggle("short", !S.liftFound);
+  $("#s-tp").hidden = !S.floor?.open;
   $("#s-pot").classList.toggle("short", you.pot === 0);
   $("#s-pot em").textContent = `${you.pot}/${POTION.max}`;
   $("#s-mpot").classList.toggle("short", you.mpot === 0);

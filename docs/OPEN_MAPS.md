@@ -221,6 +221,14 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
 - **Wizard, Attunement** (20 mana, 20 s): 12 mana a second more for 8 s (ten times the usual).
 - **Ranger abilities cost more:** Venom Arrow 35 (was 25), Swift Dash 28 (20), Spike Traps 40 (30), Focus Shot 65 (50).
 
+## Small things (23 December 2026, late)
+
+- A **T button** on the bar beside the potions: click it or press T to teleport to the way out. Greyed until found.
+- **Footsteps** are 430 ms apart at normal speed (were 290), softer (a muffled pad that swells in) and half as loud.
+- The small stones of a challenge or ring that stand behind the big stone are drawn behind it.
+- **Spitter** (lime, every level): keeps away and spits a slow glob (4 tiles a second) straight at its target with no
+  warning shape on the floor. An elite spits three.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

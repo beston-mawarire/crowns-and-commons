@@ -417,6 +417,12 @@ describe("playing on an open floor", () => {
     e = one("burster", 12);
     t.any.killEnemy(e, t.p);
     expect(t.w.bolts.filter((b: any) => b.kind === "shard").length).toBe(4);
+    // Spitter: a slow glob, and nothing drawn on the floor to warn of it.
+    e = one("spitter", 6);
+    t.step(3);
+    expect(t.w.bolts.filter((b: any) => b.kind === "glob").length).toBe(1);
+    expect(t.any.telegraphs.length).toBe(0);
+    expect(Math.hypot(t.w.bolts[0].vx, t.w.bolts[0].vy)).toBeLessThan(5);
     // Lancer: a long line that does hurt.
     e = one("lancer", 7);
     t.step(3);
