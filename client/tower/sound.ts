@@ -158,3 +158,34 @@ export function toggleMute(): boolean {
   try { localStorage.setItem("tower:mute", muted ? "1" : "0"); } catch { /* private mode */ }
   return muted;
 }
+
+let lastPunch = 0;
+/**
+ * A critical hit: a deep thump, a crack on top of it and a short burst of noise. Made here and not from a recording, so it
+ * can hit as hard as it needs to. Not more than one every 70 milliseconds, or a big spell would be a roar.
+ */
+export function punch(volume = 0.9) {
+  if (!ctx || muted) return;
+  const now = ctx.currentTime;
+  if (now - lastPunch < 0.07) return;
+  lastPunch = now;
+  const out = ctx.createGain();
+  out.gain.value = volume * loud.sound;
+  out.connect(ctx.destination);
+  // The thump: a sine that drops from 190 Hz to 42 Hz.
+  const low = ctx.createOscillator(), lowGain = ctx.createGain();
+  low.type = "sine"; low.frequency.setValueAtTime(190, now); low.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+  lowGain.gain.setValueAtTime(1.0, now); lowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+  low.connect(lowGain).connect(out); low.start(now); low.stop(now + 0.26);
+  // The crack: a square that falls fast.
+  const mid = ctx.createOscillator(), midGain = ctx.createGain();
+  mid.type = "square"; mid.frequency.setValueAtTime(720, now); mid.frequency.exponentialRampToValueAtTime(140, now + 0.06);
+  midGain.gain.setValueAtTime(0.28, now); midGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+  mid.connect(midGain).connect(out); mid.start(now); mid.stop(now + 0.1);
+  // The burst: 50 milliseconds of noise through a band-pass.
+  const len = Math.floor(ctx.sampleRate * 0.05), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const noise = ctx.createBufferSource(), band = ctx.createBiquadFilter(), noiseGain = ctx.createGain();
+  noise.buffer = buf; band.type = "bandpass"; band.frequency.value = 2400; band.Q.value = 0.8; noiseGain.gain.value = 0.5;
+  noise.connect(band).connect(noiseGain).connect(out); noise.start(now);
+}

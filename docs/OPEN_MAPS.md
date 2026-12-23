@@ -147,6 +147,24 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
   the word Captain.
 - **Still not done: deleting the old tower's code** (see "Step 5, as built").
 
+## Enemies that jump and shoot; the last twists (23 December 2026, night)
+
+- **Five new enemies** in packs on every level (`EXTRA_FOES`, three ordinary pack members in ten): leaper (violet,
+  jumps onto its circle), archer (teal, a quick bolt down a thin line), burster (yellow, four shards as it dies);
+  from Level 2 the seer (pink, a slow orb that follows for 4.5 s); on Level 3 the lancer (ice blue, a beam down a long
+  line). A third of elite pack leaders are leapers.
+- **Enemy shots** (`BOLT`, `World.bolts`): sent with every snapshot; a dodge roll goes through them; walls stop them.
+- **The Stalker**: a new boss body that can be the boss of any level on open floors. Its attacks: a leap onto a player,
+  a fan of 5, 7 or 9 bolts by phase, an orb after each player, with the old sweep and summon.
+- **More events:** the crystal (keep it whole for 25 s while most of its attackers go for it; broken, there is no
+  chest), the burning ring (a challenge inside a ring 8 tiles wide; outside it you burn), the cursed chest (rich gear at
+  once; everyone takes a quarter more damage until the next floor). Event enemies stay awake wherever the party goes.
+- **Dark floors** (18% of floors from the second, never a boss floor): only what is close can be seen.
+- **Jackpot** (7% of floors): one leader shines gold and its gear chest is all Legendary.
+- **The tower is dimmer**, each player carries a light, and anything that glows lights the ground.
+- **Critical hits** have a sound made in the browser: a thump, a crack and a burst of noise.
+- **Still without a form on open maps:** forks and hidden rooms. **Still not done:** deleting the old tower's code.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

@@ -8,7 +8,7 @@ import { OPEN, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, 
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { punch, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -31,7 +31,7 @@ const CLASS_ART: Record<ClassId, { sprite: string; x: number; y: number; weapon:
   wizard: { sprite: "wizzard_m", x: 128, y: 164, weapon: "weapon_red_magic_staff", weaponScale: 0.75 },
 };
 /** How each enemy looks, in the order of ENEMY_TYPES: sprite, body radius in tiles, zoom, and whether it has separate idle and run frames. */
-const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
+const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?: string }[] = [
   { sprite: "goblin", r: 0.4, zoom: 1, two: true },
   { sprite: "masked_orc", r: 0.45, zoom: 1, two: true },
   { sprite: "orc_shaman", r: 0.4, zoom: 1, two: true },
@@ -62,7 +62,17 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean }[] = [
   // Barrels are drawn by drawBarrel; these two lines only keep the list in step with the server's.
   { sprite: "", r: 0.45, zoom: 1, two: false },
   { sprite: "", r: 0.45, zoom: 1, two: false },
+  // The ones that jump and shoot, each washed in a colour of its own: leaper (violet), archer (teal), seer (pink),
+  // lancer (ice blue), burster (yellow), and the Stalker boss (steel blue).
+  { sprite: "wogol", r: 0.4, zoom: 1.05, two: true, tint: "#a45cff" },
+  { sprite: "skelet", r: 0.4, zoom: 1, two: true, tint: "#27c4b0" },
+  { sprite: "orc_shaman", r: 0.4, zoom: 1.05, two: true, tint: "#ff6fb5" },
+  { sprite: "necromancer", r: 0.4, zoom: 1.1, two: false, tint: "#6fd0ff" },
+  { sprite: "swampy", r: 0.42, zoom: 1.05, two: false, tint: "#ffd23a" },
+  { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
 ];
+/** Colours of what enemies shoot: bolt, orb, shard. */
+const BOLT_COLOUR = ["#ffb04a", "#c58bff", "#ffe14a"];
 /** The place of a rift in the list of enemy kinds. */
 const RIFT_TYPE = 9;
 /** Powder and frost barrels, by their places in the server's list of enemy kinds. */
@@ -118,8 +128,12 @@ const S = {
   /** What the floor is worth (see World.tier): prices go by it. Whether this floor's vault champion is dead. */
   tier: 1,
   vaultDone: false,
+  /** Enemy shots, as the last snapshot gave them, and when it came. A dark floor shows only what is close. */
+  bolts: [] as number[][],
+  boltsAt: 0,
+  dark: false,
   /** This floor's event: its kind, 0 waiting / 1 under way / 2 done, the challenge's wave, the seconds a circle has been held. */
-  event: { kind: "", st: 0, wave: 0, held: 0 },
+  event: { kind: "", st: 0, wave: 0, held: 0, hp: 0, lost: 0 },
   code: "",
   ws: null as WebSocket | null,
   me: "",
@@ -377,7 +391,8 @@ function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
-  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.event = m.event ?? { kind: "", st: 0, wave: 0, held: 0 };
+  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = [];
+  if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
   fog = S.floor.open ? newFog() : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
   // The first floor of each level says where you are.
@@ -443,6 +458,7 @@ function onSnapshot(m: any) {
   const c = m.c;
   // The character being escorted: drawn easing toward where the server last put them.
   if (c.q) S.escort = { x: c.q[0], y: c.q[1], hp: c.q[2], sit: !!c.q[3], sx: S.escort?.sx ?? c.q[0], sy: S.escort?.sy ?? c.q[1] }; else S.escort = null;
+  S.bolts = c.b ?? []; S.boltsAt = performance.now();
   const snap: Snap = { ms: c.ms, p: new Map(c.p.map((r: PRow) => [r[0], r])), e: new Map(c.e.map((r: ERow) => [r[0], r])), ev: [], el: c.el, done: false };
   for (const ev of c.ev) {
     // Warnings, doors and shots are shown at once. Hits wait until the picture catches up with them.
@@ -517,11 +533,14 @@ function onSnapshot(m: any) {
       if (ev.id === S.me) sfx("page", 0.5, 1.6);
     } else if (ev.k === "event") {
       const was = S.event;
-      S.event = { kind: ev.kind, st: ev.st, wave: ev.wave, held: ev.held };
-      if (ev.st === 1 && ev.kind === "challenge" && ev.wave !== was.wave) { banner(`Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
-      else if (ev.st === 1 && was.st === 0) { banner("Hold the circle"); sfx("door", 0.7); }
-      else if (ev.st === 2 && was.st !== 2) { banner(ev.kind === "challenge" ? "Challenge won" : "The circle is held"); }
-    } else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
+      S.event = { kind: ev.kind, st: ev.st, wave: ev.wave, held: ev.held, hp: ev.hp ?? 0, lost: ev.lost ?? 0 };
+      const waves = ev.kind === "challenge" || ev.kind === "ring";
+      if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
+      else if (ev.st === 1 && was.st === 0) { banner(ev.kind === "crystal" ? "Guard the crystal" : "Hold the circle"); sfx("door", 0.7); }
+      else if (ev.st === 2 && was.st !== 2) { banner(ev.lost ? "The crystal is broken" : ev.kind === "cursed" ? "Cursed: you take more damage on this floor" : waves ? "Challenge won" : ev.kind === "crystal" ? "The crystal held" : "The circle is held"); }
+    } else if (ev.k === "boltx") { emit(SPARK, ev.x, ev.y, 5, BOLT_COLOUR[ev.c] ?? "#fff", { z: 0.5, speed: 3 }); }
+    else if (ev.k === "leap") { emit(DUST, ev.x, ev.y, 10, "#cdbfa8", { z: 0.1, speed: 3 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 6) jolt(3, 0); }
+    else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
     else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
     else if (ev.k === "recall") {
       const t0 = performance.now();
@@ -652,6 +671,7 @@ function playEvent(ev: any, now: number) {
     const [fx0, fy0] = nearestPlayer(ev.x, ev.y), far = Math.hypot(ev.x - fx0, ev.y - fy0) || 1;
     const hx = (ev.x - fx0) / far, hy = (ev.y - fy0) / far, dir = Math.atan2(hy, hx);
     recoil.set(ev.e, { t0: now, dx: hx, dy: hy });
+    if (ev.c === 1) punch(Math.hypot(ev.x - S.x, ev.y - S.y) < 8 ? 0.9 : 0.4);
     if (ev.c === 1) { emit(SPARK, ev.x, ev.y, 8, "#ffe066", { dir, spread: 1.8, z: 0.6, speed: 7 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 5) { jolt(3, dir); hitstop(30); } }
     else if (ev.c === 4) emit(EMBER, ev.x, ev.y, 2, "#ffb04a", { z: 0.5 });
     else if (ev.c === 5) emit(SHARD, ev.x, ev.y, 2, "#cfefff", { dir, spread: 2.2, z: 0.6, speed: 3 });
@@ -660,7 +680,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.c === 3) emit(SPARK, ev.x, ev.y, 2, "#ff5a6e", { dir, spread: 1.2, z: 0.5, speed: 3 });
     else emit(SPARK, ev.x, ev.y, 3, "#fff1c4", { dir, spread: 1.6, z: 0.6 });
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
-    if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
+    if (ev.c === 0) sfx("hit", 0.35, 1.1);
   } else if (ev.k === "barrel") {
     const colour = ev.f ? "#7cc4ff" : "#ff8a3c";
     for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now + i * 70, life: 380, r: ev.r * (0.5 + i * 0.25), colour });
@@ -922,7 +942,9 @@ const GUIDE: [string, string][] = [
   ["The forge", "An orange chest. It makes one piece you already wear better."],
   ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
-  ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest."],
+  ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
+  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
+  ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
   ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
   ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
@@ -1828,6 +1850,21 @@ function draw(now: number, dt: number) {
   stepParts(dt);
   drawParts(false);
   drawFx(now);
+  // What enemies have let fly: a bright head and a short tail, moved on from where the last snapshot had it.
+  const since = Math.min(0.2, (performance.now() - S.boltsAt) / 1000);
+  for (const bt of S.bolts) {
+    const bx = bt[1] + bt[3] * since, by = bt[2] + bt[4] * since, colour = BOLT_COLOUR[bt[5]] ?? "#fff", big = bt[5] === 1;
+    const [hx, hy] = toScreen(bx, by - 0.5), sp = Math.hypot(bt[3], bt[4]) || 1, tail = big ? 0.5 : 0.9;
+    const [tx, ty] = toScreen(bx - (bt[3] / sp) * tail, by - 0.5 - (bt[4] / sp) * tail);
+    shadow(...toScreen(bx, by), px * (big ? 0.3 : 0.18));
+    ctx.strokeStyle = colour; ctx.lineCap = "round"; ctx.lineWidth = px * (big ? 0.5 : 0.2); ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = "butt";
+    ctx.beginPath(); ctx.arc(hx, hy, px * (big ? 0.38 + 0.05 * Math.sin(now / 80) : 0.17), 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = colour; ctx.stroke();
+    glow(bx, by - 0.5, big ? 1.5 : 1, colour, 0.55);
+  }
+  // The tower is dim, so that fire, lightning and anything else that glows lights the ground around it. Each player carries a little light.
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(10, 6, 22, 0.3)"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore();
+  for (const p of players) if (p.row[6] !== 2) glow(p.x, p.y - 0.4, 3.2, "#ffd9a0", 0.26);
   drawBloom();
   ctx.restore();
   // Darkness: only what is close to you can be seen.
@@ -1839,6 +1876,13 @@ function draw(now: number, dt: number) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
   drawFog(players);
+  if (S.dark && watch) {
+    // A dark floor: only what is close can be seen, even on ground already walked.
+    const [dx, dy] = toScreen(watch.x, watch.y), sight = DARK_FLOOR.sight * px;
+    const g = ctx.createRadialGradient(dx, dy, sight * 0.5, dx, dy, sight);
+    g.addColorStop(0, "rgba(12, 8, 22, 0)"); g.addColorStop(1, "rgba(12, 8, 22, 0.9)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
   const wash = 1 - (now - S.flash.t0) / 280;
   if (wash > 0) { ctx.globalAlpha = 0.3 * wash; ctx.fillStyle = S.flash.colour; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
@@ -1985,7 +2029,33 @@ function drawGoals(f: Floor, now: number) {
   if (site && S.event.st !== 2) {
     const [x, y] = toScreen(site.x, site.y);
     if (x > -px * 6 && y > -px * 6 && x < canvas.width + px * 6 && y < canvas.height + px * 6) {
-      if (site.kind === "hold") {
+      if (site.kind === "ring") {
+        // A ring of fire around the stone: bright while the challenge runs.
+        const lit = S.event.st === 1;
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
+        ctx.beginPath(); ctx.arc(0, 0, OPEN.event.ringR * px, 0, 7); ctx.lineWidth = scale * (lit ? 4 : 2); ctx.strokeStyle = lit ? "#ff7a2e" : "rgba(255, 122, 46, 0.45)"; ctx.setLineDash(lit ? [] : [scale * 8, scale * 8]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.restore();
+        for (let k = 0; k < 14; k++) { const an = (k * Math.PI) / 7 + now / 4000; const fx = site.x + Math.cos(an) * OPEN.event.ringR, fy = site.y + Math.sin(an) * OPEN.event.ringR * 0.6; glow(fx, fy, lit ? 1.3 : 0.7, "#ff7a2e", lit ? 0.4 : 0.18); if (lit && Math.random() < 0.12) emit(EMBER, fx, fy, 1, "#ffb04a", { z: 0.2, up: 2, life: 0.7, speed: 0.3 }); }
+      }
+      if (site.kind === "crystal") {
+        // A blue crystal on a plinth, with its health under it while it is guarded.
+        const bob = Math.sin(now / 400) * px * 0.1;
+        ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+        ctx.fillStyle = "#8f7566"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale; ctx.fillRect(x - px * 0.6, y - px * 0.2, px * 1.2, px * 0.5); ctx.strokeRect(x - px * 0.6, y - px * 0.2, px * 1.2, px * 0.5);
+        ctx.beginPath(); ctx.moveTo(x, y - px * 2.3 + bob); ctx.lineTo(x + px * 0.5, y - px * 1.3 + bob); ctx.lineTo(x, y - px * 0.4 + bob); ctx.lineTo(x - px * 0.5, y - px * 1.3 + bob); ctx.closePath(); ctx.fillStyle = "#6fd0ff"; ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y - px * 2.3 + bob); ctx.lineTo(x + px * 0.18, y - px * 1.3 + bob); ctx.lineTo(x, y - px * 0.4 + bob); ctx.closePath(); ctx.fillStyle = "#d6f3ff"; ctx.fill();
+        glow(site.x, site.y - 1.3, 2.4, "#6fd0ff", 0.4 + 0.12 * Math.sin(now / 300));
+        if (S.event.st === 1) { bar(x, y + px * 0.7, px * 2.4, S.event.hp / OPEN.event.crystalHp, "#6fd0ff"); label(String(Math.max(0, OPEN.event.guard - S.event.held)), x, y - px * 2.9, "#fff6d6", 1.3); }
+      } else if (site.kind === "cursed") {
+        // A black chest that smokes purple.
+        ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.35)"; ctx.fill();
+        ctx.fillStyle = "#2a2233"; ctx.strokeStyle = "#8e4fd0"; ctx.lineWidth = scale * 1.5;
+        ctx.fillRect(x - px * 0.75, y - px * 0.6, px * 1.5, px * 0.9); ctx.strokeRect(x - px * 0.75, y - px * 0.6, px * 1.5, px * 0.9);
+        ctx.beginPath(); ctx.moveTo(x - px * 0.75, y - px * 0.6); ctx.quadraticCurveTo(x, y - px * 1.4, x + px * 0.75, y - px * 0.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#c58bff"; ctx.fillRect(x - px * 0.12, y - px * 0.55, px * 0.24, px * 0.3);
+        glow(site.x, site.y - 0.5, 2, "#8e4fd0", 0.35 + 0.15 * Math.sin(now / 350));
+        if (Math.random() < 0.15) emit(DUST, site.x + (Math.random() - 0.5), site.y - 0.4, 1, "#7a4fb0", { z: 0.6, up: 1.4, life: 1.1, speed: 0.2 });
+      } else if (site.kind === "hold") {
         // A circle on the floor; it fills as it is held.
         const part = S.event.st === 1 ? S.event.held / OPEN.event.hold : 0;
         ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
@@ -2461,6 +2531,10 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const name = art.two ? frame(art.sprite, moving ? "run" : "idle", t, rb[0]) : frameOne(art.sprite, t, rb[0]);
   const flip = Math.cos(rb[6]) < 0;
   sprite(ctx, name, sx, feet, scale * art.zoom, flip, squash);
+  // The kinds that jump and shoot wear their own colour.
+  if (base.tint) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, base.tint, 0.5);
+  // A jackpot's leader shines gold.
+  if (role & 8) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffd23a", 0.35 + 0.2 * Math.sin(now / 150)); glow(x, y - 0.5, 1.8, "#ffd23a", 0.4); if (Math.random() < 0.25) emit(SPARK, x + (Math.random() - 0.5), y, 1, "#fff1a8", { z: 1.2, up: 1.5, life: 0.6, speed: 0.4 }); }
   // A vault's champion is dark red, with horns of flame; one of a volatile pack glows orange.
   if (role & 2) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#7a0f1f", 0.45); glow(x, y - 0.6, 1.6, "#ff3b2e", 0.3 + 0.1 * Math.sin(now / 200)); if (Math.random() < 0.2) emit(EMBER, x + (Math.random() - 0.5) * 0.8, y, 1, "#ff5a3c", { z: 1.6, up: 1.8, life: 0.7, speed: 0.3 }); }
   if (role & 4) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ff8a1e", 0.3 + 0.2 * Math.sin(now / 120 + rb[0])); glow(x, y - 0.2, 0.8, "#ff8a1e", 0.25); }
@@ -2843,6 +2917,8 @@ function drawFx(now: number) {
 // Fog on an open floor: ground nobody has been near is dark. The fog is a small picture, one dot for every two tiles,
 // with holes rubbed in it around each living player; drawn stretched over the floor, its edges come out soft.
 const FOG_CELL = 2, FOG_SEE = 13;
+/** On a dark floor: how far you can see, and how far the fog is rubbed away. */
+const DARK_FLOOR = { fog: 9, sight: 7.5 };
 let fog: HTMLCanvasElement | null = null;
 function newFog(): HTMLCanvasElement {
   const c = document.createElement("canvas");
@@ -2857,7 +2933,7 @@ function drawFog(players: Drawn[]) {
   g.globalCompositeOperation = "destination-out";
   for (const p of players) {
     if (p.row[6] === 2) continue;
-    const x = p.x / FOG_CELL, y = p.y / FOG_CELL, r = FOG_SEE / FOG_CELL;
+    const x = p.x / FOG_CELL, y = p.y / FOG_CELL, r = (S.dark ? DARK_FLOOR.fog : FOG_SEE) / FOG_CELL;
     const hole = g.createRadialGradient(x, y, r * 0.6, x, y, r);
     hole.addColorStop(0, "rgba(0, 0, 0, 1)"); hole.addColorStop(1, "rgba(0, 0, 0, 0)");
     g.fillStyle = hole; g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -3140,7 +3216,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest) || near(f.hidden))) text = "Press F to see your reward";
   else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.some((q) => q.row[6] === 2) ? `The lift brings back the fallen for ${S.reviveCost} gold each, from the party's purses` : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
   const site = f.open?.event;
-  if (site && S.event.st === 0 && Math.hypot(site.x - S.x, site.y - S.y) <= 2.2 + (site.kind === "hold" ? OPEN.event.r : 0) && !text) text = site.kind === "challenge" ? "Press F to start the challenge: three waves for a rich chest" : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
+  if (site && S.event.st === 0 && Math.hypot(site.x - S.x, site.y - S.y) <= 2.2 + (site.kind === "hold" ? OPEN.event.r : 0) && !text) text = site.kind === "challenge" ? "Press F to start the challenge: three waves for a rich chest"
+    : site.kind === "ring" ? "Press F to start: three waves inside the ring of fire, for a rich chest"
+    : site.kind === "crystal" ? `Press F to begin. Keep the crystal whole for ${OPEN.event.guard} seconds for a chest.`
+    : site.kind === "cursed" ? "Press F to open the cursed chest: rich gear, but you take more damage for the rest of the floor"
+    : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
   const spot = nearGoal();
   if (spot >= 0 && (!text || text.startsWith("Press F to see"))) text = S.goal.kind === "levers" ? "Press F to pull the lever" : "Press F to break the seal. Its guards will come.";
   if (f.open && near(f.elevator, 2.4) && !liftOpen()) text = f.boss ? "The lift wakes when the boss is dead." : `The lift is shut. ${goalLine()}`;
