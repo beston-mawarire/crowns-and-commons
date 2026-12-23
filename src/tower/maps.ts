@@ -5,6 +5,7 @@
 // The game does not play on these maps yet; see docs/OPEN_MAPS.md for the plan.
 
 import { int, mix, rng32, type Rng } from "./rng";
+import { MAP_H, MAP_W, type Floor } from "./floor";
 
 /** The three kinds of map, one for each level of the tower. */
 export type Theme = "cave" | "maze" | "palace";
@@ -13,8 +14,8 @@ export const THEMES: Theme[] = ["cave", "maze", "palace"];
 export const FLOORS_PER_LEVEL = 3;
 export const OPEN_FLOORS = 9;
 /** Every open map is this many tiles wide and tall, about twice the area of the old floors. */
-export const OPEN_W = 200;
-export const OPEN_H = 160;
+export const OPEN_W = MAP_W;
+export const OPEN_H = MAP_H;
 /** Nothing is carved this close to the edge of the map. */
 const EDGE = 3;
 
@@ -463,4 +464,22 @@ export function mapHash(m: OpenMap): number {
   let h = 2166136261;
   for (let i = 0; i < m.solid.length; i++) h = Math.imul(h ^ m.solid[i], 16777619);
   return h >>> 0;
+}
+
+/**
+ * An open map dressed as a floor the game can play on: one room that is the whole map, no doors, the players'
+ * starting place at the way in and the lift at the way out.
+ */
+export function openAsFloor(seed: number, floorNo: number): Floor {
+  const m = openFloor(seed, floorNo), tiles = m.w * m.h;
+  const region = new Int16Array(tiles).fill(-1);
+  for (let i = 0; i < tiles; i++) if (!m.solid[i]) region[i] = 0;
+  return {
+    seed, no: floorNo, solid: m.solid, door: new Int16Array(tiles).fill(-1), region,
+    rooms: [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { x: m.start.x + 0.5, y: m.start.y + 0.5 }, links: [], depth: 0, doors: [] }],
+    corridors: [], pillars: [],
+    spawn: { x: m.start.x + 0.5, y: m.start.y + 0.5 }, elevator: { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 },
+    chest: null, shop: null, boss: null, bossChest: null, shrine: null, slots: null, fork: null, quest: null, hidden: null,
+    open: { theme: m.theme, areas: m.areas, path: m.path },
+  };
 }

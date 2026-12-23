@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
+import { OPEN, World, TICK } from "../src/tower/sim";
+import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
 describe("open maps", () => {
@@ -64,5 +66,112 @@ describe("open maps", () => {
   it("the map maker uses nothing that could differ between a server and a browser", () => {
     const code = (mapsSource as string).replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const banned of ["Math.sin", "Math.cos", "Math.tan", "Math.atan", "Math.exp", "Math.log", "Math.pow", "Math.random", "Math.hypot", "Date.", "**"]) expect(code.includes(banned), banned).toBe(false);
+  });
+});
+
+describe("playing on an open floor", () => {
+  /** An open climb with one player, and a way to run the clock. */
+  const climb = (seed = 7, floorNo = 1, cls: "crusader" | "wizard" = "crusader") => {
+    const w = new World(seed, floorNo, 0, true);
+    const p = w.addPlayer("p0", "P0", cls);
+    let ms = 0;
+    const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); };
+    step(2);
+    return { w, p, step, any: w as any };
+  };
+
+  it("an open climb is nine floors in three levels, and its last floor is as hard as the old tower's fifteenth", () => {
+    for (const [floorNo, level, kind] of [[1, 1, "cave"], [3, 1, "cave"], [4, 2, "maze"], [7, 3, "palace"], [9, 3, "palace"]] as const) {
+      const t = climb(3, floorNo), full = t.w.full() as any;
+      expect(full.lvl).toBe(level); expect(full.last).toBe(9); expect(full.open).toBe(1);
+      expect(t.w.floor.open!.theme).toBe(kind);
+    }
+    expect(climb(3, 9).any.depth).toBe(14);
+    expect(climb(3, 1).any.depth).toBe(0);
+    // The old tower is as it was.
+    const old = new World(3, 15, 0);
+    expect((old as any).depth).toBe(14); expect((old.full() as any).last).toBe(15); expect(old.packs.length).toBe(0);
+  });
+
+  it("packs wait all over the map, none near the way in, and five of them are led by an elite with a chest", () => {
+    for (const floorNo of [1, 4, 7]) {
+      const t = climb(11, floorNo), f = t.w.floor;
+      expect(t.w.packs.length).toBeGreaterThanOrEqual(16);
+      for (const a of t.w.packs) {
+        expect(Math.hypot(a.x - f.spawn.x, a.y - f.spawn.y)).toBeGreaterThan(8);
+        expect(f.solid[Math.floor(a.x) + Math.floor(a.y) * MAP_W]).toBe(0);
+        for (const b of t.w.packs) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(OPEN.apart);
+      }
+      expect(t.w.packs.filter((a) => a.loot).map((a) => a.loot).sort()).toEqual([...OPEN.leaders].sort());
+    }
+  });
+
+  it("nothing stands on the map until the party comes near; a pack then stands idle until it sees someone, and all of it comes at once", () => {
+    const t = climb();
+    t.step(20);
+    expect(t.w.enemies.length).toBe(0);
+    const pack = t.w.packs[0];
+    // Within waking distance but far out of sight.
+    t.p.x = pack.x - 20; t.p.y = pack.y;
+    const safe = t.w.floor.solid[Math.floor(t.p.x) + Math.floor(t.p.y) * MAP_W] === 0;
+    t.step(6);
+    const mine = t.w.enemies.filter((e: any) => e.pack === pack.id);
+    expect(mine.length).toBeGreaterThanOrEqual(2);
+    expect(mine.every((e: any) => e.idle)).toBe(true);
+    const where = mine.map((e: any) => [e.x, e.y]);
+    t.step(20);
+    if (safe) expect(mine.map((e: any) => [e.x, e.y])).toEqual(where);
+    // Standing among them.
+    t.p.x = pack.x; t.p.y = pack.y; t.p.hp = t.p.maxHp = 1e6;
+    t.step(3);
+    expect(mine.every((e: any) => !e.idle)).toBe(true);
+  });
+
+  it("an enemy far from every player is asleep: it does not act and browsers are not told about it; left behind, it gives up and mends", () => {
+    const t = climb();
+    const pack = t.w.packs[0];
+    t.p.x = pack.x; t.p.y = pack.y; t.p.hp = t.p.maxHp = 1e6;
+    t.step(8);
+    const mine = t.w.enemies.filter((e: any) => e.pack === pack.id);
+    expect((t.w.common(0) as any).e.length).toBe(t.w.enemies.filter((e: any) => !e.asleep).length);
+    mine[0].hp = 1;
+    // The player is gone, back to the way in.
+    t.p.x = t.w.floor.spawn.x; t.p.y = t.w.floor.spawn.y;
+    t.step(4);
+    expect(mine.every((e: any) => e.asleep || e.idle)).toBe(true);
+    expect(mine[0].hp).toBe(mine[0].maxHp);
+    const far = t.w.enemies.filter((e: any) => e.asleep).length;
+    expect(far).toBeGreaterThan(0);
+    expect((t.w.common(0) as any).e.length).toBe(t.w.enemies.length - far);
+  });
+
+  it("a pack's leader leaves its chest where it falls, and the pack is worth experience to the party", () => {
+    const t = climb();
+    const pack = t.w.packs.find((a) => a.loot)!;
+    t.p.x = pack.x; t.p.y = pack.y; t.p.hp = t.p.maxHp = 1e6;
+    t.step(8);
+    const mine = t.w.enemies.filter((e: any) => e.pack === pack.id), head = mine.find((e: any) => e.loot)!;
+    expect(head.elite!.length).toBe(1);
+    const xp = t.w.xp;
+    for (const e of mine) t.any.killEnemy(e, t.p);
+    expect(t.any.chests.map((c: any) => c.kind)).toEqual([pack.loot]);
+    expect(t.w.xp + (t.w.partyLevel - 1) * 40).toBeGreaterThanOrEqual(xp + OPEN.xp - 0.01);
+  });
+
+  it("the lift at the way out goes up a floor, the ninth floor ends the climb, and a saved climb comes back open with its met packs still met", () => {
+    const t = climb(5, 8);
+    t.p.x = t.w.floor.spawn.x; t.p.y = t.w.floor.spawn.y;
+    const pack = t.w.packs[0];
+    pack.met = true;
+    const back = World.load(JSON.parse(JSON.stringify(t.w.save())));
+    expect(back.open).toBe(true);
+    expect(back.packs[0].met).toBe(true);
+    expect(back.packs.filter((a) => a.met).length).toBe(1);
+    const lift = () => { t.p.x = t.w.floor.elevator.x; t.p.y = t.w.floor.elevator.y; t.step(Math.ceil(1 / TICK) + 3); };
+    lift();
+    expect(t.w.floorNo).toBe(9);
+    expect(t.w.over).toBeFalsy();
+    lift();
+    expect(t.w.over).toBe("won");
   });
 });

@@ -11,8 +11,12 @@ export const CELL_W = 34;
 export const CELL_H = 28;
 /** Cells along each side of the floor. */
 export const GRID = 5;
-export const MAP_W = CELL_W * GRID;
-export const MAP_H = CELL_H * GRID;
+/**
+ * The size of every floor's grid of tiles. The room-by-room floors fill the top left 170 by 140 of it (five cells each
+ * way); the open maps of the rebuilt tower (maps.ts) use all of it.
+ */
+export const MAP_W = 200;
+export const MAP_H = 160;
 
 export type RoomKind = "entrance" | "combat" | "chest" | "elevator" | "boss" | "reward" | "peddler" | "shrine" | "slots" | "hidden" | "quest";
 
@@ -81,6 +85,11 @@ export interface Floor {
   quest: { x: number; y: number; room: number } | null;
   /** A hidden room behind a cracked wall, with a chest in the middle. On some floors from the second up. */
   hidden: { x: number; y: number; room: number } | null;
+  /**
+   * Set on an open map of the rebuilt tower (see maps.ts): its kind, its named places and the shortest route through
+   * it. Such a floor has one "room", the whole map, and no doors.
+   */
+  open?: { theme: "cave" | "maze" | "palace"; areas: { id: number; x: number; y: number; r: number; kind: string }[]; path: number[] };
 }
 
 /** How often a floor that can have a shrine has one, and how often a floor from the second up has a fork. */

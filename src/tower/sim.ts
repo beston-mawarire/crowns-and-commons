@@ -9,7 +9,8 @@
 //  - an enemy's attack is judged against the player's last reported position, and a roll
 //    the player saw succeed, succeeds.
 
-import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
+import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, MAP_H, MAP_W, type Floor, type Room } from "./floor";
+import { openAsFloor, walkFrom, FLOORS_PER_LEVEL, OPEN_FLOORS } from "./maps";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
 import { type Card, type StatId, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
@@ -578,6 +579,14 @@ interface Enemy {
   pushUntil: number;
   moved: boolean;
   st: Status;
+  /**
+   * On an open floor: the pack it belongs to; whether it has yet to notice the party; whether it is too far from
+   * every player to matter this tick; and the chest it leaves when it dies.
+   */
+  pack?: number;
+  idle?: boolean;
+  asleep?: boolean;
+  loot?: RewardKind;
   /** An elite's traits; `champion` marks the one that guards a chest. */
   elite?: EliteTrait[];
   champion?: boolean;
@@ -673,12 +682,32 @@ export const HIDDEN = { reach: 4, gold: 20, goldPerFloor: 6 };
 export const PAR = { base: 45, fight: 40, boss: 80, gold: 15, goldPerFloor: 3 };
 /** The par time for a floor: brisk play without dawdling beats it. */
 export function parFor(f: Floor): number {
+  // An open map: a minute, the walk through it at an easy pace, and four minutes of fighting.
+  if (f.open) return Math.round(60 + f.open.path.length / 3 + 240);
   return PAR.base + PAR.fight * f.rooms.filter((r) => r.kind === "combat").length + (f.boss ? PAR.boss : 0);
 }
+/**
+ * Open floors (the rebuilt tower: see maps.ts and docs/OPEN_MAPS.md). Packs of enemies wait about the map. A pack
+ * is put down when a player first comes within `wake` tiles of its place; its enemies stand idle until one of them
+ * sees a player within `aggro` (or is hurt), then the whole pack comes. An enemy more than `wake` from every player
+ * is asleep: it does nothing and browsers are not told about it. An enemy with no player within `chase` gives up.
+ * `packs` is how many places a floor of each kind has, each at least `apart` tiles from the next and `fromStart`
+ * steps from the way in. A pack is `size` enemies for one player, more for a party, and is worth `xp` to the party.
+ * `leaders` of them are led by an elite that leaves a chest: these kinds, in this order. `elite` is how often any
+ * other pack has an elite at its head. `field` is how far, in steps, enemies can find their way round walls.
+ */
+export const OPEN = {
+  wake: 30, aggro: 9, close: 4, chase: 22, field: 44,
+  packs: { cave: 22, maze: 26, palace: 26 }, apart: 13, fromStart: 26, size: [3, 5], xp: 3,
+  leaders: ["gear", "sigil", "gear", "arms", "gold"] as RewardKind[], elite: 0.12,
+};
 /** Room states sent to browsers: 0 untouched, 1 fight under way, 2 cleared, 3 sealed until the boss is dead. */
 export type RoomState = 0 | 1 | 2 | 3;
 
 export interface Save {
+  /** An open-map run, and the packs already met on its present floor. */
+  open?: boolean;
+  packsMet?: number[];
   seed: number;
   floor: number;
   ms0: number;
@@ -770,9 +799,13 @@ export class World {
   /** What this floor's shrine offers. */
   offers: Offer[] = [];
 
-  constructor(public seed: number, floorNo = 1, public ms0 = 0) {
+  /** On an open floor: where the packs wait, and which have been met. */
+  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind }[] = [];
+
+  /** `open` makes this a climb of the rebuilt tower: nine floors of open maps (caves, a labyrinth, palace halls). */
+  constructor(public seed: number, floorNo = 1, public ms0 = 0, public open = false) {
     this.floorNo = floorNo;
-    this.floor = makeFloor(seed, floorNo);
+    this.floor = open ? openAsFloor(seed, floorNo) : makeFloor(seed, floorNo);
     this.rng = rng32(mix(seed, 977, floorNo));
     this.loadFloor([]);
     this.newFloor = false;
@@ -844,7 +877,11 @@ export class World {
   }
 
   private get solo() { return this.players.size === 1; }
-  private get level() { return Math.floor((this.floorNo - 1) / 5) + 1; }
+  private get level() { return Math.floor((this.floorNo - 1) / (this.open ? FLOORS_PER_LEVEL : 5)) + 1; }
+  /** How many of the old tower's floors up this floor is, for how strong its enemies are: an open tower's nine floors span the same fifteen. */
+  private get depth() { return this.open ? ((this.floorNo - 1) * (LAST_FLOOR - 1)) / (OPEN_FLOORS - 1) : this.floorNo - 1; }
+  /** The floor the climb ends on. */
+  get lastFloor() { return this.open ? OPEN_FLOORS : LAST_FLOOR; }
   /** The enemies of the level this floor is on. */
   private get foes() { return LEVEL_FOES[Math.min(LEVEL_FOES.length, this.level) - 1]; }
   private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
@@ -2115,6 +2152,8 @@ export class World {
     this.cancelTelegraphs(e);
     this.enemies.splice(i, 1);
     if (by) by.stats.kills++;
+    // On an open floor, a pack's leader leaves a chest where it falls.
+    if (e.loot) { const chest = { id: this.nextId++, room: e.room, x: e.x, y: e.y, kind: e.loot, opened: [] as string[] }; this.chests.push(chest); this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: e.loot }); }
     // The hunter's tusks come from elites and champions.
     if (by && (e.elite || e.champion) && this.run.hunter === 1 && this.run.tusks < QUEST.hunter.tusks) { this.run.tusks++; this.events.push({ k: "tusk", n: this.run.tusks, need: QUEST.hunter.tusks }); this.events.push(this.questEvent()); }
     this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type) });
@@ -2275,13 +2314,14 @@ export class World {
     this.time += TICK;
     if (Math.round(this.time / TICK) % 5 === 0) this.fields.clear();
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
+    if (this.open && Math.round(this.time / TICK) % 5 === 0) this.meetPacks();
     this.stepPlayers();
     this.stepRooms();
     this.stepEnemies();
     this.stepTelegraphs();
     this.stepZones();
     for (const s of [...this.shots]) this.flyShot(s, TICK);
-    this.history.push({ ms: nowMs, pos: new Map(this.enemies.map((e) => [e.id, [e.x, e.y]])) });
+    this.history.push({ ms: nowMs, pos: new Map(this.enemies.filter((e) => !e.asleep).map((e) => [e.id, [e.x, e.y]])) });
     if (this.history.length > 10) this.history.shift();
     const all = [...this.players.values()];
     if (all.length && all.every((p) => p.state !== "alive")) this.over = "dead";
@@ -2650,7 +2690,7 @@ export class World {
       if (o.room !== e.room || Math.hypot(o.x - e.x, o.y - e.y) > B.r + ENEMIES[o.type].r) continue;
       if (this.isProp(o)) { this.timers.push({ at: this.time + B.chain, run: () => this.popBarrel(o, by) }); continue; }
       if (frost) { if (!o.boss) { o.st.chill = 0; o.st.frozenUntil = this.time + B.freeze; } }
-      else if (owner) this.hitEnemy(o, B.dmg * HP_PER_FLOOR ** (this.floorNo - 1) * this.shatter(o), owner, 1, true);
+      else if (owner) this.hitEnemy(o, B.dmg * HP_PER_FLOOR ** this.depth * this.shatter(o), owner, 1, true);
     }
     for (const p of this.players.values()) {
       if (!this.inPlay(p) || Math.hypot(p.x - e.x, p.y - e.y) > B.r) continue;
@@ -2947,9 +2987,9 @@ export class World {
 
   private scaleHp(type: EnemyType) {
     const def = ENEMIES[type];
-    return Math.round(def.hp * HP_PER_FLOOR ** (this.floorNo - 1) * (def.boss ? BOSS_HP_BY_PLAYERS : HP_BY_PLAYERS)[this.partySize - 1]);
+    return Math.round(def.hp * HP_PER_FLOOR ** this.depth * (def.boss ? BOSS_HP_BY_PLAYERS : HP_BY_PLAYERS)[this.partySize - 1]);
   }
-  private scaleDmg(base: number) { return base * DMG_ALL * DMG_PER_FLOOR ** (this.floorNo - 1); }
+  private scaleDmg(base: number) { return base * DMG_ALL * DMG_PER_FLOOR ** this.depth; }
   /** How long an enemy's warning shows: shorter for elites and champions, shorter still for quick enemies. */
   private warnOf(e: Enemy) {
     const base = ENEMIES[e.type].warn * (e.elite || e.champion ? ELITE.warn : 1);
@@ -2993,7 +3033,7 @@ export class World {
     }
     const cur = e.target ? this.players.get(e.target) : null;
     if (cur && this.inPlay(cur) && this.time < e.retarget) return cur;
-    const options = [...this.players.values()].filter((p) => this.inPlay(p));
+    const options = [...this.players.values()].filter((p) => this.inPlay(p) && (!this.open || e.boss || Math.hypot(p.x - e.x, p.y - e.y) <= OPEN.chase));
     if (!options.length) return null;
     const weights = options.map((p) => {
       const near = Math.hypot(p.x - e.x, p.y - e.y) < 4 ? 2 : 1;
@@ -3017,7 +3057,10 @@ export class World {
     const sx = Math.min(room.w - 1, Math.max(0, gx - room.x)), sy = Math.min(room.h - 1, Math.max(0, gy - room.y));
     const queue = [sx + sy * room.w];
     d[queue[0]] = 0;
+    // On an open floor the "room" is the whole map, so the search stops a fixed number of steps out.
+    const reach = this.open ? OPEN.field : 32767;
     for (let q = 0; q < queue.length; q++) {
+      if (d[queue[q]] >= reach) continue;
       const cx = queue[q] % room.w, cy = Math.floor(queue[q] / room.w);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + dx, ny = cy + dy;
@@ -3083,8 +3126,17 @@ export class World {
   private stepEnemies() {
     for (const e of [...this.enemies]) {
       if (this.isProp(e)) continue;
+      if (this.open) {
+        // Too far from everyone: asleep. Not yet noticed anyone: idle, until a player is seen close by or it is hurt.
+        let near = 1e9, seen = false;
+        for (const p of this.players.values()) { if (!this.inPlay(p)) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < near) near = d; if (e.idle && d <= OPEN.aggro && (d <= OPEN.close || clearLine(this.floor, this.shut, e.x, e.y, p.x, p.y))) seen = true; }
+        e.asleep = near > OPEN.wake;
+        if (e.asleep) { if (!e.boss) { e.idle = true; e.hp = e.maxHp; } continue; }
+        if (e.idle && (seen || e.hp < e.maxHp)) this.rouse(e.pack);
+      }
       this.stepStatus(e);
       if (!this.enemies.includes(e)) continue;
+      if (e.idle) continue;
       const def = ENEMIES[e.type];
       e.moved = false;
       if (e.type === "rift") { this.stepRift(e); continue; }
@@ -3108,7 +3160,8 @@ export class World {
       if (e.runner) { this.flee(e); continue; }
       if (e.sieger && this.gnaw(e)) continue;
       const t = this.chooseTarget(e);
-      if (!t) continue;
+      // On an open floor, an enemy with nobody left in reach gives up and waits to be found again.
+      if (!t) { if (this.open && !e.boss) { e.idle = true; e.hp = e.maxHp; } continue; }
       const dx = t.x - e.x, dy = t.y - e.y, dist = Math.hypot(dx, dy);
       e.face = Math.atan2(dy, dx);
       if (e.boss) { this.stepBoss(e, t, dist); continue; }
@@ -3137,6 +3190,7 @@ export class World {
     // Enemies do not stack on top of each other.
     for (let i = 0; i < this.enemies.length; i++) for (let j = i + 1; j < this.enemies.length; j++) {
       const a = this.enemies[i], b = this.enemies[j];
+      if (a.asleep || b.asleep) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = ENEMIES[a.type].r + ENEMIES[b.type].r;
       if (d >= min || a.state === "dash" || b.state === "dash") continue;
       const ux = d > 0.01 ? dx / d : 1, uy = d > 0.01 ? dy / d : 0, push = (min - d) / 2;
@@ -3509,7 +3563,7 @@ export class World {
     const bonus = won ? PAR.gold + PAR.goldPerFloor * this.floorNo : 0;
     if (won) { this.pars++; for (const p of this.players.values()) p.gold += bonus; }
     this.lastPar = { secs, par, won: won ? 1 : 0, gold: bonus };
-    if (this.floorNo >= LAST_FLOOR) { this.over = "won"; return; }
+    if (this.floorNo >= this.lastFloor) { this.over = "won"; return; }
     this.floorNo++;
     this.quest = null; this.questChosen = false; this.escort = null;
     // The oath and the wager are judged on reaching the floor they named.
@@ -3525,7 +3579,7 @@ export class World {
         this.events.push({ k: "faith", won: 1 });
       }
     }
-    this.floor = makeFloor(this.seed, this.floorNo);
+    this.floor = this.open ? openAsFloor(this.seed, this.floorNo) : makeFloor(this.seed, this.floorNo);
     this.loadFloor([]);
     let slot = 0;
     for (const p of this.players.values()) {
@@ -3575,7 +3629,65 @@ export class World {
     this.enemies = []; this.telegraphs = []; this.zones = []; this.traps = []; this.shots = []; this.timers = [];
     this.locked.clear(); this.waves.clear(); this.fields.clear(); this.history = [];
     this.refreshShut();
+    this.placePacks();
     this.newFloor = true;
+  }
+
+  // ---------------------------------------------------------------- open floors
+
+  /** Choose where this open floor's packs wait: one in each named place, the rest scattered, none near the way in. */
+  private placePacks() {
+    this.packs = [];
+    const f = this.floor;
+    if (!f.open) return;
+    const r = rng32(mix(this.seed, 8282, this.floorNo));
+    const steps = walkFrom(f.solid, Math.floor(f.spawn.x), Math.floor(f.spawn.y));
+    const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && Math.hypot(x + 0.5 - f.elevator.x, y + 0.5 - f.elevator.y) >= 6 && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
+    const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
+    for (const a of f.open.areas) if (a.kind !== "start" && fits(a.x, a.y)) add(a.x, a.y);
+    for (let tries = 0; tries < 6000 && this.packs.length < OPEN.packs[f.open.theme]; tries++) {
+      const x = int(r, 4, MAP_W - 5), y = int(r, 4, MAP_H - 5);
+      // Room to stand: open floor all round.
+      let clear = true;
+      for (let oy = -1; oy <= 1 && clear; oy++) for (let ox = -1; ox <= 1; ox++) if (f.solid[x + ox + (y + oy) * MAP_W]) { clear = false; break; }
+      if (clear && fits(x, y)) add(x, y);
+    }
+    // Some packs are led by an elite that leaves a chest: the ones deepest in, so they are worth the walk.
+    const deep = [...this.packs].sort((a, b) => steps[Math.floor(b.x) + Math.floor(b.y) * MAP_W] - steps[Math.floor(a.x) + Math.floor(a.y) * MAP_W] || a.id - b.id);
+    OPEN.leaders.forEach((kind, i) => { const at = deep[Math.min(deep.length - 1, i * 3 + int(r, 0, 2))]; if (at && !at.loot) at.loot = kind; });
+  }
+
+  /** Put down the packs a player has come near. Their enemies stand idle until they notice someone. */
+  private meetPacks() {
+    const here = [...this.players.values()].filter((p) => this.inPlay(p));
+    if (!here.length) return;
+    for (const pack of this.packs) {
+      if (pack.met || !here.some((p) => Math.hypot(p.x - pack.x, p.y - pack.y) <= OPEN.wake)) continue;
+      pack.met = true;
+      const F = this.foes, count = Math.max(2, Math.round(int(this.rng, OPEN.size[0], OPEN.size[1]) * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1]));
+      const made: Enemy[] = [], f = this.floor;
+      const put = (type: EnemyType, elite?: EliteTrait[]) => {
+        // Somewhere to stand near the pack's place: a few tries, then the place itself.
+        let x = pack.x, y = pack.y;
+        for (let i = 0; i < 8; i++) { const tx = pack.x + (this.rng() - 0.5) * 6, ty = pack.y + (this.rng() - 0.5) * 6; if (!touches(f, this.shut, tx, ty, 0.5) && clearLine(f, this.shut, pack.x, pack.y, tx, ty)) { x = tx; y = ty; break; } }
+        const e = this.spawnEnemy(type, x, y, 0, elite);
+        e.pack = pack.id; e.idle = true; e.state = "chase";
+        made.push(e);
+        return e;
+      };
+      const leads = !!pack.loot || this.rng() < OPEN.elite;
+      if (leads) { const head = put(this.rng() < 0.5 ? F.charge : F.lunge, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
+      for (let i = leads ? 1 : 0; i < count; i++) {
+        const roll = this.rng();
+        if (roll < 0.36) put(F.lunge); else if (roll < 0.52) put(F.charge); else if (roll < 0.68) put(F.cast); else if (roll < 0.84) put(F.big); else { put(F.small); put(F.small); }
+      }
+      for (const e of made) e.xp = OPEN.xp / made.length;
+    }
+  }
+
+  /** A pack has noticed the party: every enemy in it comes. */
+  private rouse(pack: number | undefined) {
+    for (const e of this.enemies) if (e.pack === pack && e.idle) { e.idle = false; e.ready = this.time + 0.4 + this.rng() * 0.6; }
   }
 
   // ---------------------------------------------------------------- what browsers are sent
@@ -3584,7 +3696,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: LAST_FLOOR, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -3612,7 +3724,7 @@ export class World {
         p.state === "downed" ? round2(p.revive / DOWN.revive) : 0, p.state === "downed" ? Math.ceil(p.bleedLeft) : 0,
         p.chan ? (p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
       ]),
-      e: this.enemies.map((e) => [
+      e: this.enemies.filter((e) => !e.asleep).map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
         (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
       ]),
@@ -3647,6 +3759,7 @@ export class World {
 
   save(): Save {
     return {
+      open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
       seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
@@ -3658,8 +3771,10 @@ export class World {
 
   /** Pick a run up again after the server lost its memory: same floor, cleared rooms stay cleared, everyone at the start. */
   static load(s: Save): World {
-    const w = new World(s.seed, s.floor, s.ms0);
+    const w = new World(s.seed, s.floor, s.ms0, !!s.open);
     w.loadFloor(s.cleared);
+    // Packs already met are not met again: what was left of them is gone.
+    for (const p of w.packs) if (s.packsMet?.includes(p.id)) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
     w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0;
     w.run = { ...noQuestRun(), ...(s.run ?? {}) }; w.quest = s.quest ?? null; w.questChosen = !!s.questChosen; w.escort = s.escort ? { ...s.escort, room: -1 } : null;
