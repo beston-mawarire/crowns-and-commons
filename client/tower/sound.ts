@@ -223,3 +223,48 @@ export function strike(kind: number, big = false, volume = 0.5) {
   else if (kind === 2) { hiss("bandpass", 1500, 0.04, 0.7); tone("sine", 260, 110, 0.1, 0.6); }
   else { tone("sine", 1320, 990, 0.14, 0.3); tone("sine", 1980, 1760, 0.1, 0.18); hiss("highpass", 5000, 0.05, 0.25); }
 }
+
+/** A footstep: a soft, short knock of low noise. Left and right feet sit a little apart in pitch. */
+export function footstep(left: boolean) {
+  if (!ctx || muted) return;
+  const now = ctx.currentTime, len = Math.floor(ctx.sampleRate * 0.045), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  n.buffer = buf; f.type = "lowpass"; f.frequency.value = left ? 520 : 640; g.gain.value = 0.16 * loud.sound;
+  n.connect(f).connect(g).connect(ctx.destination); n.start(now);
+}
+
+const lastFoe: Record<string, number> = {};
+/**
+ * The sound of an enemy's attack: a swipe (a lunge or a sweep landing), a rush (a charge), a blast (a circle going off),
+ * a beam (a lancer's line), a bolt or an orb let fly, a thud (a jumper landing). Each at most once every 60 milliseconds.
+ */
+export function foe(kind: "swipe" | "rush" | "blast" | "beam" | "bolt" | "orb" | "thud" | "none", volume = 0.35) {
+  if (!ctx || muted || kind === "none") return;
+  const now = ctx.currentTime;
+  if (now - (lastFoe[kind] ?? 0) < 0.06) return;
+  lastFoe[kind] = now;
+  const out = ctx.createGain();
+  out.gain.value = volume * loud.sound;
+  out.connect(ctx.destination);
+  const tone = (type: OscillatorType, f0: number, f1: number, secs: number, level: number) => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(f1, now + secs);
+    g.gain.setValueAtTime(level, now); g.gain.exponentialRampToValueAtTime(0.001, now + secs);
+    o.connect(g).connect(out); o.start(now); o.stop(now + secs + 0.02);
+  };
+  const hiss = (type: BiquadFilterType, f0: number, f1: number, secs: number, level: number) => {
+    const len = Math.floor(ctx!.sampleRate * secs), buf = ctx!.createBuffer(1, len, ctx!.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / len);
+    const n = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
+    n.buffer = buf; f.type = type; f.frequency.setValueAtTime(f0, now); f.frequency.exponentialRampToValueAtTime(f1, now + secs); g.gain.value = level;
+    n.connect(f).connect(g).connect(out); n.start(now);
+  };
+  if (kind === "swipe") hiss("bandpass", 900, 2600, 0.14, 0.8);
+  else if (kind === "rush") { hiss("lowpass", 300, 900, 0.3, 0.8); tone("sawtooth", 70, 110, 0.3, 0.25); }
+  else if (kind === "blast") { tone("sine", 120, 40, 0.3, 0.9); hiss("lowpass", 1400, 200, 0.22, 0.6); }
+  else if (kind === "beam") { tone("sawtooth", 880, 220, 0.28, 0.3); tone("square", 1760, 440, 0.2, 0.12); hiss("highpass", 4000, 2000, 0.2, 0.25); }
+  else if (kind === "bolt") { hiss("bandpass", 2400, 900, 0.09, 0.7); tone("triangle", 700, 300, 0.08, 0.3); }
+  else if (kind === "orb") { tone("sine", 220, 330, 0.4, 0.35); tone("sine", 333, 495, 0.4, 0.18); }
+  else { tone("sine", 100, 36, 0.22, 1.0); hiss("lowpass", 700, 150, 0.14, 0.6); }
+}

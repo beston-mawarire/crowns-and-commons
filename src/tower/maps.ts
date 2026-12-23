@@ -477,7 +477,7 @@ const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 /** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
 export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
 /** How far the special places of a floor keep from the way in, the way out and each other. */
-export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6 };
+export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55 };
 /** Is this the last floor of its level, where the boss waits? */
 export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
 
@@ -609,6 +609,25 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   const eventKind = (["challenge", "hold", "crystal", "ring", "cursed"] as const)[int(r, 0, 4)];
   // Someone with a quest, on some floors from the second up. Not on a boss's floor.
   const quest = !bossFloor && floorNo > 1 && r() < PLACES.quest ? take(any()) : null;
+  const wells: { x: number; y: number; kind: "hp" | "mp" }[] = [];
+  for (const kind of ["hp", "mp"] as const) { const at = r() < PLACES.well ? take(any()) : null; if (at) wells.push({ x: at.x, y: at.y, kind }); }
+  // A jump point in the general area of each corner: the open ground nearest a spot a little in from the corner.
+  const jumps: ({ x: number; y: number } | null)[] = [];
+  for (let c = 0; c < 4; c++) {
+    const cx = c % 2 ? m.w - PLACES.corner : PLACES.corner, cy = c < 2 ? PLACES.corner : m.h - PLACES.corner;
+    let best: { x: number; y: number } | null = null, bestD = PLACES.cornerReach;
+    for (let y = 3; y < m.h - 3; y++) for (let x = 3; x < m.w - 3; x++) {
+      const d = far(x - cx, y - cy);
+      if (d >= bestD || steps[x + y * m.w] < 0 || (hall && x >= hall.x - 3 && y >= hall.y - 3 && x < hall.x + hall.w + 3 && y < hall.y + hall.h + 3)) continue;
+      let clear = true;
+      for (let oy = -1; oy <= 1 && clear; oy++) for (let ox = -1; ox <= 1; ox++) if (solid[x + ox + (y + oy) * m.w]) { clear = false; break; }
+      if (clear && taken.every((t) => far(t.x - x, t.y - y) >= 6)) { best = { x, y }; bestD = d; }
+    }
+    if (best) taken.push(best);
+    jumps.push(best ? { x: best.x + 0.5, y: best.y + 0.5 } : null);
+  }
+  // A jump point with nothing in the opposite corner leads nowhere: leave it out.
+  for (let c = 0; c < 4; c++) if (!jumps[3 - c]) jumps[c] = null;
   const shrine = r() < PLACES.shrine ? take(any()) : null;
   const slots = r() < PLACES.slots ? take(any()) : null;
   if (shop?.kind === "entrance") {
@@ -640,6 +659,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

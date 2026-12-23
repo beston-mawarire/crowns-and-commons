@@ -102,7 +102,7 @@ describe("playing on an open floor", () => {
       for (const a of t.w.packs) {
         expect(Math.hypot(a.x - f.spawn.x, a.y - f.spawn.y)).toBeGreaterThan(8);
         expect(f.solid[Math.floor(a.x) + Math.floor(a.y) * MAP_W]).toBe(0);
-        for (const b of t.w.packs) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(OPEN.apart);
+        for (const b of t.w.packs) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(OPEN.apartBy[f.open!.theme]);
       }
       expect(t.w.packs.filter((a) => a.loot).map((a) => a.loot).sort()).toEqual([...OPEN.leaders].sort());
     }
@@ -111,8 +111,9 @@ describe("playing on an open floor", () => {
   it("nothing stands on the map until the party comes near; a pack then stands idle until it sees someone, and all of it comes at once", () => {
     const t = climb();
     t.step(20);
-    expect(t.w.enemies.length).toBe(0);
-    const pack = t.w.packs[0];
+    // Whatever is already near enough to stand there is standing idle.
+    expect(t.w.enemies.every((e: any) => e.idle)).toBe(true);
+    const pack = [...t.w.packs].filter((a) => !a.met).sort((a, b) => Math.hypot(b.x - t.p.x, b.y - t.p.y) - Math.hypot(a.x - t.p.x, a.y - t.p.y))[0];
     // Within waking distance but far out of sight.
     t.p.x = pack.x - 20; t.p.y = pack.y;
     const safe = t.w.floor.solid[Math.floor(t.p.x) + Math.floor(t.p.y) * MAP_W] === 0;
@@ -565,5 +566,51 @@ describe("playing on an open floor", () => {
     expect(t.w.goalMet).toBe(true);
     t.w.dev("p0", "floor", "99");
     expect(t.w.floorNo).toBe(7);
+  });
+
+  it("pools, jump points and gold: a pool fills you and gives a potion once; a jump point takes you to the opposite corner; gold can be handed over", () => {
+    let wells = 0, pads = 0;
+    for (let seed = 1; seed <= 30; seed++) for (const floorNo of [2, 5, 8]) {
+      const t = climb(seed, floorNo), open = t.w.floor.open!;
+      const walk = walkFrom(t.w.floor.solid, Math.floor(t.w.floor.spawn.x), Math.floor(t.w.floor.spawn.y));
+      for (let c = 0; c < 4; c++) {
+        const j = open.jumps[c];
+        expect(!!j).toBe(!!open.jumps[3 - c]);
+        if (!j) continue;
+        pads++;
+        expect(walk[Math.floor(j.x) + Math.floor(j.y) * MAP_W]).toBeGreaterThanOrEqual(0);
+        // In its own quarter of the map.
+        expect(j.x < MAP_W / 2).toBe(c % 2 === 0); expect(j.y < 80).toBe(c < 2);
+      }
+      if (open.wells.length && wells < 4) {
+        wells++;
+        const w = open.wells[0];
+        t.p.hp = 1; t.p.mana = 0; t.p.potions = 0; t.p.manaPots = 0;
+        t.p.x = w.x + 1; t.p.y = w.y;
+        t.w.act("p0");
+        if (w.kind === "hp") { expect(t.p.hp).toBe(t.p.maxHp); expect(t.p.potions).toBe(1); } else { expect(t.p.mana).toBeGreaterThan(50); expect(t.p.manaPots).toBe(1); }
+        t.p.hp = 1; t.p.mana = 0;
+        t.w.act("p0");
+        expect(t.p.potions + t.p.manaPots).toBe(1);
+        expect(w.kind === "hp" ? t.p.hp : t.p.mana).toBeLessThan(5);
+      }
+      if (seed === 1) {
+        const from = open.jumps.findIndex((j) => !!j);
+        if (from >= 0) {
+          const a = open.jumps[from]!, b = open.jumps[3 - from]!;
+          t.p.x = a.x; t.p.y = a.y; t.step(2);
+          for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p);
+          t.w.act("p0");
+          expect(Math.hypot(t.p.x - b.x, t.p.y - b.y)).toBeLessThan(2);
+        }
+      }
+    }
+    expect(wells).toBeGreaterThan(0); expect(pads).toBeGreaterThan(200);
+    const t = climb(3, 2), q = t.w.addPlayer("p1", "P1", "monk");
+    t.p.gold = 100; q.gold = 5;
+    t.w.giveGold("p0", "p1", 60);
+    expect([t.p.gold, q.gold]).toEqual([40, 65]);
+    t.w.giveGold("p0", "p1", 999); t.w.giveGold("p0", "p0", 10); t.w.giveGold("p0", "p1", -5);
+    expect([t.p.gold, q.gold]).toEqual([40, 65]);
   });
 });

@@ -282,6 +282,43 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
   }
   // Later levels wash the same stone in their own colour: cold blue for the crypt, ember red for the crown.
   if (wash) { g.globalCompositeOperation = "source-atop"; g.fillStyle = wash; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = "source-over"; }
+  if (theme === "palace") {
+    // A palace is furnished: a rug in the middle of each room, urns along the walls, and torches that give a mild, steady light.
+    for (const a of f.open!.areas) {
+      if (a.kind !== "room") continue;
+      const x0 = a.x - 3, y0 = a.y - 2, w = 7, h = 5;
+      let open = true;
+      for (let y = y0; y < y0 + h && open; y++) for (let x = x0; x < x0 + w; x++) if (!isFloor(x, y)) { open = false; break; }
+      if (!open) continue;
+      g.fillStyle = "#274a7a"; g.fillRect(x0 * T, y0 * T, w * T, h * T);
+      g.strokeStyle = "#e0b24a"; g.lineWidth = 2; g.strokeRect(x0 * T + 3, y0 * T + 3, w * T - 6, h * T - 6);
+      g.strokeStyle = "#3d6aa6"; g.lineWidth = 1; g.strokeRect(x0 * T + 8, y0 * T + 8, w * T - 16, h * T - 16);
+      g.fillStyle = "#e0b24a"; g.beginPath(); g.moveTo(a.x * T + 8, a.y * T - 8); g.lineTo(a.x * T + 20, a.y * T + 8); g.lineTo(a.x * T + 8, a.y * T + 24); g.lineTo(a.x * T - 4, a.y * T + 8); g.closePath(); g.fill();
+    }
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+      if (!isFace(x, y) || !isFace(x - 1, y) || !isFace(x + 1, y)) continue;
+      if (x % 6 === 0 && isFloor(x, y + 1)) {
+        // An urn standing against the wall.
+        const ux = x * T + 8, uy = (y + 1) * T + 6;
+        g.fillStyle = "rgba(0, 0, 0, 0.25)"; g.beginPath(); g.ellipse(ux, uy + 5, 6, 2, 0, 0, 7); g.fill();
+        g.fillStyle = "#b5683c"; g.beginPath(); g.ellipse(ux, uy, 5, 6, 0, 0, 7); g.fill();
+        g.fillStyle = "#8a4a28"; g.fillRect(ux - 3, uy - 8, 6, 3);
+        g.fillStyle = "#e0b24a"; g.fillRect(ux - 5, uy - 1, 10, 1);
+      }
+      if (x % 6 === 5) {
+        // A torch in a bracket, and the pool of light it throws on the floor below.
+        const tx = x * T + 8, ty = y * T + 5;
+        g.globalCompositeOperation = "lighter";
+        const light = g.createRadialGradient(tx, ty + 14, 2, tx, ty + 14, T * 3.2);
+        light.addColorStop(0, "rgba(255, 190, 110, 0.30)"); light.addColorStop(1, "rgba(255, 190, 110, 0)");
+        g.fillStyle = light; g.fillRect(tx - T * 3.2, ty + 14 - T * 3.2, T * 6.4, T * 6.4);
+        g.globalCompositeOperation = "source-over";
+        g.fillStyle = "#3b2a2a"; g.fillRect(tx - 1, ty, 2, 8); g.fillRect(tx - 3, ty + 7, 6, 2);
+        g.fillStyle = "#ff9a2e"; g.beginPath(); g.moveTo(tx - 3, ty); g.quadraticCurveTo(tx, ty - 9, tx + 3, ty); g.closePath(); g.fill();
+        g.fillStyle = "#ffe9a8"; g.beginPath(); g.moveTo(tx - 1.5, ty); g.quadraticCurveTo(tx, ty - 5, tx + 1.5, ty); g.closePath(); g.fill();
+      }
+    }
+  }
   return c;
 }
 

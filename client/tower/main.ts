@@ -8,7 +8,7 @@ import { OPEN, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { punch, strike, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -71,6 +71,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "swampy", r: 0.42, zoom: 1.05, two: false, tint: "#ffd23a" },
   { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
 ];
+const boltsHeard = new Set<number>();
+let lastStep = 0, stepFoot = 0;
 /** Jumps under way: where the jumper took off, where it will land, and when it leaves the ground and lands (browser time). */
 const jumps = new Map<number, { x0: number; y0: number; x1: number; y1: number; up: number; land: number }>();
 /** Colours of what enemies shoot: bolt, orb, shard. */
@@ -218,6 +220,8 @@ const S = {
   sigils: [] as string[],
   /** Reforges taken at the forge, and how many times each. */
   forges: {} as Forges,
+  /** Pools I have drunk from on this run, as "floor:pool". */
+  wells: [] as string[],
   st: null as Stats | null,
   pending: [] as Pending[],
   picking: false,
@@ -464,11 +468,17 @@ function onSnapshot(m: any) {
   const c = m.c;
   // The character being escorted: drawn easing toward where the server last put them.
   if (c.q) S.escort = { x: c.q[0], y: c.q[1], hp: c.q[2], sit: !!c.q[3], sx: S.escort?.sx ?? c.q[0], sy: S.escort?.sy ?? c.q[1] }; else S.escort = null;
+  // A shot not seen before has just been let fly: it has a sound of its own.
+  for (const bt of (c.b ?? []) as number[][]) if (!boltsHeard.has(bt[0])) { boltsHeard.add(bt[0]); if (boltsHeard.size > 600) boltsHeard.clear(); if (Math.hypot(bt[1] - S.x, bt[2] - S.y) < 14) foe(bt[5] === 1 ? "orb" : "bolt", 0.3); }
   S.bolts = c.b ?? []; S.boltsAt = performance.now();
   const snap: Snap = { ms: c.ms, p: new Map(c.p.map((r: PRow) => [r[0], r])), e: new Map(c.e.map((r: ERow) => [r[0], r])), ev: [], el: c.el, done: false };
   for (const ev of c.ev) {
     // Warnings, doors and shots are shown at once. Hits wait until the picture catches up with them.
-    if (ev.k === "tg") { S.tgs.set(ev.id, ev); if (ev.s !== "portal") sfx("warn", 0.12, 1.6); }
+    if (ev.k === "tg") {
+      S.tgs.set(ev.id, ev); if (ev.s !== "portal") sfx("warn", 0.12, 1.6);
+      // The sound of the attack itself, when it lands: a swipe for a cone, a rush for a line, a blast for a circle.
+      if (ev.s !== "portal" && Math.hypot(ev.x - S.x, ev.y - S.y) < 14) setTimeout(() => { if (S.floor) foe(ev.s === "cone" ? "swipe" : ev.s === "line" ? (ev.w < 0.5 ? "none" : ev.w < 1.2 ? "beam" : "rush") : "blast", 0.35); }, ev.dur * 1000);
+    }
     else if (ev.k === "tgx") S.tgs.delete(ev.id);
     else if (ev.k === "zone") S.zones.set(ev.id, ev);
     else if (ev.k === "pulse") { const z = S.zones.get(ev.id); if (z) z.pulse = performance.now(); }
@@ -544,12 +554,16 @@ function onSnapshot(m: any) {
       if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
       else if (ev.st === 1 && was.st === 0) { banner(ev.kind === "crystal" ? "Guard the crystal" : "Hold the circle"); sfx("door", 0.7); }
       else if (ev.st === 2 && was.st !== 2) { banner(ev.lost ? "The crystal is broken" : ev.kind === "cursed" ? "Cursed: you take more damage on this floor" : waves ? "Challenge won" : ev.kind === "crystal" ? "The crystal held" : "The circle is held"); }
+    } else if (ev.k === "well") {
+      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: ev.kd === "hp" ? "#ff6b7d" : "#6fb4ff" });
+      emit(SPARK, ev.x, ev.y, 14, ev.kd === "hp" ? "#ffb3bd" : "#bfe0ff", { z: 0.4, up: 2.5, life: 0.8, speed: 1.5 });
+      if (ev.id === S.me) { sfx("loot", 0.7, 1.4); toast(ev.kd === "hp" ? "Your health is full, and you have a potion more." : "Your mana is full, and you have a mana potion more."); }
     } else if (ev.k === "jump") {
       const t = performance.now();
       jumps.set(ev.e, { x0: 0, y0: 0, x1: ev.x, y1: ev.y, up: t + (ev.d - LEAP.air) * 1000, land: t + ev.d * 1000 });
       synth("blink", 0.2);
     } else if (ev.k === "boltx") { emit(SPARK, ev.x, ev.y, 5, BOLT_COLOUR[ev.c] ?? "#fff", { z: 0.5, speed: 3 }); }
-    else if (ev.k === "leap") { emit(DUST, ev.x, ev.y, 10, "#cdbfa8", { z: 0.1, speed: 3 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 6) jolt(3, 0); }
+    else if (ev.k === "leap") { if (Math.hypot(ev.x - S.x, ev.y - S.y) < 14) foe("thud", 0.5); emit(DUST, ev.x, ev.y, 10, "#cdbfa8", { z: 0.1, speed: 3 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 6) jolt(3, 0); }
     else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
     else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
     else if (ev.k === "recall") {
@@ -608,7 +622,8 @@ function onSnapshot(m: any) {
       else if (ev.k === "ups") { S.ups = ev.ups; if (S.bag) renderBag(); }
       else if (ev.k === "spin") S.slot = { reels: ev.reels, t0: performance.now(), text: ev.text, win: ev.win };
       else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
-      else if (ev.k === "gear") { S.forges = ev.forges ?? {}; S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
+      else if (ev.k === "wells") S.wells = ev.list;
+      else if (ev.k === "gear") { S.forges = ev.forges ?? {}; S.wells = ev.wells ?? S.wells; S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
       else if (ev.k === "pending") {
         S.pending = ev.list;
         // Opening a chest shows what is inside at once.
@@ -955,6 +970,8 @@ const GUIDE: [string, string][] = [
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
   ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
+  ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
+  ["Giving gold", "With friends, open your gear with I and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
   ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
@@ -1352,10 +1369,12 @@ function renderBag() {
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   ${Object.keys(S.forges).length ? `<h3>Reforges</h3><p class="note">${(Object.keys(S.forges) as ReforgeId[]).map((id) => `${REFORGES[id].name}${S.forges[id]! > 1 ? " ×" + S.forges[id] : ""}`).join(", ")}.</p>` : ""}
+  ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>` : ""}
   <h3>Party level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" ? "coins" : "loot", 0.6, 1.2); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag .givegold button")) b.onclick = () => { send({ t: "give", to: b.dataset.to, n: b.dataset.n === "all" ? S.you?.gold ?? 0 : +b.dataset.n! }); sfx("coins", 0.7); setTimeout(() => { if (S.bag) renderBag(); }, 250); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
 }
 
@@ -1549,6 +1568,8 @@ function loop(now: number) {
       const v = CLASSES[S.cls].speed * (S.you?.spd ?? 1) * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
+      // Footsteps: left, right, a little apart in pitch.
+      if (S.moving && state === 0 && performance.now() - lastStep > 290 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
     }
     // If a door shut on top of us, the server will move us; do not fight it.
     if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
@@ -1988,7 +2009,7 @@ function openDev() {
     <label>Level <select data-a="lvl">${opt(["1", "2", "3"])}</select><button data-c="lvl">Go to its first floor</button></label>
     <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
     <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
-    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest"])}</select><button data-c="at">Go</button></label>
+    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump"])}</select><button data-c="at">Go</button></label>
     <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button></p>
     <small>Press \` to close. Anyone in the room can use this.</small>`;
   $("#game").append(el);
@@ -2089,6 +2110,32 @@ function drawGoals(f: Floor, now: number) {
       for (const [ox, oy] of [[-3, -1.6], [3, -1.6], [-3, 1.6], [3, 1.6]]) brazier(v.x + ox, v.y + oy, S.vaultDone ? "#9a8f80" : "#ff5a3c", now);
     }
   }
+  f.open.wells.forEach((w, i) => {
+    // A pool: a stone basin of red or blue water. Pale once you have drunk from it.
+    const [x, y] = toScreen(w.x, w.y);
+    if (x < -px * 4 || y < -px * 4 || x > canvas.width + px * 4 || y > canvas.height + px * 4) return;
+    const used = S.wells.includes(`${S.floorNo}:${i}`), water = used ? "#8a8296" : w.kind === "hp" ? "#e2455a" : "#3f8cff";
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
+    ctx.beginPath(); ctx.arc(0, 0, px * 1.5, 0, 7); ctx.fillStyle = "#8f7566"; ctx.fill(); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#2b1d3a"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, px * 1.15, 0, 7); ctx.fillStyle = water; ctx.fill(); ctx.stroke();
+    if (!used) { ctx.beginPath(); ctx.arc(px * 0.3 * Math.sin(now / 900), -px * 0.2, px * (0.35 + 0.25 * ((now / 1200) % 1)), 0, 7); ctx.strokeStyle = "rgba(255, 255, 255, 0.5)"; ctx.lineWidth = scale; ctx.stroke(); }
+    ctx.restore();
+    if (!used) { glow(w.x, w.y, 2.2, water, 0.4); if (Math.random() < 0.08) emit(SPARK, w.x + (Math.random() - 0.5) * 1.6, w.y, 1, w.kind === "hp" ? "#ffb3bd" : "#bfe0ff", { z: 0.2, up: 1.4, life: 0.9, speed: 0.2 }); }
+  });
+  f.open.jumps.forEach((j) => {
+    // A jump point: a ring of teal runes between two short posts.
+    if (!j) return;
+    const [x, y] = toScreen(j.x, j.y);
+    if (x < -px * 4 || y < -px * 4 || x > canvas.width + px * 4 || y > canvas.height + px * 4) return;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
+    ctx.lineWidth = scale * 2; ctx.strokeStyle = "#3fe0c5";
+    ctx.beginPath(); ctx.arc(0, 0, px * 1.3, 0, 7); ctx.stroke();
+    ctx.setLineDash([scale * 5, scale * 5]); ctx.lineDashOffset = now / 60; ctx.beginPath(); ctx.arc(0, 0, px * 0.85, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    for (let k = 0; k < 4; k++) { const an = now / 1500 + (k * Math.PI) / 2; ctx.beginPath(); ctx.moveTo(Math.cos(an) * px * 0.3, Math.sin(an) * px * 0.3); ctx.lineTo(Math.cos(an) * px * 0.85, Math.sin(an) * px * 0.85); ctx.stroke(); }
+    ctx.restore();
+    post(j.x - 1.5, j.y, "#3fe0c5"); post(j.x + 1.5, j.y, "#3fe0c5");
+    glow(j.x, j.y, 2, "#3fe0c5", 0.3 + 0.08 * Math.sin(now / 300));
+  });
   const site = f.open.event;
   // An event's stones, posts and plinth stay where they are once it is over.
   if (site) {
@@ -3069,6 +3116,8 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (f.open!.vault && !S.vaultDone && known(f.open!.vault.x, f.open!.vault.y)) mark(f.open!.vault.x, f.open!.vault.y, "☠", "#d94b3d");
   if (f.open!.event && S.event.st !== 2 && known(f.open!.event.x, f.open!.event.y)) mark(f.open!.event.x, f.open!.event.y, "★", "#f2b33d");
   if (f.quest && S.quest && !S.quest.done && !S.quest.failed && known(f.quest.x, f.quest.y)) mark(f.quest.x, f.quest.y, "?", "#4faa55");
+  f.open!.wells.forEach((w, i) => { if (known(w.x, w.y) && !S.wells.includes(`${S.floorNo}:${i}`)) mark(w.x, w.y, "●", w.kind === "hp" ? "#e2455a" : "#3f8cff"); });
+  for (const j of f.open!.jumps) if (j && known(j.x, j.y)) mark(j.x, j.y, "⇄", "#3fe0c5");
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
@@ -3286,6 +3335,11 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     : site.kind === "crystal" ? `Press F to begin. Keep the crystal whole for ${OPEN.event.guard} seconds for a chest.`
     : site.kind === "cursed" ? "Press F to open the cursed chest: rich gear, but you take more damage for the rest of the floor"
     : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
+  if (f.open && (!text || text.startsWith("Press F to see"))) {
+    const wi = f.open.wells.findIndex((w) => Math.hypot(w.x - S.x, w.y - S.y) <= 2.2);
+    if (wi >= 0 && !S.wells.includes(`${S.floorNo}:${wi}`)) text = f.open.wells[wi].kind === "hp" ? "Press F to drink: full health and a health potion" : "Press F to drink: full mana and a mana potion";
+    else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
+  }
   const spot = nearGoal();
   if (spot >= 0 && (!text || text.startsWith("Press F to see"))) text = S.goal.kind === "levers" ? "Press F to pull the lever" : "Press F to break the seal. Its guards will come.";
   if (f.open && near(f.elevator, 2.4) && !liftOpen()) text = f.boss ? "The lift wakes when the boss is dead." : `The lift is shut. ${goalLine()}`;

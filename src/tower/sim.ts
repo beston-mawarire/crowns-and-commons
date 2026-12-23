@@ -559,6 +559,8 @@ export interface Player {
   rollBuff: number;
   rollBuffAt: number;
   fastUntil: number;
+  /** Pools drunk from on this run, as "floor:pool". */
+  wells: string[];
   /** Reforges taken at the forge, and how many times each; a count of swings for Thunderclap. */
   forges: Forges;
   forgeSwings: number;
@@ -762,7 +764,7 @@ export function parFor(f: Floor): number {
  */
 export const OPEN = {
   wake: 30, aggro: 9, close: 4, chase: 22, field: 44,
-  packs: { cave: 22, maze: 26, palace: 26 }, apart: 13, fromStart: 26, size: [5, 8], xp: 3,
+  packs: { cave: 22, maze: 38, palace: 34 }, apart: 13, apartBy: { cave: 13, maze: 10, palace: 10 }, fromStart: 26, size: [5, 8], xp: 3,
   leaders: ["gear", "sigil", "gear", "forge", "gold"] as RewardKind[], elite: 0.12,
   /** Packs keep this far from the shop, shrine, slot machine and seals. */
   clearOf: 9,
@@ -833,7 +835,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -945,7 +947,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1066,7 +1068,7 @@ export class World {
     p.maxHp = max;
     p.hp = Math.min(p.hp, max);
     p.mana = Math.min(p.mana, this.manaOf(p));
-    this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag, forges: p.forges });
+    this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag, forges: p.forges, wells: p.wells });
     this.events.push({ k: "look", id: p.id, w: looksOf(p.gear), jet: p.powers.has("dragonBreath") ? 1 : 0 });
   }
 
@@ -1380,7 +1382,7 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
-    if (this.goalUse(p) || this.eventUse(p)) return;
+    if (this.goalUse(p) || this.eventUse(p) || this.wellUse(p) || this.jumpUse(p)) return;
     // Gear a friend put down: take it, and leave what you wore in that slot in its place.
     const drop = this.drops.find((d) => Math.hypot(p.x - d.x, p.y - d.y) <= DROP_REACH);
     if (drop && !this.locked.size) {
@@ -3956,9 +3958,9 @@ export class World {
     this.goal = f.open.goals.length ? { kind, spots: f.open.goals.map((g) => ({ x: g.x, y: g.y, state: 0 })) } : null;
     this.liftFound = false; this.vaultDone = false;
     this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
-    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    const quiet = [f.shop, f.shrine, f.slots, f.quest, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
-      && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
+      && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) >= OPEN.apartBy[f.open!.theme]);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
     // A champion's vault: a champion and its pack, and a champion's chest when it falls.
     if (f.open.vault) this.packs.push({ id: this.packs.length, x: f.open.vault.x, y: f.open.vault.y, met: false, loot: "champion", vault: true });
@@ -4065,7 +4067,7 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "quest" ? f.quest : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
   }
@@ -4146,6 +4148,45 @@ export class World {
       v.next = this.time + OPEN.event.every;
       this.eventGang(Math.max(2, Math.round(OPEN.event.gang * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), false);
     }
+  }
+
+  /** Drink from a pool: full health or mana and one potion of its kind. Once for each player at each pool. */
+  private wellUse(p: Player): boolean {
+    const wells = this.floor.open?.wells ?? [];
+    const i = wells.findIndex((w) => Math.hypot(w.x - p.x, w.y - p.y) <= OPEN.goal.reach);
+    if (i < 0) return false;
+    const key = `${this.floorNo}:${i}`;
+    if (p.wells.includes(key)) return void this.tell(p.id, { k: "shop", ok: 0, text: "You have already drunk here." }), true;
+    p.wells.push(key);
+    if (wells[i].kind === "hp") { p.hp = p.maxHp; p.potions = Math.min(POTION.max, p.potions + 1); }
+    else { p.mana = this.manaOf(p); p.manaPots = Math.min(POTION.max, p.manaPots + 1); }
+    this.events.push({ k: "well", id: p.id, i, x: round2(wells[i].x), y: round2(wells[i].y), kd: wells[i].kind });
+    this.tell(p.id, { k: "wells", list: p.wells });
+    return true;
+  }
+
+  /** Step on a jump point (the use key): to the one in the opposite corner. Not with enemies after you. */
+  private jumpUse(p: Player): boolean {
+    const jumps = this.floor.open?.jumps ?? [];
+    const i = jumps.findIndex((j) => !!j && Math.hypot(j.x - p.x, j.y - p.y) <= OPEN.goal.reach);
+    const to = i >= 0 ? jumps[3 - i] : null;
+    if (!to) return false;
+    if (this.locked.size || this.enemies.some((e) => !e.idle && !e.asleep && !this.isProp(e) && Math.hypot(e.x - p.x, e.y - p.y) <= OPEN.chase)) return void this.tell(p.id, { k: "shop", ok: 0, text: "Not while enemies are after you." }), true;
+    this.events.push({ k: "recall", id: p.id, x: round2(p.x), y: round2(p.y), tx: round2(to.x), ty: round2(to.y) });
+    this.teleport(p, to.x + 1.2, to.y);
+    if (touches(this.floor, this.shut, p.x, p.y, 0.4)) this.teleport(p, to.x, to.y);
+    return true;
+  }
+
+  /** One player hands gold to another. */
+  giveGold(id: string, to: string, n: number) {
+    const p = this.players.get(id), o = this.players.get(to);
+    n = Math.floor(n);
+    if (!p || !o || p === o || p.state === "ghost" || !(n > 0) || n > p.gold) return;
+    p.gold -= n; o.gold += n;
+    this.tell(id, { k: "shop", ok: 1, text: `You gave ${o.name} ${n} gold.` });
+    this.tell(to, { k: "shop", ok: 1, text: `${p.name} gave you ${n} gold.` });
+    this.dirty = true;
   }
 
   /** Is the floor's goal done (always, where there is none)? */
@@ -4298,7 +4339,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -4323,7 +4364,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) };
+      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? [];
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

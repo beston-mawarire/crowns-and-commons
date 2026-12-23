@@ -195,6 +195,21 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
   piece you wear, as it used to.
 - **Known:** the swing's picture on screen is not yet wider or longer for Wide Arc and Long Reach; the blow itself is.
 
+## Pools, jump points, gold, sounds, a furnished palace (23 December 2026, late)
+
+- **Pools** (`open.wells`): each floor has a 30% chance of a health pool and a 30% chance of a mana pool. F fills that
+  bar and gives one potion of its kind; once for each player at each pool (`Player.wells`).
+- **Jump points** (`open.jumps`): a ring of teal runes on open ground near each corner (about 24 tiles in). F takes you
+  to the one in the opposite corner, unless a boss fight is on or an awake enemy is within 22 tiles. A corner with no
+  ground within reach has none, and then neither has its opposite.
+- **Giving gold:** on the gear screen (I), 10, 50 or all to any other player, from anywhere (`World.giveGold`).
+- **More packs:** the labyrinth has 38 (was 26) and the palace 34 (was 26), and they may stand 10 tiles apart there (13
+  in the caves).
+- **Sounds made in the browser:** footsteps for your own character; a swipe, a rush, a blast or a beam when an enemy's
+  attack lands; a bolt or an orb being let fly; a thud when a jumper lands.
+- **The palace is furnished:** torches along the walls, each with a steady pool of light on the floor; urns against
+  the walls; a blue rug in the middle of each room.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

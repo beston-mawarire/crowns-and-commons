@@ -389,3 +389,8 @@ button.lootcard:hover .choose { background: #ffd062; }
 #dev button:hover { background: #1b84e6; }
 #dev p { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 #dev small { opacity: .7; }
+
+/* Give gold, on the gear screen. */
+.givegold { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.givegold span { display: inline-flex; align-items: center; gap: 6px; }
+.givegold .btn { padding: 2px 10px; font-size: 14px; }

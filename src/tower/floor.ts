@@ -97,6 +97,10 @@ export interface Floor {
     gate: { x: number; y: number };
     /** A champion's vault: a champion and its pack guard a champion's chest. On some floors without a boss. */
     vault: { x: number; y: number } | null;
+    /** Rare pools: one of health, one of mana. Each player may drink once from each: it fills them up and gives a potion. */
+    wells: { x: number; y: number; kind: "hp" | "mp" }[];
+    /** Jump points, one near each corner of the map (0 top left, 1 top right, 2 bottom left, 3 bottom right). Each takes you to the one in the opposite corner; null where a corner has no ground. */
+    jumps: ({ x: number; y: number } | null)[];
     /** An event on the map, started with the use key: a challenge stone (three waves) or a circle to hold. On some floors without a boss. */
     event: { x: number; y: number; kind: "challenge" | "hold" | "crystal" | "ring" | "cursed" } | null;
   };
