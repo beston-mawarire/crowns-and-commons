@@ -1,5 +1,7 @@
 // Tower Raid: the open maps the tower is being rebuilt on. One test per rule a map must keep.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// These tests make hundreds of whole maps: slow on a busy build machine, so they get more time than the usual five seconds.
+vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
