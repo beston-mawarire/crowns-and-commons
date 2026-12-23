@@ -470,16 +470,170 @@ export function mapHash(m: OpenMap): number {
  * An open map dressed as a floor the game can play on: one room that is the whole map, no doors, the players'
  * starting place at the way in and the lift at the way out.
  */
+/** The boss's hall on the last floor of each level: its size inside, the rock kept around it, and how far its door tunnel may run. */
+/** Straight-line distance. The square root is exact to the last bit everywhere, which Math.hypot need not be. */
+const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
+
+/** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
+export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
+/** How far the special places of a floor keep from the way in, the way out and each other. */
+export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4 };
+/** Is this the last floor of its level, where the boss waits? */
+export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
+
+/**
+ * Cut the boss's hall out of solid rock as near the way out as it fits, and join it to the map by a short tunnel with a
+ * door. Returns null when no rock is free (the checks in the tests make sure that does not happen).
+ */
+function carveArena(g: Uint8Array, exit: { x: number; y: number }, start: { x: number; y: number }) {
+  const { w, h, rock, tunnel } = ARENA;
+  type Spot = { ax: number; ay: number; side: number; len: number; score: number; lost: number };
+  const spots: Spot[] = [];
+  for (let ay = rock + 1; ay + h + rock < H - 1; ay += 2) for (let ax = rock + 1; ax + w + rock < W - 1; ax += 2) {
+    const cx = ax + w / 2, cy = ay + h / 2;
+    if (Math.abs(cx - exit.x) + Math.abs(cy - exit.y) > ARENA.near || far(cx - start.x, cy - start.y) < ARENA.fromStart) continue;
+    // Solid rock is best. Where there is none, the hall is built over part of the map: the less of it, the better.
+    let lost = 0;
+    for (let y = ay - rock; y < ay + h + rock; y++) for (let x = ax - rock; x < ax + w + rock; x++) if (!g[at(x, y)]) lost++;
+    // A door in the middle of each side; the tunnel runs straight out until it meets open floor three tiles wide.
+    for (let side = 0; side < 4; side++) {
+      const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
+      const mx = side === 1 ? ax + w : side === 3 ? ax - 1 : Math.floor(cx), my = side === 0 ? ay - 1 : side === 2 ? ay + h : Math.floor(cy);
+      for (let len = rock; len <= tunnel; len++) {
+        const x = mx + dx * len, y = my + dy * len;
+        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) break;
+        let open = true;
+        for (let k = -1; k <= 1; k++) if (g[at(x + (dx ? 0 : k), y + (dy ? 0 : k))]) open = false;
+        if (!open) continue;
+        spots.push({ ax, ay, side, len, lost, score: lost * 0.5 + Math.abs(x - exit.x) + Math.abs(y - exit.y) + len });
+        break;
+      }
+    }
+  }
+  spots.sort((a, b) => a.score - b.score || a.ay - b.ay || a.ax - b.ax || a.side - b.side);
+  let best: Spot | null = null;
+  for (const sp of spots.slice(0, 60)) {
+    if (!sp.lost) { best = sp; break; }
+    // Built over the map: the rest of the map must still hang together, and the tunnel must still reach it.
+    const trial = Uint8Array.from(g);
+    for (let y = sp.ay - rock; y < sp.ay + h + rock; y++) for (let x = sp.ax - rock; x < sp.ax + w + rock; x++) trial[at(x, y)] = 1;
+    const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][sp.side];
+    const mx = sp.side === 1 ? sp.ax + w : sp.side === 3 ? sp.ax - 1 : Math.floor(sp.ax + w / 2), my = sp.side === 0 ? sp.ay - 1 : sp.side === 2 ? sp.ay + h : Math.floor(sp.ay + h / 2);
+    const reach = walkFrom(trial, start.x, start.y);
+    if (reach[at(mx + dx * sp.len, my + dy * sp.len)] < 0) continue;
+    let cut = 0;
+    for (let i = 0; i < W * H; i++) if (!trial[i] && reach[i] < 0) cut++;
+    if (cut > ARENA.cut) continue;
+    // Small pockets left with no way in are closed up.
+    for (let i = 0; i < W * H; i++) g[i] = trial[i] || reach[i] < 0 ? 1 : 0;
+    best = sp;
+    break;
+  }
+  if (!best) return null;
+  const { ax, ay, side, len } = best;
+  const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
+  const mx = side === 1 ? ax + w : side === 3 ? ax - 1 : Math.floor(ax + w / 2), my = side === 0 ? ay - 1 : side === 2 ? ay + h : Math.floor(ay + h / 2);
+  for (let y = ay; y < ay + h; y++) for (let x = ax; x < ax + w; x++) g[at(x, y)] = 0;
+  const doorTiles: number[] = [];
+  for (let n = 0; n < len; n++) for (let k = -1; k <= 1; k++) {
+    const i = at(mx + dx * n + (dx ? 0 : k), my + dy * n + (dy ? 0 : k));
+    g[i] = 0;
+    if (n === 0) doorTiles.push(i);
+  }
+  return {
+    x: ax, y: ay, w, h, doorTiles,
+    /** Just inside the door, and just outside the tunnel's far end. */
+    inside: { x: mx - dx * 2 + 0.5, y: my - dy * 2 + 0.5 }, outside: { x: mx + dx * (len + 1) + 0.5, y: my + dy * (len + 1) + 0.5 },
+    /** The far side of the hall from the door: where the lift and the boss chest stand once the boss is dead. */
+    back: { x: ax + w / 2 - dx * (w / 2 - 4) * Math.abs(dx), y: ay + h / 2 - dy * (h / 2 - 4) * Math.abs(dy) },
+  };
+}
+
+/**
+ * An open map as the game's floor: one "room" covering the whole map, with the shop, shrine, slot machine and the
+ * floor's three goal places set down in it. On the last floor of a level the boss's hall is a second room behind a door,
+ * with the lift and the boss chests inside.
+ */
 export function openAsFloor(seed: number, floorNo: number): Floor {
   const m = openFloor(seed, floorNo), tiles = m.w * m.h;
-  const region = new Int16Array(tiles).fill(-1);
-  for (let i = 0; i < tiles; i++) if (!m.solid[i]) region[i] = 0;
+  const solid = Uint8Array.from(m.solid);
+  // The boss's hall goes in first, so nothing else is set down where it will stand.
+  const bossFloor = isBossFloor(floorNo);
+  const hall = bossFloor ? carveArena(solid, m.exit, m.start) : null;
+  const r = rng32(mix(seed, 4545, floorNo));
+  const spawn = { x: m.start.x + 0.5, y: m.start.y + 0.5 };
+  const steps = walkFrom(solid, m.start.x, m.start.y);
+  // Somewhere to put things: the map's named places, and open ground picked at random.
+  const pool: { x: number; y: number }[] = m.areas.filter((a) => a.kind !== "start" && a.kind !== "exit").map((a) => ({ x: a.x, y: a.y }));
+  for (let tries = 0; tries < 4000 && pool.length < 90; tries++) {
+    const x = int(r, 5, m.w - 6), y = int(r, 5, m.h - 6);
+    let clear = true;
+    for (let oy = -2; oy <= 2 && clear; oy++) for (let ox = -2; ox <= 2; ox++) if (solid[x + ox + (y + oy) * m.w]) { clear = false; break; }
+    if (clear) pool.push({ x, y });
+  }
+  const taken: { x: number; y: number }[] = [];
+  const free = (s: { x: number; y: number }) => {
+    let clear = steps[s.x + s.y * m.w] >= PLACES.fromStart && far(s.x - m.exit.x, s.y - m.exit.y) >= PLACES.fromExit && taken.every((t) => far(t.x - s.x, t.y - s.y) >= PLACES.apart);
+    for (let oy = -1; oy <= 1 && clear; oy++) for (let ox = -1; ox <= 1; ox++) if (solid[s.x + ox + (s.y + oy) * m.w]) clear = false;
+    if (hall && s.x >= hall.x - 3 && s.y >= hall.y - 3 && s.x < hall.x + hall.w + 3 && s.y < hall.y + hall.h + 3) clear = false;
+    return clear;
+  };
+  const take = (s: { x: number; y: number } | undefined) => { if (s) taken.push(s); return s ? { x: s.x + 0.5, y: s.y + 0.5, room: 0 } : null; };
+  /** The free place that is farthest from everything already set down. */
+  const farthest = () => {
+    let best: { x: number; y: number } | undefined, bestD = -1;
+    for (const s of pool) {
+      if (!free(s)) continue;
+      let d = Math.min(far(s.x - m.start.x, s.y - m.start.y), far(s.x - m.exit.x, s.y - m.exit.y));
+      for (const t of taken) d = Math.min(d, far(t.x - s.x, t.y - s.y));
+      if (d > bestD) { bestD = d; best = s; }
+    }
+    return best;
+  };
+  const any = () => { const ok = pool.filter(free); return ok.length ? ok[int(r, 0, ok.length - 1)] : undefined; };
+
+  const goals: { x: number; y: number }[] = [];
+  if (!bossFloor) for (let i = 0; i < 3; i++) { const g = take(farthest()); if (g) goals.push({ x: g.x, y: g.y }); }
+  // The shop stands by the way in on the first floor, and halfway along the shortest route on the others.
+  let shop: Floor["shop"] = null;
+  if (floorNo === 1) shop = { x: spawn.x, y: spawn.y, room: 0, kind: "entrance" };
+  else {
+    const half = m.path[m.path.length >> 1], hx = half % m.w, hy = Math.floor(half / m.w);
+    const near = pool.filter(free).sort((a, b) => far(a.x - hx, a.y - hy) - far(b.x - hx, b.y - hy))[0];
+    const at = take(near);
+    if (at) shop = { ...at, kind: "peddler" };
+  }
+  const shrine = r() < PLACES.shrine ? take(any()) : null;
+  const slots = r() < PLACES.slots ? take(any()) : null;
+  if (shop?.kind === "entrance") {
+    // Beside the way in, on open ground.
+    for (const [ox, oy] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3], [2, 0], [0, 2]]) {
+      const x = m.start.x + ox, y = m.start.y + oy;
+      if (x > 1 && y > 1 && x < m.w - 2 && y < m.h - 2 && !solid[x + y * m.w] && !solid[x + 1 + y * m.w] && !solid[x - 1 + y * m.w]) { shop.x = x + 0.5; shop.y = y + 0.5; break; }
+    }
+  }
+
+  const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
+  const rooms: Floor["rooms"] = [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { ...spawn }, links: [], depth: 0, doors: [] }];
+  let elevator = { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 }, gate = { x: elevator.x, y: elevator.y };
+  let boss: Floor["boss"] = null, bossChest: Floor["bossChest"] = null;
+  for (let i = 0; i < tiles; i++) if (!solid[i]) region[i] = 0;
+  if (hall) {
+    for (let y = hall.y; y < hall.y + hall.h; y++) for (let x = hall.x; x < hall.x + hall.w; x++) region[x + y * m.w] = 1;
+    for (const i of hall.doorTiles) door[i] = 1;
+    const focus = { x: hall.x + hall.w / 2, y: hall.y + hall.h / 2 };
+    rooms.push({ id: 1, gx: 0, gy: 0, x: hall.x, y: hall.y, w: hall.w, h: hall.h, kind: "boss", focus, links: [0], depth: 1, doors: [{ ...hall.inside, to: 0 }] });
+    rooms[0].links.push(1); rooms[0].doors.push({ ...hall.outside, to: 1 });
+    boss = { ...focus, room: 1 };
+    elevator = { ...hall.back, room: 1 };
+    // The boss chests stand beside the lift.
+    const across = Math.abs(hall.back.x - focus.x) > 0.01;
+    bossChest = { x: hall.back.x + (across ? 0 : 5), y: hall.back.y + (across ? 5 : 0), room: 1 };
+    gate = hall.outside;
+  }
   return {
-    seed, no: floorNo, solid: m.solid, door: new Int16Array(tiles).fill(-1), region,
-    rooms: [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { x: m.start.x + 0.5, y: m.start.y + 0.5 }, links: [], depth: 0, doors: [] }],
-    corridors: [], pillars: [],
-    spawn: { x: m.start.x + 0.5, y: m.start.y + 0.5 }, elevator: { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 },
-    chest: null, shop: null, boss: null, bossChest: null, shrine: null, slots: null, fork: null, quest: null, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path },
+    seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
+    spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest: null, hidden: null,
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate },
   };
 }

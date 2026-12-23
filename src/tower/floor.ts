@@ -89,7 +89,13 @@ export interface Floor {
    * Set on an open map of the rebuilt tower (see maps.ts): its kind, its named places and the shortest route through
    * it. Such a floor has one "room", the whole map, and no doors.
    */
-  open?: { theme: "cave" | "maze" | "palace"; areas: { id: number; x: number; y: number; r: number; kind: string }[]; path: number[] };
+  open?: {
+    theme: "cave" | "maze" | "palace"; areas: { id: number; x: number; y: number; r: number; kind: string }[]; path: number[];
+    /** The three places of the floor's goal (none on a boss floor, where the boss is the goal). */
+    goals: { x: number; y: number }[];
+    /** Where a player who teleports to the way out arrives: the lift, or the door of the boss's hall. */
+    gate: { x: number; y: number };
+  };
 }
 
 /** How often a floor that can have a shrine has one, and how often a floor from the second up has a fork. */

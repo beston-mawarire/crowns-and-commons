@@ -158,20 +158,128 @@ describe("playing on an open floor", () => {
     expect(t.w.xp + (t.w.partyLevel - 1) * 40).toBeGreaterThanOrEqual(xp + OPEN.xp - 0.01);
   });
 
-  it("the lift at the way out goes up a floor, the ninth floor ends the climb, and a saved climb comes back open with its met packs still met", () => {
+  it("the lift waits for the floor's goal; the ninth floor's boss ends the climb; a saved climb comes back open with its met packs, goal and found lift", () => {
     const t = climb(5, 8);
+    t.p.hp = t.p.maxHp = 1e6;
     t.p.x = t.w.floor.spawn.x; t.p.y = t.w.floor.spawn.y;
-    const pack = t.w.packs[0];
+    const pack = t.w.packs.find((a) => a.mark === undefined)!;
     pack.met = true;
-    const back = World.load(JSON.parse(JSON.stringify(t.w.save())));
-    expect(back.open).toBe(true);
-    expect(back.packs[0].met).toBe(true);
-    expect(back.packs.filter((a) => a.met).length).toBe(1);
     const lift = () => { t.p.x = t.w.floor.elevator.x; t.p.y = t.w.floor.elevator.y; t.step(Math.ceil(1 / TICK) + 3); };
     lift();
+    expect(t.w.floorNo).toBe(8);
+    // A palace floor: three seals. Breaking one calls its guards; it is done when they are dead.
+    expect(t.w.goal!.kind).toBe("seals");
+    t.w.goal!.spots.forEach((g, i) => {
+      t.p.x = g.x; t.p.y = g.y;
+      t.w.act("p0");
+      expect(g.state).toBe(1);
+      const guards = t.w.enemies.filter((e: any) => e.mark === i);
+      expect(guards.length).toBeGreaterThanOrEqual(3);
+      for (const e of guards.slice(1)) t.any.killEnemy(e, t.p);
+      expect(g.state).toBe(1);
+      t.any.killEnemy(guards[0], t.p);
+      expect(g.state).toBe(2);
+      if (i === 0) {
+        const back = World.load(JSON.parse(JSON.stringify(t.w.save())));
+        expect(back.open).toBe(true);
+        expect(back.packs.filter((a) => a.met).map((a) => a.id)).toContain(pack.id);
+        expect(back.goal!.spots.map((x) => x.state)).toEqual([2, 0, 0]);
+      }
+    });
+    expect(t.w.goalMet).toBe(true);
+    for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p);
+    lift();
     expect(t.w.floorNo).toBe(9);
+    // The last floor of a level: no goal, a boss in a hall behind a door, the lift inside.
+    const f = t.w.floor;
+    expect(t.w.goal).toBe(null);
+    expect(f.boss!.room).toBe(1); expect(f.elevator.room).toBe(1); expect(f.rooms[1].kind).toBe("boss");
+    lift();
     expect(t.w.over).toBeFalsy();
+    const boss = () => t.w.enemies.find((e: any) => e.boss);
+    for (let i = 0; i < 200 && !boss(); i++) t.step(1);
+    expect(boss()).toBeTruthy();
+    expect(t.any.locked.has(1)).toBe(true);
+    t.any.killEnemy(boss(), t.p);
+    for (let i = 0; i < 100 && t.any.locked.size; i++) { for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p); t.step(1); }
+    expect(t.any.locked.size).toBe(0);
     lift();
     expect(t.w.over).toBe("won");
+  });
+
+  it("every floor has its goal: captains in the caves, levers in the labyrinth, seals in the palace, a boss at the top of each level", () => {
+    for (let seed = 1; seed <= 12; seed++) for (let floorNo = 1; floorNo <= 9; floorNo++) {
+      const t = climb(seed, floorNo), f = t.w.floor, open = f.open!;
+      const walk = walkFrom(f.solid, Math.floor(f.spawn.x), Math.floor(f.spawn.y));
+      const reach = (o: { x: number; y: number }) => walk[Math.floor(o.x) + Math.floor(o.y) * MAP_W];
+      expect(reach(f.elevator), `lift ${seed}/${floorNo}`).toBeGreaterThan(0);
+      for (const o of [f.shop, f.shrine, f.slots, ...open.goals]) if (o) expect(reach(o), `place ${seed}/${floorNo}`).toBeGreaterThanOrEqual(0);
+      expect(f.shop).toBeTruthy();
+      if (floorNo % 3 === 0) {
+        expect(f.boss).toBeTruthy(); expect(t.w.goal).toBe(null);
+        // The hall is closed but for its door.
+        const r = f.rooms[1];
+        for (let x = r.x - 1; x <= r.x + r.w; x++) for (const y of [r.y - 1, r.y + r.h]) if (f.door[x + y * MAP_W] < 0) expect(f.solid[x + y * MAP_W]).toBe(1);
+        for (let y = r.y - 1; y <= r.y + r.h; y++) for (const x of [r.x - 1, r.x + r.w]) if (f.door[x + y * MAP_W] < 0) expect(f.solid[x + y * MAP_W]).toBe(1);
+        expect(f.door.filter((d) => d === 1).length).toBe(3);
+      } else {
+        expect(open.goals.length).toBe(3);
+        expect(t.w.goal!.kind).toBe(floorNo < 3 ? "hunt" : floorNo < 6 ? "levers" : "seals");
+        if (floorNo < 3) expect(t.w.packs.filter((a) => a.mark !== undefined).length).toBe(3);
+      }
+    }
+  });
+
+  it("a captain is a champion; killing all three opens the lift and pays the party", () => {
+    const t = climb(9, 1);
+    t.p.hp = t.p.maxHp = 1e6;
+    const gold = t.p.gold;
+    for (const pack of t.w.packs.filter((a) => a.mark !== undefined)) {
+      t.p.x = pack.x - 3; t.p.y = pack.y;
+      t.step(8);
+      const cap = t.w.enemies.find((e: any) => e.mark === pack.mark)!;
+      expect(cap.champion).toBe(true);
+      expect(t.w.goalMet).toBe(false);
+      t.any.killEnemy(cap, t.p);
+    }
+    expect(t.w.goalMet).toBe(true);
+    expect(t.p.gold).toBeGreaterThanOrEqual(gold + OPEN.goal.gold);
+  });
+
+  it("a lever is pulled with the use key", () => {
+    const t = climb(9, 4);
+    const g = t.w.goal!.spots[0];
+    t.p.x = g.x + 1; t.p.y = g.y;
+    t.w.act("p0");
+    expect(g.state).toBe(2);
+    expect(t.w.goalMet).toBe(false);
+  });
+
+  it("once the way out is found a player can teleport to it, but not with enemies after them", () => {
+    const t = climb(9, 2);
+    t.p.hp = t.p.maxHp = 1e6;
+    const gate = t.w.floor.open!.gate, home = { ...t.w.floor.spawn };
+    t.w.recall("p0");
+    expect(Math.hypot(t.p.x - home.x, t.p.y - home.y)).toBeLessThan(2);
+    t.p.x = gate.x; t.p.y = gate.y; t.step(6);
+    expect(t.w.liftFound).toBe(true);
+    for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p);
+    // Chased: no.
+    const pack = t.w.packs.find((a) => !a.met)!;
+    t.p.x = pack.x; t.p.y = pack.y; t.step(10);
+    expect(t.w.enemies.some((e: any) => !e.idle)).toBe(true);
+    t.w.recall("p0");
+    expect(Math.hypot(t.p.x - gate.x, t.p.y - gate.y)).toBeGreaterThan(5);
+    for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p);
+    t.w.recall("p0");
+    expect(Math.hypot(t.p.x - gate.x, t.p.y - gate.y)).toBeLessThan(2);
+  });
+
+  it("a splitting elite splits when it dies on an open floor", () => {
+    const t = climb(9, 2);
+    const e = t.any.spawnEnemy(t.any.foes.lunge, t.p.x + 2, t.p.y, 0, ["splitting"]);
+    const n = t.w.enemies.length;
+    t.any.killEnemy(e, t.p);
+    expect(t.w.enemies.length).toBe(n - 1 + 2);
   });
 });

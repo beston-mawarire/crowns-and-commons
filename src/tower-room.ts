@@ -149,6 +149,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "chan") return void (m.k in ABILITY && w.channel(pid, m.k, !!m.on));
       if (m.t === "roll") return w.roll(pid);
       if (m.t === "act") return w.act(pid);
+      if (m.t === "recall") return w.recall(pid);
       if (m.t === "orb") return w.orb(pid);
       if (m.t === "herald") return w.herald(pid);
       if (m.t === "drop") return m.slot === "weapon" || m.slot === "offhand" || m.slot === "armour" ? w.drop(pid, m.slot) : undefined;

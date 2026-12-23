@@ -590,6 +590,8 @@ interface Enemy {
   /** An elite's traits; `champion` marks the one that guards a chest. */
   elite?: EliteTrait[];
   champion?: boolean;
+  /** On an open floor: the goal place this captain or seal guard belongs to. */
+  mark?: number;
   /** Experience the party gets when it dies. */
   xp?: number;
   /** Mark of Mercy: until when hitting this enemy heals the hitter. */
@@ -626,6 +628,8 @@ interface Telegraph {
   spawn?: EnemyType;
   elite?: EliteTrait[];
   champion?: boolean;
+  /** On an open floor: the goal place this captain or seal guard belongs to. */
+  mark?: number;
   runner?: "bounty" | "thief";
   /** The enemy that steps out carries no gold. */
   poor?: boolean;
@@ -698,9 +702,18 @@ export function parFor(f: Floor): number {
  */
 export const OPEN = {
   wake: 30, aggro: 9, close: 4, chase: 22, field: 44,
-  packs: { cave: 22, maze: 26, palace: 26 }, apart: 13, fromStart: 26, size: [3, 5], xp: 3,
+  packs: { cave: 22, maze: 26, palace: 26 }, apart: 13, fromStart: 26, size: [5, 8], xp: 3,
   leaders: ["gear", "sigil", "gear", "arms", "gold"] as RewardKind[], elite: 0.12,
+  /** Packs keep this far from the shop, shrine, slot machine and seals. */
+  clearOf: 9,
+  /** The way out counts as found when a player comes this near it; teleporting there needs no awake enemy within `chase`. */
+  find: 12,
+  /** The floor's goal: how near to stand to pull a lever or break a seal, the gold each player gets for finishing it (plus this much a floor), and how many enemies guard a seal (times the usual share for the party's size). */
+  goal: { reach: 2.2, gold: 20, goldPerFloor: 8, ambush: 6 },
 };
+/** What must be done on an open floor before its lift works: by the kind of map. */
+export const GOAL_KIND = { cave: "hunt", maze: "levers", palace: "seals" } as const;
+export type GoalKind = (typeof GOAL_KIND)[keyof typeof GOAL_KIND];
 /** Room states sent to browsers: 0 untouched, 1 fight under way, 2 cleared, 3 sealed until the boss is dead. */
 export type RoomState = 0 | 1 | 2 | 3;
 
@@ -708,6 +721,9 @@ export interface Save {
   /** An open-map run, and the packs already met on its present floor. */
   open?: boolean;
   packsMet?: number[];
+  /** Which of the floor's three goal places are done, and whether the way out has been found. */
+  goalDone?: number[];
+  liftFound?: boolean;
   seed: number;
   floor: number;
   ms0: number;
@@ -800,7 +816,11 @@ export class World {
   offers: Offer[] = [];
 
   /** On an open floor: where the packs wait, and which have been met. */
-  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind }[] = [];
+  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number }[] = [];
+  /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
+  goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
+  /** Has anyone found the way out of this open floor? */
+  liftFound = false;
 
   /** `open` makes this a climb of the rebuilt tower: nine floors of open maps (caves, a labyrinth, palace halls). */
   constructor(public seed: number, floorNo = 1, public ms0 = 0, public open = false) {
@@ -1216,6 +1236,7 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
+    if (this.goalUse(p)) return;
     // Gear a friend put down: take it, and leave what you wore in that slot in its place.
     const drop = this.drops.find((d) => Math.hypot(p.x - d.x, p.y - d.y) <= DROP_REACH);
     if (drop && !this.locked.size) {
@@ -1266,7 +1287,7 @@ export class World {
       const potion = this.rng() < POTION_LOOT.chance ? (this.rng() < POTION_LOOT.health ? "health" : "mana") : "";
       if (potion === "health") p.potions = Math.min(POTION.max, p.potions + 1); else if (potion) p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: potion ? `${gold} gold and a ${potion} potion` : `${gold} gold` });
-    } else if (near(f.bossChest) && !p.gotBossChest && this.roomState[f.bossChest!.room] !== 3) {
+    } else if (near(f.bossChest) && !p.gotBossChest && this.roomState[f.bossChest!.room] !== 3 && (!f.open || this.roomState[f.boss!.room] === 2)) {
       p.gotBossChest = true;
       p.gold += GOLD.bossChest;
       const health = this.rng() < POTION_LOOT.bossHealth;
@@ -2153,6 +2174,7 @@ export class World {
     this.enemies.splice(i, 1);
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
+    if (e.mark !== undefined) this.goalKill(e);
     if (e.loot) { const chest = { id: this.nextId++, room: e.room, x: e.x, y: e.y, kind: e.loot, opened: [] as string[] }; this.chests.push(chest); this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: e.loot }); }
     // The hunter's tusks come from elites and champions.
     if (by && (e.elite || e.champion) && this.run.hunter === 1 && this.run.tusks < QUEST.hunter.tusks) { this.run.tusks++; this.events.push({ k: "tusk", n: this.run.tusks, need: QUEST.hunter.tusks }); this.events.push(this.questEvent()); }
@@ -2200,11 +2222,11 @@ export class World {
         this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
       }
     }
-    if (!e.boss && this.locked.has(e.room)) {
+    if (!e.boss && (this.locked.has(e.room) || this.open)) {
       // What some enemies leave behind: a molten elite's blast, a splitting elite's brood, a volatile room's burst.
       if (e.elite?.includes("molten")) this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: ELITE.molten.r, dur: ELITE.molten.warn, dmg: this.scaleDmg(ELITE.molten.dmg), room: e.room }));
       else if (this.mods[e.room] === "volatile") this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: MODS.volatile.r, dur: MODS.volatile.warn, dmg: this.scaleDmg(MODS.volatile.dmg), room: e.room }));
-      if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) this.spawnEnemy(this.foes.small, e.x + (i ? 0.4 : -0.4), e.y, e.room);
+      if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) { const brood = this.spawnEnemy(this.foes.small, e.x + (i ? 0.4 : -0.4), e.y, e.room); brood.xp = 0; }
     }
     if (by?.powers.has("boom") && !e.boss && !this.booming) {
       // Powderkeg Plate. One blast never sets off another.
@@ -2314,7 +2336,7 @@ export class World {
     this.time += TICK;
     if (Math.round(this.time / TICK) % 5 === 0) this.fields.clear();
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
-    if (this.open && Math.round(this.time / TICK) % 5 === 0) this.meetPacks();
+    if (this.open && Math.round(this.time / TICK) % 5 === 0) { this.meetPacks(); this.findLift(); }
     this.stepPlayers();
     this.stepRooms();
     this.stepEnemies();
@@ -2503,7 +2525,7 @@ export class World {
     // The elevator leaves when everyone still standing is on it.
     const here = all.filter((p) => p.state !== "ghost" && p.conn);
     const e = f.elevator;
-    const ready = !this.locked.size && here.length > 0 && here.every((p) => p.state === "alive" && Math.hypot(p.x - e.x, p.y - e.y) <= ELEVATOR.r);
+    const ready = !this.locked.size && this.goalMet && (!f.open || !f.boss || this.roomState[f.boss.room] === 2) && here.length > 0 && here.every((p) => p.state === "alive" && Math.hypot(p.x - e.x, p.y - e.y) <= ELEVATOR.r);
     this.elevatorHeld = ready ? this.elevatorHeld + TICK : 0;
     if (this.elevatorHeld >= ELEVATOR.hold) this.nextFloor();
   }
@@ -3599,7 +3621,7 @@ export class World {
     const f = this.floor;
     this.roomState = f.rooms.map((r) => (cleared.includes(r.id) ? 2 : 0));
     // The reward room stays shut until the boss in front of it is dead.
-    this.sealed = f.boss && f.bossChest && !cleared.includes(f.boss.room) ? f.bossChest.room : -1;
+    this.sealed = !f.open && f.boss && f.bossChest && !cleared.includes(f.boss.room) ? f.bossChest.room : -1;
     // A locked secret chest: often behind a boss, now and then beside a floor's small chest.
     const lucky = rng32(mix(this.seed, 6161, this.floorNo))();
     this.secret = lucky < (f.bossChest ? SECRET_CHANCE.boss[this.level - 1] ?? 0.7 : f.chest ? SECRET_CHANCE.room : 0) ? this.secretSpot() : null;
@@ -3642,8 +3664,16 @@ export class World {
     if (!f.open) return;
     const r = rng32(mix(this.seed, 8282, this.floorNo));
     const steps = walkFrom(f.solid, Math.floor(f.spawn.x), Math.floor(f.spawn.y));
-    const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && Math.hypot(x + 0.5 - f.elevator.x, y + 0.5 - f.elevator.y) >= 6 && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
+    // The floor's goal: captains to hunt in the caves, levers in the labyrinth, seals in the palace. On a boss floor the boss is the goal.
+    const kind = GOAL_KIND[f.open.theme];
+    this.goal = f.open.goals.length ? { kind, spots: f.open.goals.map((g) => ({ x: g.x, y: g.y, state: 0 })) } : null;
+    this.liftFound = false;
+    const quiet = [f.shop, f.shrine, f.slots, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 6
+      && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
+    // A captain's pack stands on its goal place; a lever has a pack of its own guarding it.
+    if (kind !== "seals") f.open.goals.forEach((g, i) => { this.packs.push({ id: this.packs.length, x: g.x, y: g.y, met: false, mark: kind === "hunt" ? i : undefined }); });
     for (const a of f.open.areas) if (a.kind !== "start" && fits(a.x, a.y)) add(a.x, a.y);
     for (let tries = 0; tries < 6000 && this.packs.length < OPEN.packs[f.open.theme]; tries++) {
       const x = int(r, 4, MAP_W - 5), y = int(r, 4, MAP_H - 5);
@@ -3676,13 +3706,85 @@ export class World {
         return e;
       };
       const leads = !!pack.loot || this.rng() < OPEN.elite;
-      if (leads) { const head = put(this.rng() < 0.5 ? F.charge : F.lunge, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
-      for (let i = leads ? 1 : 0; i < count; i++) {
+      if (pack.mark !== undefined) {
+        // A captain: one of the three this floor's lift waits for.
+        const type = this.rng() < 0.5 ? F.charge : F.lunge, tx = pack.x, ty = pack.y;
+        const head = this.spawnEnemy(type, tx, ty, 0, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]], true);
+        head.pack = pack.id; head.idle = true; head.state = "chase"; head.mark = pack.mark; head.loot = pack.loot;
+        made.push(head);
+      } else if (leads) { const head = put(this.rng() < 0.5 ? F.charge : F.lunge, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
+      for (let i = leads || pack.mark !== undefined ? 1 : 0; i < count; i++) {
         const roll = this.rng();
         if (roll < 0.36) put(F.lunge); else if (roll < 0.52) put(F.charge); else if (roll < 0.68) put(F.cast); else if (roll < 0.84) put(F.big); else { put(F.small); put(F.small); }
       }
       for (const e of made) e.xp = OPEN.xp / made.length;
     }
+  }
+
+  /** Is the floor's goal done (always, where there is none)? */
+  get goalMet() { return !this.goal || this.goal.spots.every((g) => g.state === 2); }
+
+  private goalEvent() { return this.goal ? { k: "goal", kind: this.goal.kind, st: this.goal.spots.map((g) => g.state) } : { k: "goal", kind: "", st: [] }; }
+
+  /** One of the goal's three places is done. The last one opens the lift and pays everyone. */
+  private goalDone(i: number) {
+    const g = this.goal?.spots[i];
+    if (!g || g.state === 2) return;
+    g.state = 2;
+    if (this.goalMet) for (const p of this.players.values()) p.gold += OPEN.goal.gold + OPEN.goal.goldPerFloor * this.floorNo;
+    this.events.push(this.goalEvent());
+    this.dirty = true;
+  }
+
+  /** A captain or a seal's guard has died. */
+  private goalKill(e: Enemy) {
+    if (!this.goal || e.mark === undefined) return;
+    if (this.goal.kind === "hunt") this.goalDone(e.mark);
+    else if (!this.enemies.some((o) => o !== e && o.mark === e.mark)) this.goalDone(e.mark);
+  }
+
+  /** A player uses what is at their feet: pull a lever, or break a seal and face its guards. True if there was one. */
+  private goalUse(p: Player): boolean {
+    const goal = this.goal;
+    if (!goal || goal.kind === "hunt") return false;
+    const i = goal.spots.findIndex((g) => g.state === 0 && Math.hypot(g.x - p.x, g.y - p.y) <= OPEN.goal.reach);
+    if (i < 0) return false;
+    const g = goal.spots[i];
+    if (goal.kind === "levers") { this.goalDone(i); return true; }
+    // A seal: its guards step out of portals around it. The seal breaks when the last of them is dead.
+    g.state = 1;
+    const F = this.foes, n = Math.max(3, Math.round(OPEN.goal.ambush * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1]));
+    for (let k = 0; k < n; k++) {
+      let x = g.x, y = g.y;
+      for (let t = 0; t < 10; t++) { const a = this.rng() * 6.283, d = 2.5 + this.rng() * 3, tx = g.x + Math.cos(a) * d, ty = g.y + Math.sin(a) * d; if (!touches(this.floor, this.shut, tx, ty, 0.6) && clearLine(this.floor, this.shut, g.x, g.y, tx, ty)) { x = tx; y = ty; break; } }
+      const roll = this.rng();
+      const e = this.spawnEnemy(k === 0 ? F.charge : roll < 0.4 ? F.lunge : roll < 0.6 ? F.charge : roll < 0.8 ? F.cast : F.big, x, y, 0, k === 0 ? [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]] : undefined);
+      e.mark = i; e.pack = -1 - i; e.xp = OPEN.xp / n; e.state = "rest"; e.until = this.time + 0.9;
+    }
+    this.events.push(this.goalEvent());
+    return true;
+  }
+
+  /** The way out is found when a player comes near it. */
+  private findLift() {
+    if (this.liftFound || !this.floor.open) return;
+    const g = this.floor.open.gate;
+    for (const p of this.players.values()) if (this.inPlay(p) && Math.hypot(p.x - g.x, p.y - g.y) <= OPEN.find) { this.liftFound = true; this.events.push({ k: "lift" }); this.dirty = true; return; }
+  }
+
+  /** Teleport to the way out, once someone has found it. Not in a fight, and not with enemies after you. */
+  recall(id: string) {
+    const p = this.players.get(id), open = this.floor.open;
+    if (!p || p.state !== "alive" || !open) return;
+    const no = (text: string) => void this.tell(id, { k: "shop", ok: 0, text });
+    if (!this.liftFound) return no("Find the way out first.");
+    if (this.locked.size) return no("Not during a boss fight.");
+    if (this.enemies.some((e) => !e.idle && !e.asleep && !this.isProp(e) && Math.hypot(e.x - p.x, e.y - p.y) <= OPEN.chase)) return no("Not while enemies are after you.");
+    const n = [...this.players.keys()].indexOf(id), a = (n * Math.PI) / 2;
+    let x = open.gate.x + Math.cos(a) * 1.2, y = open.gate.y + Math.sin(a) * 1.2;
+    if (touches(this.floor, this.shut, x, y, 0.5)) { x = open.gate.x; y = open.gate.y; }
+    this.events.push({ k: "recall", id, x: round2(p.x), y: round2(p.y), tx: round2(x), ty: round2(y) });
+    this.teleport(p, x, y);
   }
 
   /** A pack has noticed the party: every enemy in it comes. */
@@ -3696,7 +3798,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -3760,6 +3862,7 @@ export class World {
   save(): Save {
     return {
       open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
+      goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined,
       seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
@@ -3774,7 +3877,10 @@ export class World {
     const w = new World(s.seed, s.floor, s.ms0, !!s.open);
     w.loadFloor(s.cleared);
     // Packs already met are not met again: what was left of them is gone.
-    for (const p of w.packs) if (s.packsMet?.includes(p.id)) p.met = true;
+    for (const i of s.goalDone ?? []) if (w.goal?.spots[i]) w.goal.spots[i].state = 2;
+    w.liftFound = !!s.liftFound;
+    // A captain not yet killed is waiting again.
+    for (const p of w.packs) if (s.packsMet?.includes(p.id) && (p.mark === undefined || w.goal?.spots[p.mark]?.state === 2)) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
     w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0;
     w.run = { ...noQuestRun(), ...(s.run ?? {}) }; w.quest = s.quest ?? null; w.questChosen = !!s.questChosen; w.escort = s.escort ? { ...s.escort, room: -1 } : null;
