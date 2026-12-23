@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { OPEN, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
@@ -216,6 +216,8 @@ const S = {
   stock: [] as { item: Item; price: number; sold: boolean }[],
   gear: {} as Partial<Record<Slot, Item>>,
   sigils: [] as string[],
+  /** Reforges taken at the forge, and how many times each. */
+  forges: {} as Forges,
   st: null as Stats | null,
   pending: [] as Pending[],
   picking: false,
@@ -606,7 +608,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "ups") { S.ups = ev.ups; if (S.bag) renderBag(); }
       else if (ev.k === "spin") S.slot = { reels: ev.reels, t0: performance.now(), text: ev.text, win: ev.win };
       else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
-      else if (ev.k === "gear") { S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
+      else if (ev.k === "gear") { S.forges = ev.forges ?? {}; S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
       else if (ev.k === "pending") {
         S.pending = ev.list;
         // Opening a chest shows what is inside at once.
@@ -948,7 +950,7 @@ const GUIDE: [string, string][] = [
   ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
   ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
   ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
-  ["The forge", "An orange chest. It makes one piece you already wear better."],
+  ["The forge", "An orange chest. Choose one of three reforges: a change to your basic attack that lasts the whole run. A Ranger or Wizard can add shots, make them go through, bounce, jump, split, come back, burst, or fly bigger and faster. A Crusader or Monk can swing wider and further, strike twice, throw a wave, shove, cause bleeding, or clap every third swing. Reforges are not weapons: they stay when you change weapon, they add to each other and to what your weapon already does, and most can be taken two or three times. With all of them taken, the forge betters a piece you wear instead."],
   ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
@@ -1285,7 +1287,7 @@ function renderPick() {
   if (!r) return openPick(false);
   const [title, colour] = sourceOf(r);
   const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, keep it in your backpack, or scrap it for gold." : "It is yours. Wear it, keep it in your backpack, or scrap it for gold.")
-    : { arms: "Choose one weapon. Each makes your basic attack in a different way. The weapon you hold goes to your backpack.", gear: "Choose one. It replaces what you wear in that slot.", forge: "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
+    : { arms: "Choose one weapon. Each makes your basic attack in a different way. The weapon you hold goes to your backpack.", gear: "Choose one. It replaces what you wear in that slot.", forge: r.cards.some((c) => c.kind === "reforge") ? "Choose one. The forge reworks your basic attack for the rest of the run. Reforges add to each other and to your weapon." : "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
   // Cards deal in once for each reward, not again after every choice.
   const deal = S.dealt !== r.id ? " deal" : "";
   S.dealt = r.id;
@@ -1296,6 +1298,11 @@ function renderPick() {
       const cls = `lootcard${deal} r${it.rarity}${it.legend2 ? " mythic" : ""}${it.rarity === 3 ? " shine" : ""}`;
       if (!r.all) return `<button class="${cls}" data-i="${i}" ${at}>${itemCard(it, true)}<span class="choose">Choose</span></button>`;
       return `<div class="${cls}" ${at}>${itemCard(it, true)}<div class="acts"><button class="btn gold" data-i="${i}">${old ? "Swap" : "Wear"}</button><div class="two"><button class="btn" data-i="${i}" data-keep="1"${S.pack.length >= BAG_SLOTS ? " disabled" : ""}>${S.pack.length >= BAG_SLOTS ? "Backpack full" : "Keep"}</button><button class="btn" data-i="${i}" data-sell="1">Scrap, ${scrapGold(it)} gold</button></div></div></div>`;
+    }
+    if (c.kind === "reforge") {
+      const def = REFORGES[c.id], have = S.forges[c.id] ?? 0;
+      return `<button class="lootcard boon${deal} r2" data-i="${i}" ${at}><header><span class="sloticon glyph">⚒</span><span>Reforge</span></header><b class="name">${def.name}</b><p class="power">${def.text}</p>
+        ${def.max > 1 ? `<span class="pips" aria-label="${have} of ${def.max} taken">${Array.from({ length: def.max }, (_, n) => `<i${n < have ? ' class="on"' : ""}></i>`).join("")}</span><small class="old">${have ? `You have this ${have === 1 ? "once" : have + " times"}. It adds up.` : "Can be taken " + def.max + " times."}</small>` : `<small class="old">Can be taken once.</small>`}<span class="choose">Choose</span></button>`;
     }
     if (c.kind === "up") {
       const have = S.ups[c.up];
@@ -1344,6 +1351,7 @@ function renderBag() {
   }).join("")}</div>
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
+  ${Object.keys(S.forges).length ? `<h3>Reforges</h3><p class="note">${(Object.keys(S.forges) as ReforgeId[]).map((id) => `${REFORGES[id].name}${S.forges[id]! > 1 ? " ×" + S.forges[id] : ""}`).join(", ")}.</p>` : ""}
   <h3>Party level ${S.xp.lv}</h3><p class="note">Abilities: +${S.ups.area * UP_STEP}% ground covered, ${S.ups.cd * UP_STEP}% faster, ${S.ups.dur * UP_STEP}% longer.</p>
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
@@ -1426,9 +1434,12 @@ function fire(k: AbilityId, ch = 0) {
   // Arrows and spells leave at once on this screen; the server's copy starts as far along.
   if (k in SHOT) {
     // A styled bow or wand: the one drawn here is the middle one (the server sends the others), as fast, far and big as the style makes it.
-    const art = k === kit()[0] ? myArt() : null, n = art?.n ?? 1, off = Math.floor((n - 1) / 2) - (n - 1) / 2;
-    const a = S.aim + (art?.angle ? off * art.angle : 0), slide = art?.side ? off * art.side : 0, speed = SHOT[k].speed * (art?.speed ?? 1);
-    S.shots.push({ id: 0, mine: true, kd: k, x: S.x - Math.sin(S.aim) * slide + Math.cos(a) * 0.4, y: S.y + Math.cos(S.aim) * slide + Math.sin(a) * 0.4, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, ms0: serverNow(), range: SHOT[k].range * (art?.range ?? 1), tint: legendTint(S.me), sz: art?.r });
+    // Reforges count too, on the basic attack: more shots, faster, bigger.
+    const basicShot = k === kit()[0], F = (id: ReforgeId) => (basicShot ? S.forges[id] ?? 0 : 0);
+    const art = basicShot ? myArt() : null, more = F("multi") * REFORGES.multi.extra, n = (art?.n ?? 1) + more, off = Math.floor((n - 1) / 2) - (n - 1) / 2;
+    const swift = 1 + F("swift") * REFORGES.swift.by, heavy = 1 + F("heavy") * REFORGES.heavy.size;
+    const a = S.aim + (art?.angle ? off * art.angle : !art?.side && more ? off * REFORGES.multi.angle : 0), slide = art?.side ? off * art.side : 0, speed = SHOT[k].speed * (art?.speed ?? 1) * swift;
+    S.shots.push({ id: 0, mine: true, kd: k, x: S.x - Math.sin(S.aim) * slide + Math.cos(a) * 0.4, y: S.y + Math.cos(S.aim) * slide + Math.sin(a) * 0.4, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, ms0: serverNow(), range: SHOT[k].range * (art?.range ?? 1) * swift, tint: legendTint(S.me), sz: art?.r || heavy > 1 ? (art?.r ?? 1) * heavy : undefined });
   }
 }
 

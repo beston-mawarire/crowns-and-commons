@@ -514,7 +514,44 @@ export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", s
 /** The colour of each kind of chest. */
 export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", arms: "#ff5fa8", gold: "#8a5a2b", secret: "#159a9a" };
 
-export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId };
+export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId } | { kind: "reforge"; id: ReforgeId };
+
+/**
+ * Reforges: what the forge does to your basic attack, for the rest of the run. They are not weapons: they stay when
+ * you change weapon, they add to whatever your weapon's style and your Legendaries already do, and most can be taken
+ * more than once (`max` times). `for` says whose basic attack: one that is shot (Ranger, Wizard) or one that is swung
+ * (Crusader, Monk). The numbers are for each time it is taken.
+ */
+export const REFORGES = {
+  multi: { for: "shot", max: 3, name: "Extra Shot", text: "Your basic attack looses one more shot. All its shots hit 20% softer.", extra: 1, dmg: 0.8, angle: 0.16 },
+  pierce: { for: "shot", max: 3, name: "Piercing", text: "Your basic shots go through one more enemy.", n: 1 },
+  bounce: { for: "shot", max: 3, name: "Ricochet", text: "Your basic shots bounce off one more wall.", n: 1 },
+  chain: { for: "shot", max: 2, name: "Chaining", text: "Your basic shots jump to one more enemy near the one they hit.", n: 1 },
+  split: { for: "shot", max: 1, name: "Splitting", text: "Your basic shots split in two when they first hit." },
+  ret: { for: "shot", max: 1, name: "Returning", text: "Your basic shots fly back to you, hitting again on the way." },
+  heavy: { for: "shot", max: 3, name: "Heavy Shot", text: "Your basic shots are a quarter bigger and hit 10% harder.", size: 0.25, dmg: 0.1 },
+  swift: { for: "shot", max: 3, name: "Swift Shot", text: "Your basic shots fly 20% faster and further.", by: 0.2 },
+  burst: { for: "shot", max: 3, name: "Bursting", text: "Your basic shots burst where they hit: 30% of their damage to every other enemy close by.", r: 1.6, dmg: 0.3 },
+  arc: { for: "melee", max: 3, name: "Wide Arc", text: "Your basic attack sweeps a fifth wider.", by: 0.2 },
+  reach: { for: "melee", max: 3, name: "Long Reach", text: "Your basic attack reaches 15% further.", by: 0.15 },
+  echo: { for: "melee", max: 3, name: "Echo Strike", text: "A moment after each basic attack, it strikes again at 35% strength.", dmg: 0.35, gap: 0.16 },
+  wave: { for: "melee", max: 3, name: "Shockwave", text: "Each basic attack throws a wave forward at 30% strength, through every enemy in its way.", dmg: 0.3 },
+  knock: { for: "melee", max: 2, name: "Driving Blow", text: "Your basic attacks knock enemies back.", push: 0.8 },
+  rend: { for: "melee", max: 3, name: "Rending", text: "Your basic attacks make enemies bleed for a quarter of the blow.", dmg: 0.25 },
+  clap: { for: "melee", max: 3, name: "Thunderclap", text: "Every third basic attack also strikes everything around you at 60% strength.", r: 2.4, dmg: 0.6, every: 3 },
+} as const;
+export type ReforgeId = keyof typeof REFORGES;
+export const REFORGE_IDS = Object.keys(REFORGES) as ReforgeId[];
+export type Forges = Partial<Record<ReforgeId, number>>;
+/** Is this class's basic attack shot or swung? */
+export const basicKind = (cls: ClassId): "shot" | "melee" => (cls === "ranger" || cls === "wizard" ? "shot" : "melee");
+/** Three reforges to choose from at the forge: ones this class can use and has not taken as often as it may. Fewer when few are left. */
+export function reforgeCards(r: Rng, cls: ClassId, have: Forges): Card[] {
+  const open = REFORGE_IDS.filter((id) => REFORGES[id].for === basicKind(cls) && (have[id] ?? 0) < REFORGES[id].max);
+  const out: Card[] = [];
+  while (out.length < 3 && open.length) out.push({ kind: "reforge", id: open.splice(Math.floor(r() * open.length), 1)[0] });
+  return out;
+}
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
 export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level" | "arms"; cards: Card[]; gold: number; chest?: number; all?: boolean; title?: string }
 

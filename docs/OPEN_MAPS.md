@@ -50,7 +50,7 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
   least 13 tiles apart and 26 steps from the start. A pack is made when a player comes within 30 tiles, stands still
   until it sees a player within 9 tiles (or is hit, or a player is within 4), chases a player up to 22 tiles, and gives
   up and heals when nobody is in reach. Enemies more than 30 tiles from every player are asleep: not moved, not sent.
-- **Leaders:** the five packs deepest in the floor have an elite leader that drops a chest (gear, sigil, gear, weapon
+- **Leaders:** the five packs deepest in the floor have an elite leader that drops a chest (gear, sigil, gear, forge; it was the weapon
   style, gold). This is the only gear on an open floor until step 3 adds shops and vaults.
 - **The way out** is the lift at the far end; it is open from the start (the floor goal comes in step 3). Floor 9 wins.
 - **The map:** the corner map shows 84 by 60 tiles around you; Tab shows the whole floor. Ground is drawn in as any
@@ -178,6 +178,22 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
   lower. The recorded hit sound is no longer used for hits.
 - The objectives list is dark with white text; the tower is a little less dim and the players' light fainter; a vault's
   braziers and an event's stones stay after it is done.
+
+## Reforges: the forge reworked (23 December 2026, late)
+
+- **A forge chest now offers three reforges** (`REFORGES` in `loot.ts`): a change to the basic attack that lasts the
+  run. They are kept on the player (`Player.forges`), not on a weapon, so they stay through weapon changes and saves.
+- **Shot (Ranger, Wizard):** Extra Shot (x3), Piercing (x3), Ricochet (x3), Chaining (x2), Splitting, Returning, Heavy
+  Shot (x3), Swift Shot (x3), Bursting (x3). **Swung (Crusader, Monk):** Wide Arc (x3), Long Reach (x3), Echo Strike
+  (x3), Shockwave (x3), Driving Blow (x2), Rending (x3), Thunderclap (x3).
+- **They add up, with each other and with what was there.** Counts (through, bounces, jumps, shots) are summed with a
+  weapon style's and a Legendary's; splitting and returning are simply on. Extra shots fan out, or stay side by side on
+  a Twin Bow. A shot that already goes through everything (Orb Staff, a thrown shield) still does. Abilities (a venom
+  arrow) are untouched. Tests cover a Fan Bow, Twin Bow, Longbow, Orb Staff and a bouncing Legendary.
+- **Where it comes from:** on open floors the fourth pack leader's chest is the forge (it was the armoury). Weapon
+  styles still turn up on Rare weapons in ordinary chests and shops. With every reforge taken, the forge betters a
+  piece you wear, as it used to.
+- **Known:** the swing's picture on screen is not yet wider or longer for Wide Arc and Long Reach; the blow itself is.
 
 ## The makers, in short
 

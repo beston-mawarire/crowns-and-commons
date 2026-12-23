@@ -13,7 +13,7 @@ import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, 
 import { openAsFloor, walkFrom, FLOORS_PER_LEVEL, OPEN_FLOORS } from "./maps";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
-import { type Card, type StatId, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { type Card, type StatId, type Forges, type ReforgeId, REFORGES, reforgeCards, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -559,6 +559,9 @@ export interface Player {
   rollBuff: number;
   rollBuffAt: number;
   fastUntil: number;
+  /** Reforges taken at the forge, and how many times each; a count of swings for Thunderclap. */
+  forges: Forges;
+  forgeSwings: number;
   /** The class's knack (see KNACK) lasts until this time; a Wizard's is spent by the next hit. */
   knackUntil: number;
   avengeUntil: number;
@@ -719,6 +722,8 @@ interface Zone {
 interface Trap { id: number; x: number; y: number; armed: number; until: number; owner: string; r: number; turret?: boolean; next?: number }
 interface Projectile {
   id: number; kind: "shot" | "venom" | "icicle" | "focus" | "wave" | "shield"; owner: string; x: number; y: number; vx: number; vy: number; left: number; r: number; dmg: number; hit: Set<number>;
+  /** Bursting reforges on it (see REFORGES.burst). */
+  burst?: number;
   /** How many more enemies it goes through, walls it bounces off and enemies it jumps to; whether it still splits or flies back. */
   pierce: number; bounce: number; chain: number; split: boolean; ret: boolean;
   /** The cast it came from, so one cast never has too many projectiles alive. */
@@ -758,7 +763,7 @@ export function parFor(f: Floor): number {
 export const OPEN = {
   wake: 30, aggro: 9, close: 4, chase: 22, field: 44,
   packs: { cave: 22, maze: 26, palace: 26 }, apart: 13, fromStart: 26, size: [5, 8], xp: 3,
-  leaders: ["gear", "sigil", "gear", "arms", "gold"] as RewardKind[], elite: 0.12,
+  leaders: ["gear", "sigil", "gear", "forge", "gold"] as RewardKind[], elite: 0.12,
   /** Packs keep this far from the shop, shrine, slot machine and seals. */
   clearOf: 9,
   /** The way out counts as found when a player comes this near it; teleporting there needs no awake enemy within `chase`. */
@@ -828,7 +833,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -940,7 +945,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1061,7 +1066,7 @@ export class World {
     p.maxHp = max;
     p.hp = Math.min(p.hp, max);
     p.mana = Math.min(p.mana, this.manaOf(p));
-    this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag });
+    this.tell(p.id, { k: "gear", gear: p.gear, sigils: p.sigils, st, bag: p.bag, forges: p.forges });
     this.events.push({ k: "look", id: p.id, w: looksOf(p.gear), jet: p.powers.has("dragonBreath") ? 1 : 0 });
   }
 
@@ -1147,7 +1152,9 @@ export class World {
     const alt = 15 + 5 * this.tier;
     if (kind === "forge") {
       // The forge needs something to work on.
-      const cards = forgeCards(this.rng, p.cls, p.gear, this.tier);
+      // The forge reworks your basic attack. With every reforge taken as often as it may be, it betters a piece you wear instead.
+      let cards = reforgeCards(this.rng, p.cls, p.forges);
+      if (!cards.length) cards = forgeCards(this.rng, p.cls, p.gear, this.tier);
       if (!cards.length) return this.grant(p, "gear", 1, chest);
       p.pending.push({ id: this.nextId++, what: "forge", cards, gold: alt, chest });
     } else if (kind === "sigil") p.pending.push({ id: this.nextId++, what: "sigil", cards: sigilCards(this.rng), gold: alt, chest });
@@ -1199,6 +1206,7 @@ export class World {
     p.pending.splice(at, 1);
     if (!card) p.gold += reward.gold;
     else if (card.kind === "up") { p.ups[card.up]++; this.tell(id, { k: "ups", ups: p.ups }); this.events.push({ k: "up", id, area: this.W(p) }); }
+    else if (card.kind === "reforge") { p.forges[card.id] = Math.min(REFORGES[card.id].max, (p.forges[card.id] ?? 0) + 1); }
     else if (card.kind === "sigil") { if (p.sigils.length < SIGIL_MAX) p.sigils.push(card.id); else p.gold += reward.gold; }
     else {
       // The piece it replaces is sold for scrap.
@@ -1245,6 +1253,28 @@ export class World {
     this.events.push({ k: "burst", x: round2(x), y: round2(y), r: round2(r), c: tint });
   }
   /** A wave of light or force: it flies a short way through every enemy in its path. */
+  // ---- reforges of a swung basic attack (see REFORGES)
+  private forgeArc(p: Player) { return 1 + (p.forges.arc ?? 0) * REFORGES.arc.by; }
+  private forgeReach(p: Player) { return 1 + (p.forges.reach ?? 0) * REFORGES.reach.by; }
+  /** What a reforged blow does to each enemy it lands on: a shove, a bleed. */
+  private forgeHit(p: Player, e: Enemy, blow: number) {
+    if (!this.enemies.includes(e)) return;
+    if (p.forges.knock && !this.fixed(e)) this.push(e, p.x, p.y, REFORGES.knock.push * p.forges.knock);
+    if (p.forges.rend) this.bleed(e, (blow * REFORGES.rend.dmg * p.forges.rend) / BLEED.time, p);
+  }
+  /** What a reforged swing does besides its own blow: an echo a moment later, a wave thrown forward, a clap every third swing. */
+  private forgeSwing(p: Player, aim: number, blow: number, inReach: (e: Enemy) => boolean) {
+    const f = p.forges;
+    if (f.echo) this.timers.push({ at: this.time + REFORGES.echo.gap, run: () => {
+      if (p.state !== "alive") return;
+      for (const e of [...this.enemies]) if (inReach(e)) this.hitEnemy(e, blow * REFORGES.echo.dmg * f.echo!, p, 7, false, false);
+    } });
+    if (f.wave) this.wave(p, aim, blow * REFORGES.wave.dmg * f.wave);
+    if (f.clap && ++p.forgeSwings % REFORGES.clap.every === 0) {
+      for (const e of [...this.enemies]) if (Math.hypot(e.x - p.x, e.y - p.y) <= REFORGES.clap.r + ENEMIES[e.type].r) this.hitEnemy(e, blow * REFORGES.clap.dmg * f.clap, p, 6, false, false);
+      this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: REFORGES.clap.r, c: 6 });
+    }
+  }
   private wave(p: Player, aim: number, dmg: number) { this.fire(p, "wave", aim, POWER.wave.speed, POWER.wave.range, POWER.wave.r, dmg, true, 0, -1); }
   /** Drag an enemy toward a point, but not past it. */
   private pull(e: Enemy, toX: number, toY: number, dist: number) {
@@ -1653,13 +1683,15 @@ export class World {
               if (along < -body - 0.3 || along > art.lunge! + 0.6 + body || across > art.width! + body) continue;
               this.push(e, p.x - ca, p.y - sa, art.push!);
               this.hitEnemy(e, cut, p, 7, false, true); struck = true;
+              this.forgeHit(p, e, cut);
             }
             if (struck) basicLanded();
           } });
           return;
         }
-        const half = avatar ? SWING.avatarHalf : art?.half ?? SWING.half * (wide ? POWER.wideSwing.arc : 1);
+        const half = avatar ? SWING.avatarHalf : Math.min(Math.PI, (art?.half ?? SWING.half * (wide ? POWER.wideSwing.arc : 1)) * this.forgeArc(p));
         let landed = false;
+        this.forgeSwing(p, aim, cut, (e) => inArcNow(e, SWING.range * R * this.forgeReach(p), half));
         // Twin Blades: the same slash again a moment later, against wherever the enemies are by then.
         if (art?.gap) this.timers.push({ at: this.time + art.gap, run: () => {
           if (p.state !== "alive") return;
@@ -1671,8 +1703,9 @@ export class World {
         if (art?.wave) this.wave(p, aim, cut * art.wave);
         // Waves of light: every third swing with the Dawnblade, every swing of the Sunblade in Avatar.
         if ((p.powers.has("holyWave") && ++p.swings % POWER.holyWave === 0) || (avatar && p.powers.has("avatarWaves"))) this.wave(p, aim, c.power * B * POWER.wave.dmg);
-        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (art?.reach ?? 1) * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
+        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (art?.reach ?? 1) * this.forgeReach(p) * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
           this.hitEnemy(e, cut, p, 7, false, true); landed = true;
+          this.forgeHit(p, e, cut);
           // A very slight shove: enough to feel the blow, not enough to move the fight.
           if (this.enemies.includes(e) && !this.fixed(e)) { const d = Math.hypot(e.x - p.x, e.y - p.y) || 1; moveCircle(this.floor, this.shut, e, ((e.x - p.x) / d) * SWING_PUSH, ((e.y - p.y) / d) * SWING_PUSH, this.bodyOf(e)); }
         }
@@ -1755,7 +1788,7 @@ export class World {
         // Pogo Staff: the third hit carries you forward.
         if (step === 2 && p.powers.has("pogo")) { this.allowLeap(p, POWER.pogo, 0.2); this.tell(id, { k: "vault", d: POWER.pogo }); }
         for (const e of [...this.enemies]) {
-          if (!inArc(e, STAFF.range * R * (art?.reach ?? 1), art?.half ?? STAFF.half)) continue;
+          if (!inArc(e, STAFF.range * R * (art?.reach ?? 1) * this.forgeReach(p), Math.min(Math.PI, (art?.half ?? STAFF.half) * this.forgeArc(p)))) continue;
           // A Spear shoves with every thrust.
           if (art?.push && step !== 2) this.push(e, p.x, p.y, art.push);
           if (step === 2) {
@@ -1764,8 +1797,10 @@ export class World {
             if (thunder) this.stun(e, POWER.stunCombo.stun);
           }
           this.hitEnemy(e, blow, p, 0, false, true, step === 2);
+          this.forgeHit(p, e, blow);
           landed = true;
         }
+        this.forgeSwing(p, aim, blow, (e) => Math.hypot(e.x - p.x, e.y - p.y) <= STAFF.range * R * (art?.reach ?? 1) * this.forgeReach(p) + ENEMIES[e.type].r && angDiff(Math.atan2(e.y - p.y, e.x - p.x), p.aim) <= Math.min(Math.PI, (art?.half ?? STAFF.half) * this.forgeArc(p)));
         if (landed) basicLanded();
         return;
       }
@@ -1983,6 +2018,15 @@ export class World {
       pierce: through || (kind === "icicle" && p.powers.has("icePierce")) ? 99 : (has("pierce1") ? 1 : 0) + (kind === "shot" && p.powers.has("pierce2") ? 2 : 0),
       bounce: has("bounce2") ? 2 : has("bounce1") ? 1 : 0, chain: has("chain") ? 1 : 0, split: has("split"), ret: has("return"), cast: 0,
     };
+    // Reforges add to what the weapon and Legendaries give: the counts add up, and a thing either is or is not.
+    if (basic) {
+      const F = (id: ReforgeId) => p.forges[id] ?? 0;
+      if (s.pierce < 99) s.pierce += F("pierce") * REFORGES.pierce.n;
+      s.bounce += F("bounce") * REFORGES.bounce.n; s.chain += F("chain") * REFORGES.chain.n;
+      if (F("split")) s.split = true;
+      if (F("ret")) s.ret = true;
+      if (F("burst")) s.burst = F("burst");
+    }
     s.cast = cast > 0 ? cast : s.id;
     if ((kind === "shot" || kind === "venom") && p.powers.has("homing")) s.home = true;
     this.dressing?.(s);
@@ -1998,19 +2042,24 @@ export class World {
    */
   private styledShot(p: Player, kind: "shot" | "venom" | "icicle", aim: number, speed: number, range: number, r: number, dmg: number, rtMs: number, art: (typeof ARTS)[keyof typeof ARTS] | null): number {
     const a = kind === "venom" ? null : art;
+    const F = (id: ReforgeId) => (kind === "venom" ? 0 : p.forges[id] ?? 0);
+    const more = F("multi") * REFORGES.multi.extra, heavy = 1 + F("heavy") * REFORGES.heavy.size, swift = 1 + F("swift") * REFORGES.swift.by;
+    dmg *= REFORGES.multi.dmg ** F("multi") * (1 + F("heavy") * REFORGES.heavy.dmg);
+    speed *= swift; range *= swift; r *= heavy;
     // Each is dressed before it flies, so even one loosed point-blank goes through and freezes as it should.
     this.dressing = (s) => {
       if (a?.pierce) s.pierce = a.pierce >= 99 ? 99 : s.pierce + a.pierce;
       if (a?.freeze && this.rng() < a.freeze) s.freeze = true;
       if (s.cast !== s.id) s.quiet = true;
-      if (a?.r) s.big = a.r;
+      if (a?.r || heavy > 1) s.big = (a?.r ?? 1) * heavy;
     };
-    const n = a?.n ?? 1;
+    const n = (a?.n ?? 1) + more;
     // The middle one (or, of an even number, the one just left of the middle) is the one the player's own screen drew.
     const lead = Math.floor((n - 1) / 2);
     const offset = (i: number) => (i - (n - 1) / 2);
     const one = (i: number, cast: number) => {
-      const turn = a?.angle ? offset(i) * a.angle : 0, slide = a?.side ? offset(i) * a.side : 0;
+      // Extra shots fan out as the weapon's own do; a weapon that looses them side by side keeps them side by side.
+      const turn = a?.angle ? offset(i) * a.angle : !a?.side && more ? offset(i) * REFORGES.multi.angle : 0, slide = a?.side ? offset(i) * a.side : 0;
       const was = { x: p.x, y: p.y };
       // Side by side: each starts a little to one side of the bow.
       p.x -= Math.sin(aim) * slide; p.y += Math.cos(aim) * slide;
@@ -2085,6 +2134,11 @@ export class World {
         if (s.hit.has(e.id) || Math.hypot(e.x - s.x, e.y - s.y) > s.r + ENEMIES[e.type].r + GENEROUS * 0.5) continue;
         s.hit.add(e.id);
         this.shotHits(s, e, by);
+        // Bursting: every other enemy close by takes a share.
+        if (s.burst && by) {
+          for (const o of this.nearest(e.x, e.y, REFORGES.burst.r, 8, (x) => x === e)) this.hitEnemy(o, s.dmg * REFORGES.burst.dmg * s.burst, by, 0, true);
+          this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: REFORGES.burst.r, c: 0 });
+        }
         // One thing per hit, in this order: split, go through, jump to another enemy.
         if (s.split) {
           const a = Math.atan2(s.vy, s.vx);
@@ -4244,7 +4298,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -4269,7 +4323,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups };
+      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) };
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

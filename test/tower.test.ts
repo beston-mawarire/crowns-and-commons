@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { ARTS, ART_IDS, armsCards, ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { REFORGES, REFORGE_IDS, ARTS, ART_IDS, armsCards, ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, REACT, World, type ClassId, type EnemyType } from "../src/tower/sim";
@@ -2274,19 +2274,111 @@ describe("the forge", () => {
     expect(forgeItem(rng32(1), "crusader", better, 1)).toBeNull();
   });
 
-  it("a forge chest offers one card for each piece you wear; with nothing to work on it holds gear instead", () => {
+  it("a forge chest offers three reforges of your basic attack; taken as often as each may be, it betters a piece you wear instead", () => {
     const { w, p } = inFight(1);
     (w as any).grant(p, "forge");
-    expect(p.pending[0].what).toBe("gear");
-    p.pending.length = 0;
+    expect(p.pending[0].what).toBe("forge");
+    expect(p.pending[0].cards.length).toBe(3);
+    // A Crusader swings: only reforges for a swung attack, and three different ones.
+    const ids = p.pending[0].cards.map((c: any) => c.id);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect((REFORGES as any)[id].for).toBe("melee");
+    w.pick("p0", p.pending[0].id, 0);
+    expect((p as any).forges[ids[0]]).toBe(1);
+    // Everything taken: the forge goes back to bettering gear.
+    for (const id of REFORGE_IDS) (p as any).forges[id] = REFORGES[id].max;
     p.gear = { weapon: { ...sword }, armour: { slot: "armour", rarity: 1, name: "Chainmail of Haste", stats: [["hp", 5], ["haste", 4]] } };
     (w as any).grant(p, "forge");
-    expect(p.pending[0].what).toBe("forge");
     expect(p.pending[0].cards.length).toBe(2);
     const gold = p.gold;
     w.pick("p0", p.pending[0].id, 0);
     expect(p.gear.weapon!.rarity).toBe(1);
     expect(p.gold).toBe(gold); // the old piece was improved, not sold
+  });
+
+  it("reforges of a shot add to each other, to a weapon's style and to Legendaries, and never take anything away", () => {
+    const shots = (cls: "ranger" | "wizard", set: (p: any) => void) => {
+      const w = new World(3, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", cls); let ms = 0; w.step((ms += 50)); w.step((ms += 50));
+      set(p); w.recalc(p);
+      w.cast("p0", cls === "ranger" ? "shot" : "icicle", 0, p.x + 5, p.y, 0);
+      return w.shots as any[];
+    };
+    // Plain: one arrow, nothing special.
+    let s = shots("ranger", () => {});
+    expect(s.length).toBe(1); expect(s[0].pierce).toBe(0); expect(s[0].bounce).toBe(0);
+    const speed = Math.hypot(s[0].vx, s[0].vy), dmg = s[0].dmg, r = s[0].r;
+    // Everything at once.
+    s = shots("ranger", (p) => { p.forges = { multi: 2, pierce: 2, bounce: 1, chain: 2, split: 1, ret: 1, heavy: 2, swift: 1, burst: 2 }; });
+    expect(s.length).toBe(3);
+    for (const x of s) {
+      expect(x.pierce).toBe(2); expect(x.bounce).toBe(1); expect(x.chain).toBe(2); expect(x.split).toBe(true); expect(x.ret).toBe(true); expect(x.burst).toBe(2);
+      expect(Math.hypot(x.vx, x.vy)).toBeCloseTo(speed * 1.2); expect(x.r).toBeCloseTo(r * 1.5);
+      expect(x.dmg).toBeCloseTo(dmg * 0.8 * 0.8 * 1.2);
+    }
+    expect(new Set(s.map((x) => Math.atan2(x.vy, x.vx).toFixed(3))).size).toBe(3);
+    // On a Fan Bow (four arrows): six. On a Twin Bow (side by side): three, still side by side.
+    s = shots("ranger", (p) => { p.gear.weapon = { slot: "weapon", rarity: 2, name: "x", stats: [], art: "fanbow" }; p.forges = { multi: 2 }; });
+    expect(s.length).toBe(6);
+    s = shots("ranger", (p) => { p.gear.weapon = { slot: "weapon", rarity: 2, name: "x", stats: [], art: "twinbow" }; p.forges = { multi: 1 }; });
+    expect(s.length).toBe(3);
+    expect(new Set(s.map((x) => Math.atan2(x.vy, x.vx).toFixed(3))).size).toBe(1);
+    // A Longbow goes through one; with two Piercing, three. An Orb Staff already goes through everything and still does.
+    s = shots("ranger", (p) => { p.gear.weapon = { slot: "weapon", rarity: 2, name: "x", stats: [], art: "longbow" }; p.forges = { pierce: 2 }; });
+    expect(s[0].pierce).toBe(3);
+    s = shots("wizard", (p) => { p.gear.weapon = { slot: "weapon", rarity: 2, name: "x", stats: [], art: "orb" }; p.forges = { pierce: 2, heavy: 1 }; });
+    expect(s[0].pierce).toBe(99); expect(s[0].big).toBeCloseTo(1.6 * 1.25);
+    // With a Legendary that already bounces off two walls: three.
+    const bouncer = LEGENDS.find((l) => l.power === "bounce2" && l.slot === "weapon");
+    if (bouncer) {
+      s = shots("ranger", (p) => { p.gear.weapon = { slot: "weapon", rarity: 3, name: bouncer.name, stats: [], legend: bouncer.id }; p.forges = { bounce: 1 }; });
+      expect(s[0].bounce).toBe(3);
+    }
+    // A venom arrow is an ability, not the basic attack: untouched.
+    const w = new World(3, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", "ranger"); w.step(50); w.step(100);
+    p.forges = { multi: 3, pierce: 3 }; p.mana = 999;
+    w.cast("p0", "venom", 0, p.x + 5, p.y, 0);
+    expect(w.shots.length).toBe(1); expect(w.shots[0].pierce).toBe(0);
+  });
+
+  it("reforges of a swing: wider, longer, an echo, a wave, a shove, a bleed and a clap every third swing, alone or all together", () => {
+    for (const cls of ["crusader", "monk"] as const) {
+      const w = new World(3, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", cls); let ms = 0; const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); }; step(2);
+      p.hp = p.maxHp = 1e6;
+      const dummy = (d: number, a = 0) => { const e = w.spawnEnemy(w.foes.big, p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0); e.hp = e.maxHp = 1e6; e.state = "stun"; e.until = 1e9; e.idle = true; return e; };
+      const swing = () => { p.ready = {}; p.aim = 0; w.cast("p0", cls === "crusader" ? "swing" : "staff", 0, p.x + 3, p.y, 0); };
+      const lost = (e: any) => 1e6 - e.hp;
+      // Out of reach plain; in reach with Long Reach.
+      const far = dummy(cls === "crusader" ? 2.55 : 2.4);
+      swing(); step(8);
+      const plainFar = lost(far);
+      p.forges = { reach: 3 };
+      swing(); step(8);
+      expect(lost(far)).toBeGreaterThan(plainFar);
+      w.enemies.splice(0);
+      // Everything together on one enemy close by: more damage than a plain blow, it bleeds, it is shoved, and a wave flies.
+      p.forges = {};
+      let e = dummy(1.2);
+      swing(); step(10);
+      const plain = lost(e);
+      w.enemies.splice(0); w.shots.splice(0);
+      p.forges = { arc: 3, reach: 3, echo: 3, wave: 3, knock: 2, rend: 3, clap: 3 }; p.combo = 0; p.comboAt = -99;
+      e = dummy(1.2);
+      const x0 = e.x;
+      swing();
+      expect(w.shots.some((s: any) => s.kind === "wave")).toBe(true);
+      step(10);
+      expect(lost(e)).toBeGreaterThan(plain * 1.5);
+      expect(e.x).toBeGreaterThan(x0 + 0.5);
+      expect(e.st.bleedUntil).toBeGreaterThan(0);
+      // The third swing claps: an enemy behind the player is struck too.
+      w.enemies.splice(0);
+      const behind = dummy(1.6, Math.PI);
+      p.forges = { clap: 1 }; p.forgeSwings = 0;
+      swing(); step(4); swing(); step(4);
+      expect(lost(behind)).toBe(0);
+      swing(); step(4);
+      expect(lost(behind)).toBeGreaterThan(0);
+    }
   });
 
   it("from floor 3 a floor's Lesser Blessing chest is sometimes a forge chest instead, never earlier", () => {
