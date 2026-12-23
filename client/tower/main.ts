@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, HAP, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -72,6 +72,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
   // The spitter (lime): spits slow globs with no warning line.
   { sprite: "muddy", r: 0.42, zoom: 1.05, two: false, tint: "#8fe84a" },
+  // The Haunt: drawn as a great black shape.
+  { sprite: "big_demon", r: 0.9, zoom: 1.5, two: true },
 ];
 /** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
 const AID_COLOUR = { guard: "#f2d27a", tonic: "#7fe0a0", lifeline: "#ff9db8", attune: "#7fb8ff" };
@@ -231,6 +233,9 @@ const S = {
   forges: {} as Forges,
   /** Pools I have drunk from on this run, as "floor:pool". */
   wells: [] as string[],
+  /** Veins already mined on this floor, and the one being mined now (its number, the seconds left, who by). */
+  veinsDone: [] as number[],
+  mining: null as null | { i: number; left: number; by: string },
   st: null as Stats | null,
   pending: [] as Pending[],
   picking: false,
@@ -409,7 +414,8 @@ function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
-  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = [];
+  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
+  if (m.warden) setTimeout(() => banner("Something old walks this floor"), 3200);
   if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
   fog = S.floor.open ? newFog() : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
@@ -559,10 +565,25 @@ function onSnapshot(m: any) {
     } else if (ev.k === "event") {
       const was = S.event;
       S.event = { kind: ev.kind, st: ev.st, wave: ev.wave, held: ev.held, hp: ev.hp ?? 0, lost: ev.lost ?? 0 };
-      const waves = ev.kind === "challenge" || ev.kind === "ring";
-      if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
+      const waves = ev.kind === "challenge" || ev.kind === "ring" || ev.kind === "horde";
+      if (ev.kind === "horde" && ev.st === 2 && was.st !== 2 && ev.lost) banner("Too slow");
+      else if (ev.kind === "horde" && ev.st === 1) { if (ev.wave !== was.wave) { banner(`Wave ${ev.wave}`); sfx("door", 0.7); } }
+      else if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
       else if (ev.st === 1 && was.st === 0) { banner(ev.kind === "crystal" ? "Guard the crystal" : "Hold the circle"); sfx("door", 0.7); }
       else if (ev.st === 2 && was.st !== 2) { banner(ev.lost ? "The crystal is broken" : ev.kind === "cursed" ? "Cursed: you take more damage on this floor" : waves ? "Challenge won" : ev.kind === "crystal" ? "The crystal held" : "The circle is held"); }
+    } else if (ev.k === "quake") {
+      // The tower shakes for everyone.
+      jolt(14, Math.random() * 6.28); setTimeout(() => jolt(10, Math.random() * 6.28), 250); setTimeout(() => jolt(8, Math.random() * 6.28), 550);
+      foe("rush", 0.8); synth("boom", 0.6);
+    } else if (ev.k === "hap") {
+      if (ev.t === "haunt") { banner("Something is coming"); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
+      else if (ev.t === "hauntGone") banner("It has gone back to the dark");
+      else if (ev.t === "hauntDead") { banner("The Haunt is dead"); fanfare?.(); }
+      else if (ev.t === "wardenGone") banner("The old thing has gone");
+      else if (ev.t === "wardenDead") banner("The guardian falls");
+    } else if (ev.k === "mine") {
+      if (ev.left > 0) { if (!S.mining) { banner("Guard the miner"); sfx("door", 0.7); } S.mining = { i: ev.i, left: ev.left, by: ev.by }; }
+      else { S.mining = null; if (ev.done) { S.veinsDone = ev.done; sfx("loot", 0.8, 1.2); if (ev.by === S.me) toast("Ore. A peddler will pay for it."); } }
     } else if (ev.k === "aid") {
       // A helping ability lands on someone: a ring in its colour, and for a Lifeline, who it is tied to.
       const colour = AID_COLOUR[ev.t as keyof typeof AID_COLOUR] ?? "#fff";
@@ -1107,6 +1128,8 @@ function renderShop() {
       const it = SHOP_ITEMS[item];
       return `<button class="btn buy" data-item="${item}" ${you.gold < price ? "disabled" : ""}><span class="${it.icon}"></span><span><b>${it.name}</b><small>${it.text} You carry ${have[item]}.</small></span><em>${price}</em></button>`;
     }).join("") +
+    (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}><span class="flask yellow"></span><span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
+    (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore"><span class="flask blue"></span><span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
     S.stock.map((o, i) => `<button class="btn buy gearbuy" data-item="gear:${i}" ${o.sold || you.gold < o.price ? "disabled" : ""}><span class="lootcard r${o.item.rarity}">${itemCard(o.item, true)}</span><em>${o.sold ? "Sold" : o.price}</em></button>`).join("") +
     `<p class="note">Walk away or press F to close.</p>`;
   if (html === shopHtml) return;
@@ -1591,7 +1614,7 @@ function loop(now: number) {
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
       S.moving = !!(dx || dy);
       // Footsteps: left, right, a little apart in pitch.
-      if (S.moving && state === 0 && performance.now() - lastStep > 430 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
+      if (S.moving && state === 0 && performance.now() - lastStep > 520 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
     }
     // If a door shut on top of us, the server will move us; do not fight it.
     if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
@@ -2048,8 +2071,8 @@ function openDev() {
     <label>Level <select data-a="lvl">${opt(["1", "2", "3"])}</select><button data-c="lvl">Go to its first floor</button></label>
     <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
     <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
-    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump"])}</select><button data-c="at">Go</button></label>
-    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button></p>
+    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid"])}</select><button data-c="at">Go</button></label>
+    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
     <small>Press \` to close. Anyone in the room can use this.</small>`;
   $("#game").append(el);
   el.addEventListener("click", (e) => {
@@ -2156,6 +2179,36 @@ function drawGoals(f: Floor, now: number) {
       for (const [ox, oy] of [[-3, -1.6], [3, -1.6], [-3, 1.6], [3, 1.6]]) brazier(v.x + ox, v.y + oy, S.vaultDone ? "#9a8f80" : "#ff5a3c", now);
     }
   }
+  // Pools of acid or lava lying on the ground.
+  const lava = f.open.theme === "palace";
+  for (const o of f.open.pools) {
+    const [x, y] = toScreen(o.x, o.y);
+    if (x < -px * 5 || y < -px * 5 || x > canvas.width + px * 5 || y > canvas.height + px * 5) continue;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.62);
+    ctx.beginPath();
+    for (let k = 0; k <= 16; k++) { const an = (k / 16) * 6.283, rr = o.r * px * (0.9 + 0.1 * Math.sin(k * 2.3 + o.x) + 0.03 * Math.sin(now / 500 + k)); if (k) ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); else ctx.moveTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+    ctx.closePath();
+    ctx.fillStyle = lava ? "#e8541e" : "#6fbf2a"; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = lava ? "#7a1d0a" : "#2f5a12"; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(-o.r * px * 0.2, -o.r * px * 0.15, o.r * px * 0.45, o.r * px * 0.3, 0, 0, 7); ctx.fillStyle = lava ? "#ffb04a" : "#b6f06a"; ctx.globalAlpha = 0.6; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.restore();
+    glow(o.x, o.y, o.r * 1.5, lava ? "#ff7a2e" : "#8fe84a", 0.3);
+    if (Math.random() < 0.05) emit(lava ? EMBER : DUST, o.x + (Math.random() - 0.5) * o.r, o.y + (Math.random() - 0.5) * o.r * 0.6, 1, lava ? "#ffc04a" : "#c9f58a", { z: 0.1, up: 1.4, life: 0.8, speed: 0.2 });
+  }
+  f.open.veins.forEach((v, i) => {
+    // A vein of ore: a lump of rock with blue crystal in it; plain rock once it is mined out.
+    const [x, y] = toScreen(v.x, v.y);
+    if (x < -px * 4 || y < -px * 4 || x > canvas.width + px * 4 || y > canvas.height + px * 4) return;
+    const done = S.veinsDone.includes(i), mine = S.mining?.i === i ? S.mining : null;
+    ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 1.1, px * 0.35, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+    ctx.fillStyle = "#6b5d50"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
+    ctx.beginPath(); ctx.moveTo(x - px, y + px * 0.3); ctx.lineTo(x - px * 0.7, y - px * 0.7); ctx.lineTo(x - px * 0.1, y - px * 1.2); ctx.lineTo(x + px * 0.6, y - px * 0.8); ctx.lineTo(x + px, y + px * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (!done) {
+      ctx.fillStyle = "#58c9ff";
+      for (const [ox, oy, sz] of [[-0.45, -0.3, 0.22], [0.1, -0.75, 0.26], [0.45, -0.2, 0.2]]) { ctx.beginPath(); ctx.moveTo(x + px * ox, y + px * (oy - sz)); ctx.lineTo(x + px * (ox + sz * 0.7), y + px * oy); ctx.lineTo(x + px * ox, y + px * (oy + sz)); ctx.lineTo(x + px * (ox - sz * 0.7), y + px * oy); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      glow(v.x, v.y - 0.5, 1.4, "#58c9ff", 0.25 + 0.1 * Math.sin(now / 350 + i));
+    }
+    if (mine) { bar(x, y - px * 1.6, px * 2.2, 1 - mine.left / HAP.vein.secs, "#58c9ff"); if (Math.random() < 0.3) emit(SPARK, v.x + (Math.random() - 0.5), v.y - 0.5, 1, "#bfeaff", { z: 0.5, speed: 3 }); }
+  });
   f.open.wells.forEach((w, i) => {
     // A pool: a stone basin of red or blue water. Pale once you have drunk from it.
     const [x, y] = toScreen(w.x, w.y);
@@ -2187,6 +2240,16 @@ function drawGoals(f: Floor, now: number) {
   if (site) {
     const [x, y] = toScreen(site.x, site.y);
     if (x > -px * 6 && y > -px * 6 && x < canvas.width + px * 6 && y < canvas.height + px * 6) {
+      if (site.kind === "horde") {
+        // A war banner on a pole: red, and it shows the time left once the horde is called.
+        ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.6, px * 0.2, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+        ctx.fillStyle = "#5c4a33"; ctx.fillRect(x - scale * 1.5, y - px * 3, scale * 3, px * 3.2);
+        const wavey = Math.sin(now / 300) * px * 0.12;
+        ctx.beginPath(); ctx.moveTo(x + scale * 1.5, y - px * 2.9); ctx.lineTo(x + px * 1.4, y - px * 2.6 + wavey); ctx.lineTo(x + px * 1.1, y - px * 2.1); ctx.lineTo(x + px * 1.4, y - px * 1.6 - wavey); ctx.lineTo(x + scale * 1.5, y - px * 1.5); ctx.closePath();
+        ctx.fillStyle = S.event.st === 2 ? "#6b5d50" : "#c0392b"; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "#2b1d3a"; ctx.stroke();
+        if (S.event.st === 1) label(String(Math.max(0, HAP.horde.secs - S.event.held)), x, y - px * 3.6, "#fff6d6", 1.3);
+        else if (S.event.st === 0) glow(site.x, site.y - 2, 1.4, "#ff5a4a", 0.25);
+      } else
       if (site.kind === "ring") {
         // A ring of fire around the stone: bright while the challenge runs.
         const lit = S.event.st === 1;
@@ -2727,6 +2790,15 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   // What ails it, as small coloured pips: poison, bleed, burn, chill, shock.
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
+  // The floor's guardian shines gold. The Haunt is a black shape with a skull over its name.
+  if (role & 16) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffd23a", 0.4); glow(x, y - 0.6, 2.2, "#ffd23a", 0.35 + 0.1 * Math.sin(now / 250)); }
+  if (role & 32) {
+    spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#0c0612", 0.85);
+    glow(x, y - 0.8, 2.6, "#8e4fd0", 0.4 + 0.15 * Math.sin(now / 180));
+    if (Math.random() < 0.4) emit(DUST, x + (Math.random() - 0.5) * 1.2, y, 1, "#3a1d55", { z: 1.2, up: 1.2, life: 0.9, speed: 0.3 });
+    label("☠", sx, feet - tall - scale * 22, "#f4e9d0", 1.6);
+    label("The Haunt", sx, feet - tall - scale * 9, "#c58bff", 0.9);
+  }
   // A captain wears a gold crown and its rank over its head: one of the three the lift waits for.
   if (role & 1) {
     const cy = feet - tall - scale * 14, w = px * 0.5;
@@ -3170,6 +3242,8 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
+  // The Haunt, wherever it is.
+  for (const r of S.snaps.at(-1)?.e.values() ?? []) if ((r[8] ?? 0) & 32) mark(r[2], r[3], "☠", "#c58bff");
   for (const p of players) {
     if (p.row[6] === 2 || !inView(p.x, p.y)) continue;
     ctx.beginPath(); ctx.arc(ox + p.x * u, oy + p.y * u, Math.max(4 * dpr, Math.min(6 * dpr, 1.8 * u)), 0, 7);
@@ -3389,11 +3463,13 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     : site.kind === "ring" ? "Press F to start: three waves inside the ring of fire, for a rich chest"
     : site.kind === "crystal" ? `Press F to begin. Keep the crystal whole for ${OPEN.event.guard} seconds for a chest.`
     : site.kind === "cursed" ? "Press F to open the cursed chest: rich gear, but you take more damage for the rest of the floor"
+    : site.kind === "horde" ? "Press F to raise the banner"
     : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
   if (f.open && (!text || text.startsWith("Press F to see"))) {
     const wi = f.open.wells.findIndex((w) => Math.hypot(w.x - S.x, w.y - S.y) <= 2.2);
     if (wi >= 0 && !S.wells.includes(`${S.floorNo}:${wi}`)) text = f.open.wells[wi].kind === "hp" ? "Press F to drink: full health and a health potion" : "Press F to drink: full mana and a mana potion";
     else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
+    else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";
   }
   const spot = nearGoal();
   if (spot >= 0 && (!text || text.startsWith("Press F to see"))) text = S.goal.kind === "levers" ? "Press F to pull the lever" : "Press F to break the seal. Its guards will come.";

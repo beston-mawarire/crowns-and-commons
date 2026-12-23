@@ -231,7 +231,7 @@ export function footstep(left: boolean) {
   // No sharp start: the noise rises over the first fifth, then falls away.
   for (let i = 0; i < len; i++) { const u = i / len; data[i] = (Math.random() * 2 - 1) * (u < 0.2 ? u / 0.2 : (1 - u) / 0.8) ** 2; }
   const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  n.buffer = buf; f.type = "lowpass"; f.frequency.value = left ? 260 : 310; f.Q.value = 0.3; g.gain.value = 0.085 * loud.sound;
+  n.buffer = buf; f.type = "lowpass"; f.frequency.value = left ? 250 : 330; f.Q.value = 0.3; g.gain.value = 0.26 * loud.sound;
   n.connect(f).connect(g).connect(ctx.destination); n.start(now);
 }
 

@@ -229,6 +229,28 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
 - **Spitter** (lime, every level): keeps away and spits a slow glob (4 tiles a second) straight at its target with no
   warning shape on the floor. An elite spits three.
 
+## Things that happen by themselves (23 December 2026, night)
+
+Rules in `HAP` and `World.stepHappenings`. **None of these is explained in the game**: no help entry, no instructions.
+
+- **Guardian** (30% of floors without a boss): stands somewhere at least 50 steps from the way in. A champion with
+  twice a champion's health, shining gold. 150 seconds after the floor starts it is gone. Killed first, it leaves a
+  rich gear chest. The floor opens with the line "Something old walks this floor".
+- **Pools** (30% of floors without a boss): 10 to 16 pools of acid (lava in the palace). Standing in one costs 6 (at
+  floor 1) every half second. A roll passes over.
+- **Quakes** (half of all floors): first after 45 to 120 seconds, then every 70 to 150. Every screen shakes and four
+  rocks fall round each player, the first on their head, 1.1 seconds after its circle shows. 34 damage at floor 1.
+- **The Haunt** (8% of floors from the second, not boss floors): 40 to 110 seconds in, it appears 16 to 22 tiles from a
+  player. 1,400 health and 30 a touch at floor 1, nearly as fast as a player, never sleeps, follows anywhere. When it
+  has neither hurt anyone nor been hurt for 30 seconds it goes. Killed, it leaves a chest with a Legendary for each
+  player. A skull marks it on the map and over its name.
+- **Horde** (a sixth kind of event, a red banner): five waves of 4, 5, 6, 7 and 8, each starting when the last is dead.
+  All dead within 120 seconds: a rich gear chest. Out of time: nothing.
+- **Veins of ore** (half of all floors, one to three): mining needs a pickaxe (60 gold at a peddler, kept for the run).
+  It takes 14 seconds with the miner standing by; three enemies come every 4 seconds and go for the miner first. A
+  vein gives 3 ore; a peddler pays 30 gold plus 6 a tier for each.
+- The developer console has buttons for a quake, the Haunt, the guardian's place, and a pickaxe with ore.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

@@ -250,14 +250,14 @@ export type EnemyType =
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
   | "barrel" | "frostbarrel"
-  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter";
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
-  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt",
 ];
 /**
  * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
@@ -363,6 +363,8 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   burster: { hp: 30, speed: 3.0, r: 0.42, cost: 1.5, dmg: 6, warn: 0, rest: 1.4, touch: true, burst: true },
   /** Spitter: keeps away and spits slow globs straight at you. No warning on the floor: the glob itself is the warning. */
   spitter: { hp: 30, speed: 2.7, r: 0.42, cost: 2, dmg: 9, warn: 0.65, rest: 2.2, ai: "spit" },
+  /** The Haunt: comes out of the dark now and then. Very hard to kill, and it hits like a boss. */
+  haunt: { hp: 1400, speed: 4.0, r: 0.9, cost: 0, dmg: 30, warn: 0, rest: 1.1, touch: true },
   /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
   stalker: { hp: 950, speed: 3.5, r: 0.85, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   frostbarrel: { hp: 1, speed: 0, r: 0.45, cost: 0, dmg: 0, warn: 0, rest: 0, prop: true },
@@ -577,6 +579,8 @@ export interface Player {
   rollBuff: number;
   rollBuffAt: number;
   fastUntil: number;
+  /** A pickaxe, and the ore mined with it and not yet sold. */
+  pick: boolean; ore: number;
   /** Pools drunk from on this run, as "floor:pool". */
   wells: string[];
   /** Reforges taken at the forge, and how many times each; a count of swings for Thunderclap. */
@@ -664,6 +668,8 @@ interface Enemy {
   mark?: number;
   /** On an open floor: called up by the floor's event. */
   ev?: boolean;
+  /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
+  mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
   /** Experience the party gets when it dies. */
   xp?: number;
   /** Mark of Mercy: until when hitting this enemy heals the hitter. */
@@ -704,6 +710,8 @@ interface Telegraph {
   mark?: number;
   /** On an open floor: called up by the floor's event. */
   ev?: boolean;
+  /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
+  mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
   runner?: "bounty" | "thief";
   /** The enemy that steps out carries no gold. */
   poor?: boolean;
@@ -828,6 +836,23 @@ export const KNACK = {
  */
 export const PACK_KIND = { chance: 0.3, from: 2, kinds: ["stampede", "nest", "swarm", "volatile"] as const, swarm: 1.5 };
 export type PackKind = (typeof PACK_KIND.kinds)[number];
+/**
+ * Things that happen on an open floor without being asked for. Nothing in the game explains them.
+ * Guardian: on some floors a guardian stands somewhere; after `secs` it is gone. Killed in time, it leaves a rich chest.
+ * Pools: acid or lava on the ground (placed by the map maker); `dmg` every `every` seconds to a player standing in one.
+ * Quake: the tower shakes and `rocks` rocks fall round each player, `warn` seconds after their shadows show.
+ * Haunt: rarely, something comes out of the dark near the party. It leaves when it has neither hurt anyone nor been
+ * hurt for `calm` seconds. Killed, it leaves a chest with a Legendary for each player.
+ * Vein: mining takes `secs` with the miner standing by; `gang` enemies come every `every` seconds until it is done.
+ */
+export const HAP = {
+  guardian: { chance: 0.3, secs: 150, hp: 2 },
+  pools: { dmg: 6, every: 0.5 },
+  quake: { chance: 0.5, first: [45, 120], again: [70, 150], rocks: 4, r: 1.7, warn: 1.1, dmg: 34, spread: 5 },
+  haunt: { chance: 0.08, after: [40, 110], calm: 30, from: [16, 22] },
+  vein: { secs: 14, every: 4, gang: 3, reach: 2.4, pick: 60, ore: 3, value: 30, valuePerTier: 6 },
+  horde: { sizes: [4, 5, 6, 7, 8], secs: 120 },
+};
 /** What must be done on an open floor before its lift works: by the kind of map. */
 export const GOAL_KIND = { cave: "hunt", maze: "levers", palace: "seals" } as const;
 export type GoalKind = (typeof GOAL_KIND)[keyof typeof GOAL_KIND];
@@ -855,7 +880,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -942,7 +967,7 @@ export class World {
   /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
   goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
   /** This open floor's event: 0 waiting, 1 under way, 2 done. `wave` counts a challenge's waves; `held` the seconds a circle has been held. */
-  event: { kind: "challenge" | "hold" | "crystal" | "ring" | "cursed"; x: number; y: number; state: 0 | 1 | 2; wave: number; held: number; next: number; hp: number; lost?: boolean; burnAt: number } | null = null;
+  event: { kind: "challenge" | "hold" | "crystal" | "ring" | "cursed" | "horde"; x: number; y: number; state: 0 | 1 | 2; wave: number; held: number; next: number; hp: number; lost?: boolean; burnAt: number } | null = null;
   /** Is this open floor a dark one? */
   get dark() { return this.open && !this.floor.boss && this.floorNo >= 2 && rng32(mix(this.seed, 9393, this.floorNo))() < OPEN.dark; }
   /** Has anyone found the way out of this open floor? */
@@ -967,7 +992,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1402,7 +1427,7 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
-    if (this.goalUse(p) || this.eventUse(p) || this.wellUse(p) || this.jumpUse(p)) return;
+    if (this.goalUse(p) || this.eventUse(p) || this.wellUse(p) || this.jumpUse(p) || this.veinUse(p)) return;
     // Gear a friend put down: take it, and leave what you wore in that slot in its place.
     const drop = this.drops.find((d) => Math.hypot(p.x - d.x, p.y - d.y) <= DROP_REACH);
     if (drop && !this.locked.size) {
@@ -1548,6 +1573,17 @@ export class World {
       this.wear(p, offer.item);
       this.recalc(p);
       this.tell(id, { k: "stock", list: p.stock });
+      return void this.tell(id, { k: "shop", ok: 1 });
+    }
+    if (item === "pick") {
+      if (shop.kind !== "peddler" || p.pick) return;
+      if (p.gold < HAP.vein.pick) return void this.tell(id, { k: "shop", ok: 0, text: "Not enough gold." });
+      p.gold -= HAP.vein.pick; p.pick = true;
+      return void this.tell(id, { k: "shop", ok: 1 });
+    }
+    if (item === "ore") {
+      if (shop.kind !== "peddler" || p.ore < 1) return;
+      p.gold += p.ore * this.oreValue; p.ore = 0;
       return void this.tell(id, { k: "shop", ok: 1 });
     }
     const price = SHOP[shop.kind][item];
@@ -2335,6 +2371,7 @@ export class World {
     if (!this.enemies.includes(e)) return;
     if (this.isProp(e)) return void this.popBarrel(e, by);
     if (e.boss && this.time < e.boss.roarUntil) return;
+    if (e.haunt) e.stir = this.time;
     if (e.elite?.includes("shielded")) base *= ELITE.shielded;
     const crit = !dot && this.rng() < CRIT.chance;
     let power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
@@ -2399,6 +2436,15 @@ export class World {
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
     if (e.mark !== undefined) this.goalKill(e);
+    if (e.warden || e.haunt) {
+      // A guardian leaves a rich chest; the Haunt, a chest with a Legendary in it for each player.
+      const chest = { id: this.nextId++, room: 0, x: e.x, y: e.y, kind: "gear" as RewardKind, opened: [] as string[], best: (e.haunt ? 3 : 2) as Rarity, rich: !!e.warden };
+      this.chests.push(chest);
+      this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
+      this.events.push({ k: "hap", t: e.haunt ? "hauntDead" : "wardenDead" });
+      if (e.haunt) this.hap.hauntAt = Infinity; else this.hap.wardenGone = true;
+      this.dirty = true;
+    }
     if (ENEMIES[e.type].burst) for (let i = 0; i < 4; i++) this.launchBolt(null, e.x, e.y, (i * Math.PI) / 2, "shard", this.scaleDmg(ENEMIES[e.type].dmg));
     if (e.ev) this.eventKill(e);
     // On an open floor a pack wiped out counts as a fight won, for enchantments that last a number of fights.
@@ -2512,6 +2558,7 @@ export class World {
     // The Crusader blocks a quarter of hits from the front, taking a quarter of the damage.
     const front = angDiff(Math.atan2(fromY - p.y, fromX - p.x), p.aim) < Math.PI / 2;
     const blockedHit = c.block > 0 && front && this.rng() < c.block;
+    if (src?.haunt) src.stir = this.time;
     if (this.knack(p, "crusader")) dmg *= KNACK.crusader.taken;
     if (this.time < p.guardUntil) dmg *= AID.guard.taken;
     if (blockedHit) { dmg *= 0.25; this.giveKnack(p); }
@@ -2576,6 +2623,7 @@ export class World {
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
     if (this.open && Math.round(this.time / TICK) % 5 === 0) { this.meetPacks(); this.findLift(); }
     if (this.event?.state === 1) this.stepEvent();
+    if (this.open) this.stepHappenings();
     this.stepPlayers();
     this.stepRooms();
     this.stepEnemies();
@@ -3323,7 +3371,7 @@ export class World {
     }
     const cur = e.target ? this.players.get(e.target) : null;
     if (cur && this.inPlay(cur) && this.time < e.retarget) return cur;
-    const options = [...this.players.values()].filter((p) => this.inPlay(p) && (!this.open || e.boss || Math.hypot(p.x - e.x, p.y - e.y) <= OPEN.chase));
+    const options = [...this.players.values()].filter((p) => this.inPlay(p) && (!this.open || e.boss || e.haunt || Math.hypot(p.x - e.x, p.y - e.y) <= OPEN.chase));
     if (!options.length) return null;
     const weights = options.map((p) => {
       const near = Math.hypot(p.x - e.x, p.y - e.y) < 4 ? 2 : 1;
@@ -3421,7 +3469,7 @@ export class World {
         let near = 1e9, seen = false;
         for (const p of this.players.values()) { if (!this.inPlay(p)) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < near) near = d; if (e.idle && d <= OPEN.aggro && (d <= OPEN.close || clearLine(this.floor, this.shut, e.x, e.y, p.x, p.y))) seen = true; }
         // Those called up by an event stay awake while it runs, wherever the party goes.
-        e.asleep = near > OPEN.wake && !(e.ev && this.event?.state === 1);
+        e.asleep = near > OPEN.wake && !this.stirred(e);
         if (e.asleep) { if (!e.boss) { e.idle = true; e.hp = e.maxHp; } continue; }
         if (e.idle && (seen || e.hp < e.maxHp)) this.rouse(e.pack);
       }
@@ -3452,7 +3500,7 @@ export class World {
       if (e.sieger && this.gnaw(e)) continue;
       const t = this.chooseTarget(e);
       // On an open floor, an enemy with nobody left in reach gives up and waits to be found again.
-      if (!t) { if (this.open && !e.boss && !(e.ev && this.event?.state === 1)) { e.idle = true; e.hp = e.maxHp; } continue; }
+      if (!t) { if (this.open && !e.boss && !this.stirred(e)) { e.idle = true; e.hp = e.maxHp; } continue; }
       const dx = t.x - e.x, dy = t.y - e.y, dist = Math.hypot(dx, dy);
       e.face = Math.atan2(dy, dx);
       if (e.boss) { this.stepBoss(e, t, dist); continue; }
@@ -4025,6 +4073,7 @@ export class World {
     const kind = GOAL_KIND[f.open.theme];
     this.goal = f.open.goals.length ? { kind, spots: f.open.goals.map((g) => ({ x: g.x, y: g.y, state: 0 })) } : null;
     this.liftFound = false; this.vaultDone = false;
+    this.startHappenings();
     this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
     const quiet = [f.shop, f.shrine, f.slots, f.quest, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
@@ -4126,6 +4175,10 @@ export class World {
     else if (cmd === "gate") { const g = this.floor.open?.gate ?? this.floor.elevator; this.liftFound = true; this.events.push({ k: "lift" }); this.teleport(p, g.x, g.y); }
     else if (cmd === "goal") { if (this.goal) this.goal.spots.forEach((_, i) => this.goalDone(i)); }
     else if (cmd === "at") { this.devGo(arg); }
+    else if (cmd === "quake") { this.quake(); }
+    else if (cmd === "haunt") { this.callHaunt(); }
+    else if (cmd === "pick") { p.pick = true; p.ore += 3; }
+    else if (cmd === "warden") { const w = this.hap.warden; if (w) this.teleport(p, w.x + 6, w.y); else say("No guardian on this floor."); }
     else if (cmd === "spawn") {
       if (!(arg in ENEMIES) || ENEMIES[arg as EnemyType].prop) return;
       const e = this.spawnEnemy(arg as EnemyType, p.x + 4, p.y, Math.max(0, roomAt(this.floor, p.x, p.y)));
@@ -4135,7 +4188,7 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
   }
@@ -4170,7 +4223,8 @@ export class World {
       return true;
     }
     const share = COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1], waves = v.kind === "challenge" || v.kind === "ring";
-    this.eventGang(Math.max(3, Math.round((waves ? OPEN.event.wave : OPEN.event.gang) * share)), waves);
+    if (v.kind === "horde") this.eventGang(Math.max(3, Math.round(HAP.horde.sizes[0] * share)), false);
+    else this.eventGang(Math.max(3, Math.round((waves ? OPEN.event.wave : OPEN.event.gang) * share)), waves);
     this.events.push(this.eventEvent());
     return true;
   }
@@ -4178,7 +4232,7 @@ export class World {
   private eventWon() {
     const v = this.event!;
     v.state = 2;
-    const rich = v.kind === "challenge" || v.kind === "ring" || v.kind === "cursed";
+    const rich = v.kind === "challenge" || v.kind === "ring" || v.kind === "cursed" || v.kind === "horde";
     const chest = { id: this.nextId++, room: 0, x: v.x, y: v.y + 1.2, kind: (rich ? "gear" : "mystery") as RewardKind, opened: [] as string[], best: rich ? (2 as Rarity) : undefined, rich };
     this.chests.push(chest);
     this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
@@ -4189,7 +4243,14 @@ export class World {
   /** One of a challenge's enemies has died: the next wave when the last of a wave falls, the chest after the last wave. */
   private eventKill(e: Enemy) {
     const v = this.event;
-    if (!v || v.state !== 1 || (v.kind !== "challenge" && v.kind !== "ring") || this.enemies.some((o) => o !== e && o.ev)) return;
+    if (!v || v.state !== 1 || (v.kind !== "challenge" && v.kind !== "ring" && v.kind !== "horde") || this.enemies.some((o) => o !== e && o.ev)) return;
+    if (v.kind === "horde") {
+      // Wave after wave, each bigger, against the clock.
+      if (v.wave >= HAP.horde.sizes.length) return this.eventWon();
+      v.wave++;
+      this.eventGang(Math.max(3, Math.round(HAP.horde.sizes[v.wave - 1] * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), v.wave === HAP.horde.sizes.length);
+      return void this.events.push(this.eventEvent());
+    }
     if (v.wave >= OPEN.event.waves) return this.eventWon();
     v.wave++;
     this.eventGang(Math.max(3, Math.round(OPEN.event.wave * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), true);
@@ -4205,6 +4266,13 @@ export class World {
         v.burnAt = this.time + RING_BURN.every;
         for (const p of this.players.values()) { const d = Math.hypot(p.x - v.x, p.y - v.y); if (this.inPlay(p) && d > OPEN.event.ringR && d < OPEN.wake) this.hurt(p, this.scaleDmg(RING_BURN.dmg), p.x, p.y); }
       }
+      return;
+    }
+    if (v.kind === "horde") {
+      const was = Math.floor(v.held);
+      v.held += TICK;
+      if (v.held >= HAP.horde.secs) { v.state = 2; v.lost = true; this.dirty = true; return void this.events.push(this.eventEvent()); }
+      if (Math.floor(v.held) !== was) this.events.push(this.eventEvent());
       return;
     }
     if (v.kind !== "hold" && v.kind !== "crystal") return;
@@ -4255,6 +4323,136 @@ export class World {
     this.tell(id, { k: "shop", ok: 1, text: `You gave ${o.name} ${n} gold.` });
     this.tell(to, { k: "shop", ok: 1, text: `${p.name} gave you ${n} gold.` });
     this.dirty = true;
+  }
+
+  // ---- things that happen by themselves (see HAP)
+
+  /** What is under way on this floor: the guardian's place and whether it is gone; when the tower next shakes; when the Haunt comes; mining. */
+  hap = { warden: null as { x: number; y: number } | null, wardenMet: false, wardenGone: false, quakeAt: Infinity, hauntAt: Infinity, poolAt: 0 };
+  mining: { i: number; by: string; left: number; next: number } | null = null;
+  veinsDone: number[] = [];
+  get oreValue() { return HAP.vein.value + HAP.vein.valuePerTier * this.tier; }
+  /** Enemies that do not sleep or give up, however far the party goes: an event's, a miner's, the Haunt. */
+  private stirred(e: Enemy) { return (!!e.ev && this.event?.state === 1) || (!!e.mob && !!this.mining) || !!e.haunt; }
+
+  private startHappenings() {
+    const f = this.floor, r = rng32(mix(this.seed, 9494, this.floorNo));
+    this.mining = null; this.veinsDone = [];
+    this.hap = { warden: null, wardenMet: false, wardenGone: false, quakeAt: Infinity, hauntAt: Infinity, poolAt: 0 };
+    if (!f.open) return;
+    const span = (a: number[]) => a[0] + r() * (a[1] - a[0]);
+    if (!f.boss && r() < HAP.guardian.chance) {
+      // Somewhere well away from the way in.
+      const steps = walkFrom(f.solid, Math.floor(f.spawn.x), Math.floor(f.spawn.y));
+      for (let tries = 0; tries < 300 && !this.hap.warden; tries++) {
+        const x = int(r, 6, MAP_W - 7), y = int(r, 6, MAP_H - 7);
+        if (steps[x + y * MAP_W] >= 50 && f.region[x + y * MAP_W] === 0 && !touches(f, this.shut, x + 0.5, y + 0.5, 1)) this.hap.warden = { x: x + 0.5, y: y + 0.5 };
+      }
+    }
+    if (r() < HAP.quake.chance) this.hap.quakeAt = this.time + span(HAP.quake.first);
+    if (!f.boss && this.floorNo >= 2 && r() < HAP.haunt.chance) this.hap.hauntAt = this.time + span(HAP.haunt.after);
+  }
+
+  /** Rocks fall round every player. */
+  private quake() {
+    const Q = HAP.quake;
+    this.events.push({ k: "quake" });
+    for (const p of this.players.values()) {
+      if (!this.inPlay(p)) continue;
+      for (let i = 0; i < Q.rocks; i++) {
+        const a = this.rng() * 6.283, d = i === 0 ? 0 : 1.5 + this.rng() * Q.spread;
+        const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+        if (blocked(this.floor, this.shut, x, y)) continue;
+        this.telegraphs.push(this.newTelegraph({ shape: "circle", x, y, r: Q.r, dur: Q.warn + i * 0.3, dmg: this.scaleDmg(Q.dmg), src: -1, room: Math.max(0, roomAt(this.floor, x, y)) }));
+      }
+    }
+  }
+
+  /** The Haunt steps out of the dark, some way from one of the party. */
+  private callHaunt() {
+    const here = [...this.players.values()].filter((p) => this.inPlay(p));
+    if (!here.length || this.locked.size) return false;
+    const near = here[int(this.rng, 0, here.length - 1)];
+    for (let tries = 0; tries < 80; tries++) {
+      const a = this.rng() * 6.283, d = HAP.haunt.from[0] + this.rng() * (HAP.haunt.from[1] - HAP.haunt.from[0]);
+      const x = near.x + Math.cos(a) * d, y = near.y + Math.sin(a) * d;
+      if (touches(this.floor, this.shut, x, y, 1) || roomAt(this.floor, x, y) !== 0) continue;
+      const e = this.spawnEnemy("haunt", x, y, 0);
+      e.haunt = true; e.stir = this.time; e.state = "chase"; e.xp = OPEN.xp * 3;
+      this.events.push({ k: "hap", t: "haunt" });
+      return true;
+    }
+    return false;
+  }
+
+  private stepHappenings() {
+    const f = this.floor, H = this.hap;
+    if (!f.open) return;
+    // The guardian: put down when the party comes near its place, gone when its time is up.
+    if (H.warden && !H.wardenGone) {
+      if (this.time - this.floorT0 >= HAP.guardian.secs) {
+        H.wardenGone = true;
+        const e = this.enemies.find((o) => o.warden);
+        if (e) { this.enemies.splice(this.enemies.indexOf(e), 1); this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type), fled: 1 }); }
+        this.events.push({ k: "hap", t: "wardenGone" });
+      } else if (!H.wardenMet && [...this.players.values()].some((p) => this.inPlay(p) && Math.hypot(p.x - H.warden!.x, p.y - H.warden!.y) <= OPEN.wake)) {
+        H.wardenMet = true;
+        const e = this.spawnEnemy(this.foes.charge, H.warden.x, H.warden.y, 0, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]], true);
+        e.warden = true; e.hp = e.maxHp = e.maxHp * HAP.guardian.hp; e.idle = true; e.state = "chase"; e.pack = -300; e.xp = OPEN.xp * 2;
+      }
+    }
+    // Pools on the ground.
+    if (f.open.pools.length && this.time >= H.poolAt) {
+      H.poolAt = this.time + HAP.pools.every;
+      for (const p of this.players.values()) if (this.inPlay(p) && this.time >= p.rollUntil && f.open.pools.some((o) => Math.hypot(o.x - p.x, o.y - p.y) <= o.r)) this.hurt(p, this.scaleDmg(HAP.pools.dmg), p.x, p.y);
+    }
+    if (this.time >= H.quakeAt) { H.quakeAt = this.time + HAP.quake.again[0] + this.rng() * (HAP.quake.again[1] - HAP.quake.again[0]); this.quake(); }
+    if (this.time >= H.hauntAt) { H.hauntAt = this.callHaunt() ? Infinity : this.time + 5; }
+    // The Haunt goes back to the dark when nothing has happened between it and the party for a while.
+    const haunt = this.enemies.find((o) => o.haunt);
+    if (haunt && this.time - (haunt.stir ?? 0) >= HAP.haunt.calm) {
+      this.enemies.splice(this.enemies.indexOf(haunt), 1);
+      this.events.push({ k: "die", e: haunt.id, x: round2(haunt.x), y: round2(haunt.y), ty: ENEMY_TYPES.indexOf(haunt.type), fled: 1 });
+      this.events.push({ k: "hap", t: "hauntGone" });
+    }
+    // Mining: the clock runs while the miner stands by the vein, and enemies keep coming for them.
+    const m = this.mining;
+    if (m) {
+      const who = this.players.get(m.by), vein = f.open.veins[m.i];
+      if (!who || who.state === "ghost" || !vein) { this.mining = null; this.events.push({ k: "mine", i: m.i, left: -1 }); return; }
+      const before = Math.ceil(m.left);
+      if (who.state === "alive" && Math.hypot(who.x - vein.x, who.y - vein.y) <= HAP.vein.reach + 1) m.left -= TICK;
+      if (m.left <= 0) {
+        this.mining = null; this.veinsDone.push(m.i); who.ore += HAP.vein.ore;
+        this.events.push({ k: "mine", i: m.i, left: 0, by: m.by, done: this.veinsDone });
+        this.dirty = true;
+        return;
+      }
+      if (Math.ceil(m.left) !== before) this.events.push({ k: "mine", i: m.i, left: Math.ceil(m.left), by: m.by });
+      if (this.time >= m.next && this.enemies.filter((o) => o.mob).length < 12) {
+        m.next = this.time + HAP.vein.every;
+        const F = this.foes, n = Math.max(2, Math.round(HAP.vein.gang * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1]));
+        for (let k = 0; k < n; k++) {
+          let x = vein.x, y = vein.y;
+          for (let t = 0; t < 10; t++) { const a = this.rng() * 6.283, d = 5 + this.rng() * 3, tx = vein.x + Math.cos(a) * d, ty = vein.y + Math.sin(a) * d; if (!touches(f, this.shut, tx, ty, 0.6)) { x = tx; y = ty; break; } }
+          const roll = this.rng();
+          const e = this.spawnEnemy(roll < 0.4 ? F.lunge : roll < 0.6 ? F.charge : roll < 0.8 ? F.small : F.big, x, y, 0);
+          // They come for the miner first.
+          e.mob = true; e.pack = -400; e.xp = OPEN.xp / n / 2; e.state = "rest"; e.until = this.time + 0.8; e.taunt = who.id; e.tauntUntil = this.time + 6;
+        }
+      }
+    }
+  }
+
+  /** Start mining a vein. It needs a pickaxe. */
+  private veinUse(p: Player): boolean {
+    const veins = this.floor.open?.veins ?? [];
+    const i = veins.findIndex((v, n) => !this.veinsDone.includes(n) && Math.hypot(v.x - p.x, v.y - p.y) <= HAP.vein.reach);
+    if (i < 0 || this.mining) return false;
+    if (!p.pick) return void this.tell(p.id, { k: "shop", ok: 0, text: "You need a pickaxe." }), true;
+    this.mining = { i, by: p.id, left: HAP.vein.secs, next: this.time + 1.5 };
+    this.events.push({ k: "mine", i, left: HAP.vein.secs, by: p.id });
+    return true;
   }
 
   /** Is the floor's goal done (always, where there is none)? */
@@ -4334,7 +4532,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? 1 : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -4366,7 +4564,7 @@ export class World {
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
         (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
         // What it is on an open floor: 1 a captain (one of the floor's goal), 2 a vault's champion, 4 one of a volatile pack.
-        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0) | (e.loot && e.pack !== undefined && this.packs[e.pack]?.jackpot ? 8 : 0),
+        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0) | (e.loot && e.pack !== undefined && this.packs[e.pack]?.jackpot ? 8 : 0) | (e.warden ? 16 : 0) | (e.haunt ? 32 : 0),
       ]),
       b: this.bolts.length ? this.bolts.map((b) => [b.id, round2(b.x), round2(b.y), round2(b.vx), round2(b.vy), BOLT_KINDS.indexOf(b.kind)]) : undefined,
       ev: this.events,
@@ -4384,7 +4582,7 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
-      knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10),
+      knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10), pick: p.pick ? 1 : 0, ore: p.ore,
       aid: [p.guardUntil, p.tonicUntil, p.attuneUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.tier)),
@@ -4408,7 +4606,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -4433,7 +4631,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? [];
+      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0;
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

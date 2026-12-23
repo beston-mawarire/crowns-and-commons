@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { AID, KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
+import { AID, HAP, KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -318,7 +318,7 @@ describe("playing on an open floor", () => {
     const seen = new Set<string>();
     for (let seed = 1; seed <= 80 && seen.size < 5; seed++) {
       const t = climb(seed, 2), v = t.w.event;
-      if (!v || seen.has(v.kind)) continue;
+      if (!v || v.kind === "horde" || seen.has(v.kind)) continue;
       seen.add(v.kind);
       t.p.hp = t.p.maxHp = 1e6;
       t.p.x = v.x + 1; t.p.y = v.y;
@@ -663,5 +663,127 @@ describe("playing on an open floor", () => {
     t.w.cast("p0", "attune", 0, t.o.x, t.o.y, 0);
     t.o.mana = 0; t.step(20);
     expect(t.o.mana).toBeGreaterThan(AID.attune.regen * 0.9);
+  });
+
+  it("things that happen by themselves: a guardian that leaves in time, pools that hurt, quakes, the Haunt, a horde against the clock, and mining under attack", () => {
+    // Guardian: there on some floors, a champion with a rich chest, gone when its time is up.
+    let wardens = 0;
+    for (let seed = 1; seed <= 30 && wardens < 2; seed++) {
+      const t = climb(seed, 2), w = t.any.hap.warden;
+      if (!w) continue;
+      wardens++;
+      t.p.hp = t.p.maxHp = 1e6;
+      if (wardens === 1) {
+        t.p.x = w.x + 3; t.p.y = w.y; t.step(3);
+        const e = t.w.enemies.find((o: any) => o.warden)!;
+        expect(e.champion).toBe(true);
+        expect((t.w.common(0) as any).e.find((r: any) => r[0] === e.id)[8] & 16).toBe(16);
+        t.any.killEnemy(e, t.p);
+        expect(t.any.chests.at(-1)).toMatchObject({ kind: "gear", best: 2, rich: true });
+      } else {
+        t.p.x = w.x + 3; t.p.y = w.y; t.step(3);
+        expect(t.w.enemies.some((o: any) => o.warden)).toBe(true);
+        t.any.time = t.any.floorT0 + HAP.guardian.secs + 1; t.step(1);
+        expect(t.w.enemies.some((o: any) => o.warden)).toBe(false);
+        expect(t.any.hap.wardenGone).toBe(true);
+      }
+    }
+    expect(wardens).toBe(2);
+    // Pools: on some floors, never on the way in, and standing in one hurts.
+    let pooled = false;
+    for (let seed = 1; seed <= 40 && !pooled; seed++) {
+      const t = climb(seed, 4), pools = t.w.floor.open!.pools;
+      if (!pools.length) continue;
+      pooled = true;
+      for (const o of pools) expect(Math.hypot(o.x - t.w.floor.spawn.x, o.y - t.w.floor.spawn.y)).toBeGreaterThan(6);
+      t.p.hp = t.p.maxHp = 1000;
+      t.p.x = pools[0].x; t.p.y = pools[0].y; t.step(30);
+      for (const e of [...t.w.enemies]) t.any.enemies.splice(0);
+      const hp = t.p.hp;
+      t.step(20);
+      expect(t.p.hp).toBeLessThan(hp);
+    }
+    expect(pooled).toBe(true);
+    // A quake drops rocks round the player; standing still under the first one hurts a lot.
+    let t = climb(3, 2);
+    t.p.hp = t.p.maxHp = 1000;
+    t.any.quake();
+    expect(t.any.telegraphs.length).toBeGreaterThanOrEqual(1);
+    expect(t.any.events.some((ev: any) => ev.k === "quake")).toBe(true);
+    t.step(Math.ceil(HAP.quake.warn / TICK) + 2);
+    expect(t.p.hp).toBeLessThan(1000 - 10);
+    // The Haunt: comes near, never sleeps, leaves after thirty quiet seconds; killed, its chest is Legendary.
+    t = climb(3, 2);
+    t.p.hp = t.p.maxHp = 1e7;
+    expect(t.any.callHaunt()).toBe(true);
+    let haunt = t.w.enemies.find((o: any) => o.haunt)!;
+    const d = Math.hypot(haunt.x - t.p.x, haunt.y - t.p.y);
+    expect(d).toBeGreaterThan(12); expect(d).toBeLessThan(24);
+    expect((t.w.common(0) as any).e.find((r: any) => r[0] === haunt.id)[8] & 32).toBe(32);
+    t.step(60);
+    expect(Math.hypot(haunt.x - t.p.x, haunt.y - t.p.y)).toBeLessThan(d);
+    t.any.hitEnemy(haunt, 5, t.p);
+    const stirred = haunt.stir;
+    expect(stirred).toBeGreaterThan(0);
+    t.any.killEnemy(haunt, t.p);
+    expect(t.any.chests.at(-1)).toMatchObject({ kind: "gear", best: 3 });
+    t.any.callHaunt();
+    haunt = t.w.enemies.find((o: any) => o.haunt)!;
+    const gone = () => !t.w.enemies.some((o: any) => o.haunt);
+    for (let i = 0; i < HAP.haunt.calm / TICK + 5 && !gone(); i++) { haunt.x = t.p.x + 60; haunt.y = t.p.y; t.step(1); }
+    expect(gone()).toBe(true);
+    // The horde: five waves, each bigger; out of time, nothing.
+    let hordes = 0;
+    for (let seed = 1; seed <= 120 && hordes < 1; seed++) {
+      const h = climb(seed, 2), v = h.w.event;
+      if (!v || v.kind !== "horde") continue;
+      hordes++;
+      h.p.hp = h.p.maxHp = 1e6; h.p.x = v.x + 1; h.p.y = v.y;
+      h.w.act("p0");
+      let last = 0;
+      for (let wave = 1; wave <= HAP.horde.sizes.length; wave++) {
+        const gang = h.w.enemies.filter((e: any) => e.ev);
+        expect(v.wave).toBe(wave); expect(gang.length).toBeGreaterThan(last); last = gang.length;
+        for (const e of gang) h.any.killEnemy(e, h.p);
+      }
+      expect(v.state).toBe(2); expect(v.lost).toBeFalsy();
+      const again = climb(seed, 2), w = again.w.event!;
+      again.p.hp = again.p.maxHp = 1e6; again.p.x = w.x + 1; again.p.y = w.y;
+      again.w.act("p0");
+      w.held = HAP.horde.secs - 0.2; again.step(8);
+      expect(w.lost).toBe(true);
+    }
+    expect(hordes).toBe(1);
+    // Mining: needs a pickaxe from a peddler; enemies come until it is done; the ore sells.
+    let mined = false;
+    for (let seed = 1; seed <= 40 && !mined; seed++) {
+      const m = climb(seed, 2), veins = m.w.floor.open!.veins, shop = m.w.floor.shop!;
+      if (!veins.length) continue;
+      mined = true;
+      m.p.hp = m.p.maxHp = 1e6;
+      m.p.x = veins[0].x + 1; m.p.y = veins[0].y;
+      m.w.act("p0");
+      expect(m.w.mining).toBe(null);
+      m.p.x = shop.x; m.p.y = shop.y; m.p.gold = 100;
+      m.w.buy("p0", "pick");
+      expect(m.p.pick).toBe(true); expect(m.p.gold).toBe(100 - HAP.vein.pick);
+      m.p.x = veins[0].x + 1; m.p.y = veins[0].y;
+      m.w.act("p0");
+      expect(m.w.mining).toBeTruthy();
+      m.step(Math.ceil(6 / TICK));
+      expect(m.w.enemies.filter((e: any) => e.mob).length).toBeGreaterThan(2);
+      // Walking away stops the clock.
+      const left = m.w.mining!.left;
+      m.p.x += 12; m.step(20);
+      expect(m.w.mining!.left).toBe(left);
+      m.p.x -= 12;
+      m.step(Math.ceil(HAP.vein.secs / TICK));
+      expect(m.w.mining).toBe(null); expect(m.p.ore).toBe(HAP.vein.ore); expect(m.w.veinsDone).toEqual([0]);
+      m.p.x = shop.x; m.p.y = shop.y;
+      const gold = m.p.gold;
+      m.w.buy("p0", "ore");
+      expect(m.p.gold).toBe(gold + HAP.vein.ore * m.w.oreValue); expect(m.p.ore).toBe(0);
+    }
+    expect(mined).toBe(true);
   });
 });

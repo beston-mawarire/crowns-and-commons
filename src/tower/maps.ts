@@ -477,7 +477,7 @@ const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 /** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
 export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
 /** How far the special places of a floor keep from the way in, the way out and each other. */
-export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55 };
+export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55, vein: 0.5, pools: 0.3 };
 /** Is this the last floor of its level, where the boss waits? */
 export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
 
@@ -606,7 +606,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   // A champion's vault, out of the way: the free place farthest from everything else.
   const vaultAt = !bossFloor && r() < PLACES.vault ? take(farthest()) : null;
   const eventAt = !bossFloor && r() < PLACES.event ? take(any()) : null;
-  const eventKind = (["challenge", "hold", "crystal", "ring", "cursed"] as const)[int(r, 0, 4)];
+  const eventKind = (["challenge", "hold", "crystal", "ring", "cursed", "horde"] as const)[int(r, 0, 5)];
   // Someone with a quest, on some floors from the second up. Not on a boss's floor.
   const quest = !bossFloor && floorNo > 1 && r() < PLACES.quest ? take(any()) : null;
   const wells: { x: number; y: number; kind: "hp" | "mp" }[] = [];
@@ -638,6 +638,15 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
     }
   }
 
+  // Veins of ore, and on some floors pools of acid or lava. Chosen last, so nothing above moves because of them.
+  const veins: { x: number; y: number }[] = [];
+  if (r() < PLACES.vein) for (let n = int(r, 1, 3); n > 0; n--) { const at = take(any()); if (at) veins.push({ x: at.x, y: at.y }); }
+  const pools: { x: number; y: number; r: number }[] = [];
+  if (!bossFloor && r() < PLACES.pools) for (let n = int(r, 10, 16), tries = 0; n > 0 && tries < 400; tries++) {
+    const s = pool[int(r, 0, pool.length - 1)];
+    if (!s || steps[s.x + s.y * m.w] < 14 || far(s.x - m.exit.x, s.y - m.exit.y) < 8 || taken.some((t) => far(t.x - s.x, t.y - s.y) < 7) || pools.some((o) => far(o.x - s.x - 0.5, o.y - s.y - 0.5) < 6)) continue;
+    pools.push({ x: s.x + 0.5, y: s.y + 0.5, r: 1.5 + int(r, 0, 10) / 10 }); n--;
+  }
   const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
   const rooms: Floor["rooms"] = [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { ...spawn }, links: [], depth: 0, doors: [] }];
   let elevator = { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 }, gate = { x: elevator.x, y: elevator.y };
@@ -659,6 +668,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

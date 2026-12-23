@@ -101,8 +101,12 @@ export interface Floor {
     wells: { x: number; y: number; kind: "hp" | "mp" }[];
     /** Jump points, one near each corner of the map (0 top left, 1 top right, 2 bottom left, 3 bottom right). Each takes you to the one in the opposite corner; null where a corner has no ground. */
     jumps: ({ x: number; y: number } | null)[];
+    /** Pools of acid (caves, labyrinth) or lava (palace) lying about on some floors: standing in one hurts. */
+    pools: { x: number; y: number; r: number }[];
+    /** Veins of ore, on some floors: mined with a pickaxe bought from a peddler. */
+    veins: { x: number; y: number }[];
     /** An event on the map, started with the use key: a challenge stone (three waves) or a circle to hold. On some floors without a boss. */
-    event: { x: number; y: number; kind: "challenge" | "hold" | "crystal" | "ring" | "cursed" } | null;
+    event: { x: number; y: number; kind: "challenge" | "hold" | "crystal" | "ring" | "cursed" | "horde" } | null;
   };
 }
 
