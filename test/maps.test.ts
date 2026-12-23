@@ -434,7 +434,7 @@ describe("playing on an open floor", () => {
     for (let i = 0; i < 1500; i++) {
       t.step(1);
       if (t.any.telegraphs.some((x: any) => x.leap)) leaps++;
-      for (const b of t.w.bolts) if (b.kind === "orb") orbs++;
+      orbs = t.w.bolts.filter((b: any) => b.kind === "orb").length + t.any.events.filter((ev: any) => ev.k === "boltx" && ev.c === 1).length;
       // A bolt let fly point-blank lands the same moment, so count the ones that have landed.
       bolts = t.any.events.filter((ev: any) => ev.k === "boltx" && ev.c === 0).length;
       t.p.x = hall.focus.x + 6; t.p.y = hall.focus.y;
