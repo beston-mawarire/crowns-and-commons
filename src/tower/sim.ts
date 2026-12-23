@@ -516,6 +516,8 @@ export interface Player {
   rollBuff: number;
   rollBuffAt: number;
   fastUntil: number;
+  /** The class's knack (see KNACK) lasts until this time; a Wizard's is spent by the next hit. */
+  knackUntil: number;
   avengeUntil: number;
   resetAt: number;
   avatarBonus: number;
@@ -721,6 +723,25 @@ export const OPEN = {
    */
   event: { waves: 3, wave: 5, r: 3.5, hold: 20, every: 5, gang: 3 },
 };
+/**
+ * What each class gets for playing its part well, for a few seconds.
+ * Ranger: an attack dodged with a roll makes basic attacks come faster. Monk: healing anyone below half health makes
+ * the Monk walk faster. Crusader: a blocked hit makes every hit after it lighter. Wizard: freezing an enemy makes the
+ * Wizard's next hit stronger.
+ */
+export const KNACK = {
+  ranger: { secs: 4, speed: 1.4 },
+  monk: { secs: 4, haste: 1.3, below: 0.5 },
+  crusader: { secs: 4, taken: 0.7 },
+  wizard: { secs: 8, mult: 1.5 },
+};
+/**
+ * Kinds of pack, from the old tower's twists. `chance` of an ordinary pack being of some kind, from `from` floor up.
+ * Stampede: all chargers. Nest: casters and small ones. Swarm: half as many again, mostly small. Volatile: each one
+ * bursts where it dies (the old Volatile's blast), and glows orange so you can tell.
+ */
+export const PACK_KIND = { chance: 0.3, from: 2, kinds: ["stampede", "nest", "swarm", "volatile"] as const, swarm: 1.5 };
+export type PackKind = (typeof PACK_KIND.kinds)[number];
 /** What must be done on an open floor before its lift works: by the kind of map. */
 export const GOAL_KIND = { cave: "hunt", maze: "levers", palace: "seals" } as const;
 export type GoalKind = (typeof GOAL_KIND)[keyof typeof GOAL_KIND];
@@ -829,7 +850,7 @@ export class World {
   offers: Offer[] = [];
 
   /** On an open floor: where the packs wait, and which have been met. */
-  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean }[] = [];
+  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean; kind?: PackKind }[] = [];
   /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
   goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
   /** This open floor's event: 0 waiting, 1 under way, 2 done. `wave` counts a challenge's waves; `held` the seconds a circle has been held. */
@@ -856,7 +877,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -927,7 +948,14 @@ export class World {
   get lastFloor() { return this.open ? OPEN_FLOORS : LAST_FLOOR; }
   /** The enemies of the level this floor is on. */
   private get foes() { return LEVEL_FOES[Math.min(LEVEL_FOES.length, this.level) - 1]; }
-  private fastOf(p: Player) { return (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
+  private knack(p: Player, cls: ClassId) { return p.cls === cls && this.time < p.knackUntil; }
+  /** Start (or renew) a class's knack. */
+  private giveKnack(p: Player) {
+    const fresh = this.time >= p.knackUntil;
+    p.knackUntil = this.time + KNACK[p.cls].secs;
+    if (fresh) this.events.push({ k: "knack", id: p.id });
+  }
+  private fastOf(p: Player) { return (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
@@ -942,7 +970,7 @@ export class World {
     const basic = k === CLASSES[p.cls].kit[0];
     const echo = k === CLASSES[p.cls].kit[4] && p.powers.has("echoStone") ? POWER.echoStone.cd : 1;
     const art = basic ? artOf(p.cls, p.gear.weapon) : undefined;
-    return (ABILITY[k].cd * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
+    return (ABILITY[k].cd * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) * (this.knack(p, "ranger") ? KNACK.ranger.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
   }
 
   /** Add up gear and Lesser Blessings. Called whenever either changes; the player's browser is told. */
@@ -1463,6 +1491,7 @@ export class World {
   private heal(p: Player, amount: number, by: Player) {
     if (p.state !== "alive") return;
     const before = p.hp;
+    if (by.cls === "monk" && before < p.maxHp * KNACK.monk.below && amount > 0) this.giveKnack(by);
     p.hp = Math.min(p.maxHp, p.hp + amount);
     by.stats.healed += Math.round(p.hp - before);
     if (p.hp > before) this.events.push({ k: "mend", id: p.id, n: Math.round(p.hp - before) });
@@ -2108,6 +2137,10 @@ export class World {
     const secs = e.boss ? ICICLE.bossStagger : ICICLE.freeze;
     st.shattered = false;
     st.chill = 0; st.frozenUntil = this.time + secs; st.freezeImmune = this.time + secs + ICICLE.immune;
+    // A Wizard who has hit it (or, failing that, any Wizard close by) has their next hit made stronger.
+    const wizards = [...this.players.values()].filter((p) => p.cls === "wizard" && p.state === "alive");
+    const mine = wizards.filter((p) => e.hitBy.has(p.id));
+    for (const p of mine.length ? mine : wizards.filter((p) => Math.hypot(p.x - e.x, p.y - e.y) <= 14)) this.giveKnack(p);
     this.cancelTelegraphs(e);
     e.state = "stun"; e.until = Math.max(e.until, this.time + secs);
   }
@@ -2142,6 +2175,8 @@ export class World {
     if (e.elite?.includes("shielded")) base *= ELITE.shielded;
     const crit = !dot && this.rng() < CRIT.chance;
     let power = (by.powers.has("highHp") && by.hp >= by.maxHp * 0.9 ? 1.2 : 1) * (by.powers.has("opener") && e.hp >= e.maxHp ? 2 : 1);
+    // A Wizard's knack: the first hit after a freeze, not a burn or a poison ticking.
+    if (!dot && this.knack(by, "wizard")) { power *= KNACK.wizard.mult; by.knackUntil = 0; }
     if (by.powers.has("hoard")) power *= 1 + Math.min(POWER.hoard.cap, Math.floor(by.gold / POWER.hoard.per)) / 100;
     if (by.powers.has("still") && this.time - by.movedAt >= POWER.still.secs) power *= POWER.still.mult;
     if (by.powers.has("cursedBlade")) power *= POWER.cursedBlade.mult;
@@ -2258,7 +2293,7 @@ export class World {
     if (!e.boss && (this.locked.has(e.room) || this.open)) {
       // What some enemies leave behind: a molten elite's blast, a splitting elite's brood, a volatile room's burst.
       if (e.elite?.includes("molten")) this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: ELITE.molten.r, dur: ELITE.molten.warn, dmg: this.scaleDmg(ELITE.molten.dmg), room: e.room }));
-      else if (this.mods[e.room] === "volatile") this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: MODS.volatile.r, dur: MODS.volatile.warn, dmg: this.scaleDmg(MODS.volatile.dmg), room: e.room }));
+      else if (this.mods[e.room] === "volatile" || (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile")) this.telegraphs.push(this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: MODS.volatile.r, dur: MODS.volatile.warn, dmg: this.scaleDmg(MODS.volatile.dmg), room: e.room }));
       if (e.elite?.includes("splitting")) for (let i = 0; i < ELITE.split; i++) { const brood = this.spawnEnemy(this.foes.small, e.x + (i ? 0.4 : -0.4), e.y, e.room); brood.xp = 0; }
     }
     if (by?.powers.has("boom") && !e.boss && !this.booming) {
@@ -2288,6 +2323,7 @@ export class World {
       // Rebound: a dodge gives Swift Dash back.
       if (p.powers.has("rebound")) { p.ready.backflip = 0; if (p.charges.backflip) p.charges.backflip.n = this.maxCharges(p, "backflip"); }
       this.events.push({ k: "dodge", id: p.id });
+      if (p.cls === "ranger") this.giveKnack(p);
       return false;
     }
     if (this.time < p.invulnUntil || this.zones.some((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r)) {
@@ -2309,7 +2345,8 @@ export class World {
     // The Crusader blocks a quarter of hits from the front, taking a quarter of the damage.
     const front = angDiff(Math.atan2(fromY - p.y, fromX - p.x), p.aim) < Math.PI / 2;
     const blockedHit = c.block > 0 && front && this.rng() < c.block;
-    if (blockedHit) dmg *= 0.25;
+    if (this.knack(p, "crusader")) dmg *= KNACK.crusader.taken;
+    if (blockedHit) { dmg *= 0.25; this.giveKnack(p); }
     if (blockedHit && p.powers.has("reprisal")) { p.ready.bash = 0; if (p.charges.bash) p.charges.bash.n = this.maxCharges(p, "bash"); }
     p.hitInRoom = true; p.momentum = 0;
     dmg = Math.max(1, Math.round(dmg));
@@ -3736,6 +3773,8 @@ export class World {
     // Some packs are led by an elite that leaves a chest: the ones deepest in, so they are worth the walk.
     const deep = [...this.packs].sort((a, b) => steps[Math.floor(b.x) + Math.floor(b.y) * MAP_W] - steps[Math.floor(a.x) + Math.floor(a.y) * MAP_W] || a.id - b.id);
     const plain = deep.filter((p) => !p.vault);
+    // Some ordinary packs are of a kind.
+    if (this.floorNo >= PACK_KIND.from) for (const pk of this.packs) if (!pk.vault && pk.mark === undefined && r() < PACK_KIND.chance) pk.kind = PACK_KIND.kinds[int(r, 0, PACK_KIND.kinds.length - 1)];
     OPEN.leaders.forEach((kind, i) => { const at = plain[Math.min(plain.length - 1, i * 3 + int(r, 0, 2))]; if (at && !at.loot) at.loot = kind; });
   }
 
@@ -3746,7 +3785,7 @@ export class World {
     for (const pack of this.packs) {
       if (pack.met || !here.some((p) => Math.hypot(p.x - pack.x, p.y - pack.y) <= OPEN.wake)) continue;
       pack.met = true;
-      const F = this.foes, count = Math.max(2, Math.round(int(this.rng, OPEN.size[0], OPEN.size[1]) * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1]));
+      const F = this.foes, count = Math.max(2, Math.round(int(this.rng, OPEN.size[0], OPEN.size[1]) * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1] * (pack.kind === "swarm" ? PACK_KIND.swarm : 1)));
       const made: Enemy[] = [], f = this.floor;
       const put = (type: EnemyType, elite?: EliteTrait[]) => {
         // Somewhere to stand near the pack's place: a few tries, then the place itself.
@@ -3769,7 +3808,10 @@ export class World {
       } else if (leads) { const head = put(this.rng() < 0.5 ? F.charge : F.lunge, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
       for (let i = leads || pack.mark !== undefined || pack.vault ? 1 : 0; i < count; i++) {
         const roll = this.rng();
-        if (roll < 0.36) put(F.lunge); else if (roll < 0.52) put(F.charge); else if (roll < 0.68) put(F.cast); else if (roll < 0.84) put(F.big); else { put(F.small); put(F.small); }
+        if (pack.kind === "stampede") put(F.charge);
+        else if (pack.kind === "nest") put(roll < 0.65 ? F.cast : F.small);
+        else if (pack.kind === "swarm") put(roll < 0.25 ? F.big : F.small);
+        else if (roll < 0.36) put(F.lunge); else if (roll < 0.52) put(F.charge); else if (roll < 0.68) put(F.cast); else if (roll < 0.84) put(F.big); else { put(F.small); put(F.small); }
       }
       for (const e of made) e.xp = OPEN.xp / made.length;
     }
@@ -3951,6 +3993,8 @@ export class World {
       e: this.enemies.filter((e) => !e.asleep).map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
         (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
+        // What it is on an open floor: 1 a captain (one of the floor's goal), 2 a vault's champion, 4 one of a volatile pack.
+        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0),
       ]),
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),
@@ -3967,6 +4011,7 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
+      knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.tier)),
       hid: p.gotHidden ? 1 : 0, chest: p.gotChest ? 1 : 0, bchest: p.gotBossChest ? 1 : 0, solo: this.solo && p.soloRevive ? 1 : 0, sharp: p.sharp, curse: p.cursed ? 1 : 0, shr: p.shrineUsed ? 1 : 0, keys: p.keys, orbs: p.orbs, hkeys: p.heraldKeys, sec: p.gotSecret ? 1 : 0,

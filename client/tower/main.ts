@@ -98,7 +98,7 @@ const KEYS = ["LMB", "RMB", "Q", "E", "R"];
 
 interface Seat { id: string; name: string; cls: ClassId; here: boolean }
 type PRow = [string, number, number, number, number, number, number, number, number, number, number, number];
-type ERow = [number, number, number, number, number, number, number, number];
+type ERow = [number, number, number, number, number, number, number, number, number?];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string; /** 1: blood left by a Rupture. 2: embers left by a Cinderpop. */ v?: number }
@@ -312,7 +312,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>Tab</kbd>", "Hold for the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>M</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>M</kbd>", "Open or close the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>N</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -428,7 +428,7 @@ function loadFloor(m: any) {
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
   banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
-  if (S.floor.open) toast(S.floor.boss ? "Find the boss's hall. Hold Tab for the map." : `${GOAL_TEXT[S.goal.kind]?.[0] ?? "Find the way out"}. Hold Tab for the map.`);
+  if (S.floor.open) toast(S.floor.boss ? "Find the boss's hall. Press M for the map." : `${GOAL_TEXT[S.goal.kind]?.[0] ?? "Find the way out"}. Press M for the map.`);
 }
 
 function banner(text: string) {
@@ -511,6 +511,10 @@ function onSnapshot(m: any) {
       const done = ev.st.filter((x: number) => x === 2).length;
       if (done > before) { sfx("loot", 0.8, done === ev.st.length ? 1.4 : 1.1); if (done === ev.st.length) { banner("The lift is open"); toast(S.liftFound ? "The lift is open. Press T to teleport to it." : "The lift is open. Find the way out."); } else toast(goalLine()); }
       else if (ev.st.includes(1)) toast("The seal's guards are here!");
+    } else if (ev.k === "knack") {
+      const who = S.snaps.at(-1)?.p.get(ev.id);
+      if (who) S.fx.push({ kind: "ring", x: who[1], y: who[2], t0: performance.now(), life: 450, r: 1.2, colour: "#7fe0a0" });
+      if (ev.id === S.me) sfx("page", 0.5, 1.6);
     } else if (ev.k === "event") {
       const was = S.event;
       S.event = { kind: ev.kind, st: ev.st, wave: ev.wave, held: ev.held };
@@ -793,7 +797,8 @@ addEventListener("keydown", (e) => {
   if (k === "escape" && !$("#help").hidden) { e.preventDefault(); return openHelp(null); }
   if (k === "escape") { e.preventDefault(); if (S.picking) return openPick(false); if (S.bag) return openBag(false); if (S.shop) return openShop(false); return openMenu(!S.menu); }
   if (S.menu) return;
-  if (k === "tab") { e.preventDefault(); S.bigMap = true; return; }
+  if (k === "m") { S.bigMap = !S.bigMap; return; }
+  if (k === "escape" && S.bigMap) { S.bigMap = false; return; }
   if (k === " ") { e.preventDefault(); tryRoll(); return; }
   S.keys.add(k);
   if (k in KEY_SLOT) press(KEY_SLOT[k]);
@@ -804,11 +809,10 @@ addEventListener("keydown", (e) => {
   else if (k === "i") openBag(!S.bag);
   else if (k === "l") openPick(!(S.picking && S.pickLevel), true);
   else if (k === "t") { if (S.floor?.open) send({ t: "recall" }); }
-  else if (k === "m") toast(toggleMute() ? "Sound off" : "Sound on");
+  else if (k === "n") toast(toggleMute() ? "Sound off" : "Sound on");
 });
 addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
-  if (k === "tab") S.bigMap = false;
   S.keys.delete(k);
   if (k in KEY_SLOT) release(KEY_SLOT[k]);
 });
@@ -922,7 +926,7 @@ const GUIDE: [string, string][] = [
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
   ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
   ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
-  ["The map and the fog", "Ground nobody has been near is dark. The corner map shows what is around you; hold Tab for the whole floor."],
+  ["The map and the fog", "Ground nobody has been near is dark. The corner map shows what is around you; press M for the whole floor."],
   ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
   ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
 ];
@@ -1893,12 +1897,31 @@ function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod 
   if (mod && kind) spark(x + r * 0.75, y - r * 0.75, r * 0.42);
 }
 
+/** What each class's knack is called on its chip (see KNACK in the rules). */
+const KNACK_NAME: Record<ClassId, string> = { ranger: "Quick shots", monk: "Fleet", crusader: "Braced", wizard: "Next hit +50%" };
 /** What each kind of floor goal is called: the order given at the start, and one of its three things. */
 const GOAL_TEXT: Record<string, [string, string, string]> = {
   hunt: ["Kill the three captains to open the lift", "captain", "captains"],
   levers: ["Pull the three levers to open the lift", "lever", "levers"],
   seals: ["Break the three seals to open the lift", "seal", "seals"],
 };
+let objHtml = "";
+/** The list under the map: what the lift is waiting for, one line each, ticked off as they are done. */
+function objectivesHtml(): string {
+  const f = S.floor;
+  if (!f?.open) return "";
+  const line = (text: string, done: boolean, now = false) => `<li class="${done ? "done" : now ? "now" : ""}">${text}</li>`;
+  const rows: string[] = [];
+  if (f.boss) {
+    const dead = S.rooms[f.boss.room] === 2;
+    rows.push(line("Find the boss's hall", S.liftFound || dead), line("Kill the boss", dead));
+  } else {
+    const verb = ({ hunt: "Kill captain", levers: "Pull lever", seals: "Break seal" } as Record<string, string>)[S.goal.kind] ?? "";
+    S.goal.st.forEach((st, i) => rows.push(line(`${verb} ${i + 1}`, st === 2, st === 1)));
+  }
+  rows.push(line("Take the lift", false));
+  return `<h3>Map objectives:</h3><ul>${rows.join("")}</ul>`;
+}
 /** "2 of 3 captains" and so on; nothing where the floor has no goal. */
 function goalLine(): string {
   const words = GOAL_TEXT[S.goal.kind];
@@ -1919,6 +1942,28 @@ function nearGoal(): number {
   return f.open.goals.findIndex((g, i) => S.goal.st[i] === 0 && Math.hypot(g.x - S.x, g.y - S.y) <= 2.2);
 }
 
+/** A stone bowl on a stand with a fire in it. */
+function brazier(wx: number, wy: number, colour: string, now: number) {
+  const px = tilePx(), [x, y] = toScreen(wx, wy);
+  ctx.beginPath(); ctx.ellipse(x, y + px * 0.25, px * 0.5, px * 0.18, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+  ctx.fillStyle = "#6b5d50"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
+  ctx.fillRect(x - px * 0.12, y - px * 0.7, px * 0.24, px * 0.95); ctx.strokeRect(x - px * 0.12, y - px * 0.7, px * 0.24, px * 0.95);
+  ctx.beginPath(); ctx.moveTo(x - px * 0.5, y - px * 1.05); ctx.lineTo(x + px * 0.5, y - px * 1.05); ctx.lineTo(x + px * 0.3, y - px * 0.65); ctx.lineTo(x - px * 0.3, y - px * 0.65); ctx.closePath(); ctx.fillStyle = "#8f7566"; ctx.fill(); ctx.stroke();
+  const f = 0.8 + 0.2 * Math.sin(now / 90 + wx * 3);
+  ctx.beginPath(); ctx.moveTo(x - px * 0.3, y - px * 1.05); ctx.quadraticCurveTo(x - px * 0.1, y - px * (1.5 + 0.4 * f), x, y - px * (1.75 + 0.3 * f)); ctx.quadraticCurveTo(x + px * 0.1, y - px * (1.5 + 0.4 * f), x + px * 0.3, y - px * 1.05); ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - px * 1.2, px * 0.12, px * 0.2 * f, 0, 0, 7); ctx.fillStyle = "#ffe9a8"; ctx.fill();
+  glow(wx, wy - 1.3, 1.5, colour, 0.35 * f);
+  if (Math.random() < 0.08) emit(EMBER, wx, wy, 1, colour, { z: 1.4, up: 1.6, life: 0.8, speed: 0.3 });
+}
+/** A short stone post with a coloured cap. */
+function post(wx: number, wy: number, cap: string) {
+  const px = tilePx(), [x, y] = toScreen(wx, wy);
+  ctx.beginPath(); ctx.ellipse(x, y + px * 0.2, px * 0.34, px * 0.13, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+  ctx.fillStyle = "#8f7566"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
+  ctx.fillRect(x - px * 0.2, y - px * 0.75, px * 0.4, px * 0.95); ctx.strokeRect(x - px * 0.2, y - px * 0.75, px * 0.4, px * 0.95);
+  ctx.fillStyle = cap; ctx.fillRect(x - px * 0.26, y - px * 0.95, px * 0.52, px * 0.24); ctx.strokeRect(x - px * 0.26, y - px * 0.95, px * 0.52, px * 0.24);
+}
+
 /** The levers and seals of an open floor's goal. */
 function drawGoals(f: Floor, now: number) {
   if (!f.open) return;
@@ -1932,7 +1977,8 @@ function drawGoals(f: Floor, now: number) {
       ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(217, 75, 61, 0.8)"; ctx.setLineDash([scale * 6, scale * 5]); ctx.lineDashOffset = now / 90;
       ctx.beginPath(); ctx.arc(0, 0, px * 2.6, 0, 7); ctx.stroke(); ctx.setLineDash([]);
       ctx.restore();
-      label("Champion's vault", x, y - px * 3, "#ff8a7a", 0.8);
+      // Four braziers burning red stand round the ring.
+      for (const [ox, oy] of [[-3, -1.6], [3, -1.6], [-3, 1.6], [3, 1.6]]) brazier(v.x + ox, v.y + oy, "#ff5a3c", now);
     }
   }
   const site = f.open.event;
@@ -1947,7 +1993,9 @@ function drawGoals(f: Floor, now: number) {
         ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2b33d"; ctx.setLineDash([scale * 6, scale * 4]); ctx.lineDashOffset = -now / 70; ctx.stroke(); ctx.setLineDash([]);
         if (part > 0) { ctx.beginPath(); ctx.arc(0, 0, OPEN.event.r * px, -Math.PI / 2, -Math.PI / 2 + part * 2 * Math.PI); ctx.lineWidth = scale * 4; ctx.strokeStyle = "#fff6d6"; ctx.stroke(); }
         ctx.restore();
-        label(S.event.st === 1 ? `Hold: ${Math.max(0, OPEN.event.hold - S.event.held)}` : "Hold the circle", x, y - px * 1.2, "#f2b33d", 0.9);
+        // Four gold-capped posts mark the circle; while it is being held, the seconds left are written inside it.
+        for (let k = 0; k < 4; k++) { const an = Math.PI / 4 + (k * Math.PI) / 2; post(site.x + Math.cos(an) * OPEN.event.r, site.y + Math.sin(an) * OPEN.event.r * 0.6, "#f2b33d"); }
+        if (S.event.st === 1) label(String(Math.max(0, OPEN.event.hold - S.event.held)), x, y, "#fff6d6", 1.6);
       } else {
         // A standing stone with a red gem.
         ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
@@ -1955,7 +2003,8 @@ function drawGoals(f: Floor, now: number) {
         ctx.beginPath(); ctx.moveTo(x - px * 0.6, y + px * 0.3); ctx.lineTo(x - px * 0.4, y - px * 1.9); ctx.lineTo(x, y - px * 2.4); ctx.lineTo(x + px * 0.4, y - px * 1.9); ctx.lineTo(x + px * 0.6, y + px * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y - px * 1.4, px * 0.24, 0, 7); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.stroke();
         glow(site.x, site.y - 1.4, 1.6, "#ff5a4a", 0.35 + 0.15 * Math.sin(now / 280));
-        label(S.event.st === 1 ? `Wave ${S.event.wave} of ${OPEN.event.waves}` : "Challenge stone", x, y - px * 3, "#ff8a7a", 0.8);
+        // A ring of small standing stones around it; one lights for each wave reached.
+        for (let k = 0; k < 6; k++) { const an = (k * Math.PI) / 3 + 0.5; post(site.x + Math.cos(an) * 3, site.y + Math.sin(an) * 1.8, S.event.st === 1 && k < S.event.wave * 2 ? "#ff5a4a" : "#6b5d50"); }
       }
     }
   }
@@ -1986,7 +2035,6 @@ function drawGoals(f: Floor, now: number) {
       ctx.restore();
       if (st !== 2) glow(g.x, g.y, 2.2, st === 1 ? "#ff5a4a" : "#c58bff", 0.3 + 0.12 * Math.sin(now / 260));
     }
-    if (st === 0) label(S.goal.kind === "levers" ? "Lever" : "Seal", x, y - px * 2.1, "#f2b33d", 0.8);
   });
 }
 
@@ -2399,7 +2447,9 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   if (rb[1] === BARREL_TYPE || rb[1] === FROST_BARREL_TYPE) return drawBarrel(sx, sy + 0.4 * px, rb[1] === FROST_BARREL_TYPE, now);
   const base = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
   // Elites are bigger and wear a gold ring; a champion is bigger still.
-  const art = st & 384 ? { ...base, zoom: base.zoom * (st & 256 ? 1.7 : 1.3), r: base.r * 1.2 } : base;
+  const role = rb[8] ?? 0;
+  // A vault's champion is the biggest of all.
+  const art = st & 384 ? { ...base, zoom: base.zoom * (role & 2 ? 2.1 : st & 256 ? 1.7 : 1.3), r: base.r * (role & 2 ? 1.4 : 1.2) } : base;
   const feet = sy + Math.min(0.6, art.r) * px;
   const tall = px * 1.3 * art.zoom;
   shadow(sx, feet, px * (0.3 + art.r * 0.5));
@@ -2411,6 +2461,9 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const name = art.two ? frame(art.sprite, moving ? "run" : "idle", t, rb[0]) : frameOne(art.sprite, t, rb[0]);
   const flip = Math.cos(rb[6]) < 0;
   sprite(ctx, name, sx, feet, scale * art.zoom, flip, squash);
+  // A vault's champion is dark red, with horns of flame; one of a volatile pack glows orange.
+  if (role & 2) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#7a0f1f", 0.45); glow(x, y - 0.6, 1.6, "#ff3b2e", 0.3 + 0.1 * Math.sin(now / 200)); if (Math.random() < 0.2) emit(EMBER, x + (Math.random() - 0.5) * 0.8, y, 1, "#ff5a3c", { z: 1.6, up: 1.8, life: 0.7, speed: 0.3 }); }
+  if (role & 4) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ff8a1e", 0.3 + 0.2 * Math.sin(now / 120 + rb[0])); glow(x, y - 0.2, 0.8, "#ff8a1e", 0.25); }
   // What ails it shows on its body as a light wash of colour: poison green, bleed red, burn orange, chill blue.
   // With more than one, the colours take turns.
   const washes = [[1, "#7be05a"], [2, "#ff3b52"], [4, "#ff9a2e"], [8, "#7fd0ff"], [2048, "#9a8f80"]].filter(([bit]) => st & (bit as number));
@@ -2440,6 +2493,13 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   // What ails it, as small coloured pips: poison, bleed, burn, chill, shock.
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
+  // A captain wears a gold crown and its rank over its head: one of the three the lift waits for.
+  if (role & 1) {
+    const cy = feet - tall - scale * 14, w = px * 0.5;
+    ctx.beginPath(); ctx.moveTo(sx - w, cy); ctx.lineTo(sx - w, cy - px * 0.4); ctx.lineTo(sx - w / 2, cy - px * 0.15); ctx.lineTo(sx, cy - px * 0.5); ctx.lineTo(sx + w / 2, cy - px * 0.15); ctx.lineTo(sx + w, cy - px * 0.4); ctx.lineTo(sx + w, cy); ctx.closePath();
+    ctx.fillStyle = "#f2b33d"; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "#2b1d3a"; ctx.stroke();
+    label("Captain", sx, cy - px * 0.8, "#f2b33d", 0.85);
+  }
   // An elite's traits, named over its head, so you know what it will do to you.
   const traits = ELITE_TRAITS.filter((_, i) => (st >> 12) & (1 << i));
   if (traits.length) label(traits.map((tr) => tr[0].toUpperCase() + tr.slice(1)).join(", "), sx, feet - tall - scale * 9, st & 256 ? "#ff8a6c" : "#f2b33d", 0.75);
@@ -2843,7 +2903,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (!chart) return;
   chartAround(players);
   const dpr = window.devicePixelRatio || 1, big = S.bigMap, pad = 8 * dpr;
-  // The corner map shows the ground around you; holding Tab shows the whole floor.
+  // The corner map shows the ground around you; M opens the whole floor.
   const sw = big ? MAP_W : MINI_W, sh = big ? MAP_H : MINI_H;
   const sx = big ? 0 : Math.max(0, Math.min(MAP_W - sw, Math.round(S.x - sw / 2))), sy = big ? 0 : Math.max(0, Math.min(MAP_H - sh, Math.round(S.y - sh / 2)));
   const boxW = (big ? Math.min(1000, innerWidth - 160, (innerHeight - 120) * MAP_W / MAP_H) : 240) * dpr, u = boxW / sw, w = sw * u, h = sh * u;
@@ -2969,7 +3029,9 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   // What is on you now, and for how much longer.
   const ailLeft = S.you?.ails ?? [];
   const ailChips = [["Stunned", "#ffe066"], ["Rooted", "#c9b38a"], ["Silenced", "#d9c2ff"], ["Bleeding", "#ff6b7d"], ["Slowed", "#7cc4ff"]].map(([word, colour], i) => (ailLeft[i] > 0 ? `<li style="--c:${colour}"><b>${word}</b> ${ailLeft[i].toFixed(1)}s</li>` : "")).join("");
-  if (ailChips !== S.ailHtml) { S.ailHtml = ailChips; $("#ails").innerHTML = ailChips; }
+  const knackLeft = (S.you as any)?.knack ?? 0;
+  const knackChip = knackLeft > 0 ? `<li style="--c:#7fe0a0"><b>${KNACK_NAME[S.cls]}</b> ${knackLeft.toFixed(1)}s</li>` : "";
+  if (ailChips + knackChip !== S.ailHtml) { S.ailHtml = ailChips + knackChip; $("#ails").innerHTML = ailChips + knackChip; }
   $("#bar").classList.toggle("silenced", !!((myRow()?.[7] ?? 0) & 1024));
   $("#bar").classList.toggle("stunned", !!((myRow()?.[7] ?? 0) & 256));
   // The roar of the Flame Thrower and the buzz of Zip Zap, for as long as you hold them.
@@ -3012,7 +3074,10 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if ($("#carry").textContent !== carry) $("#carry").textContent = carry;
   const goalEl = $("#goal");
   // Outside a fight with its own task, an open floor shows what the lift is waiting for.
-  const aim = goal || (S.floor?.open ? (S.floor.boss ? (liftOpen() ? "The lift is open" : "Kill the boss") : goalLine()) : "");
+  const aim = goal;
+  const obj = objectivesHtml();
+  if (obj !== objHtml) { objHtml = obj; $("#objectives").innerHTML = obj; $("#objectives").hidden = !obj; }
+  if ($("#plevel").textContent !== String(S.xp.lv)) $("#plevel").textContent = String(S.xp.lv);
   if (goalEl.textContent !== aim) goalEl.textContent = aim;
   goalEl.hidden = !aim;
   kit().forEach((k, i) => {

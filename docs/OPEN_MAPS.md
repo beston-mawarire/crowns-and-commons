@@ -129,6 +129,24 @@ run played from floor 1 to the last boss; whether gold, gear and levels come at 
 Checked: 250 tests; in a browser: a challenge stone started, a circle being held, a quest giver, cave walls, the palace
 carpet. Not checked on screen: an event won to its chest, any quest played to its end, an escort under attack.
 
+## After step 5 (23 December 2026, evening)
+
+- **Pack kinds** (`PACK_KIND`): from floor 2, three ordinary packs in ten are of a kind taken from the old twists.
+  Stampede (all chargers), nest (casters and small ones), swarm (half as many again, mostly small), volatile (each one
+  bursts where it dies; they glow orange). Still without a form on open maps: darkness, the burning ring, the crystal
+  to guard, cursed, jackpot, a third wave, forks, hidden rooms.
+- **Class knacks** (`KNACK`): Ranger, a hit dodged with a roll: basic attacks 40% faster for 4 s. Monk, a heal on anyone
+  below half health: walks 30% faster for 4 s. Crusader, a blocked hit: takes 30% less for 4 s. Wizard, freezing an
+  enemy: the next hit does 50% more (within 8 s). A green chip above the ability bar shows it.
+- **Movement speed** was checked: gear and potions do change it (the server allows it and the browser uses it; there is
+  a test). Gear gives only 4 to 10%, which is hard to feel.
+- **Screen:** M opens and closes the big map (sound is on N); the floor's goal is a list under the corner map; the
+  experience bar runs along the bottom in blue and the level is on the player's card.
+- **No name labels on places.** A vault has four red braziers, a challenge stone a ring of small stones that light with
+  each wave, a circle four gold-capped posts. A vault's champion is bigger and dark red; a captain wears a crown and
+  the word Captain.
+- **Still not done: deleting the old tower's code** (see "Step 5, as built").
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

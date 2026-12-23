@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { OPEN, World, TICK } from "../src/tower/sim";
+import { KNACK, OPEN, World, TICK } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -390,5 +390,62 @@ describe("playing on an open floor", () => {
       return;
     }
     throw new Error("no escort quest in 200 seeds");
+  });
+
+  it("each class has a knack: a dodge quickens the Ranger, a heal below half speeds the Monk, a block braces the Crusader, a freeze primes the Wizard", () => {
+    const one = (cls: "crusader" | "monk" | "ranger" | "wizard") => { const w = new World(5, 2, 0, true); const p = w.addPlayer("p0", "P0", cls); let ms = 0; const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); }; step(2); p.hp = p.maxHp; return { w, p, any: w as any, step }; };
+    // Ranger: a hit taken during a roll.
+    let t = one("ranger");
+    t.p.rollUntil = t.any.time + 1;
+    expect(t.any.hurt(t.p, 10, t.p.x + 1, t.p.y)).toBe(false);
+    expect(t.any.knack(t.p, "ranger")).toBe(true);
+    t.step(Math.ceil(KNACK.ranger.secs / TICK) + 2);
+    expect(t.any.knack(t.p, "ranger")).toBe(false);
+    // Monk: walking speed, only for a heal on someone below half.
+    t = one("monk");
+    const walk = t.any.speedOf(t.p);
+    t.any.heal(t.p, 5, t.p);
+    expect(t.any.speedOf(t.p)).toBe(walk);
+    t.p.hp = t.p.maxHp * 0.3;
+    t.any.heal(t.p, 5, t.p);
+    expect(t.any.speedOf(t.p)).toBeCloseTo(walk * KNACK.monk.haste);
+    // Movement speed from gear works the same way: the server lets the player move that much faster.
+    t.p.knackUntil = 0; t.p.st.haste = 20;
+    expect(t.any.speedOf(t.p)).toBeCloseTo(walk * 1.2);
+    // Crusader: after a block, hits are lighter.
+    t = one("crusader");
+    t.p.hp = t.p.maxHp = 1e6;
+    const plain = () => { const before = t.p.hp; t.any.rng = () => 0.99; t.any.hurt(t.p, 100, t.p.x + Math.cos(t.p.aim + Math.PI), t.p.y + Math.sin(t.p.aim + Math.PI)); return before - t.p.hp; };
+    const usual = plain();
+    t.any.rng = () => 0; t.any.hurt(t.p, 100, t.p.x + Math.cos(t.p.aim), t.p.y + Math.sin(t.p.aim));
+    expect(t.any.knack(t.p, "crusader")).toBe(true);
+    expect(plain()).toBeCloseTo(usual * KNACK.crusader.taken, 0);
+    // Wizard: the hit after a freeze, once.
+    t = one("wizard");
+    const e = t.any.spawnEnemy(t.any.foes.big, t.p.x + 2, t.p.y, 0);
+    e.hp = e.maxHp = 1e6;
+    const hit = () => { const before = e.hp; t.any.rng = () => 0.99; t.any.hitEnemy(e, 100, t.p); return before - e.hp; };
+    const base = hit();
+    for (let i = 0; i < 12; i++) t.any.chill(e);
+    expect(t.any.knack(t.p, "wizard")).toBe(true);
+    expect(hit()).toBeCloseTo(base * KNACK.wizard.mult, 0);
+    expect(hit()).toBeCloseTo(base, 0);
+  });
+
+  it("some packs are of a kind: a stampede is all chargers, and one of a volatile pack bursts where it dies", () => {
+    const kinds = new Set<string>();
+    for (let seed = 1; seed <= 6; seed++) {
+      const t = climb(seed, 4);
+      t.p.hp = t.p.maxHp = 1e6;
+      expect(climb(seed, 1).w.packs.some((a) => a.kind)).toBe(false);
+      for (const pack of t.w.packs.filter((a) => a.kind === "stampede" || a.kind === "volatile").slice(0, 3)) {
+        kinds.add(pack.kind!);
+        t.p.x = pack.x - 25; t.p.y = pack.y; t.step(6);
+        const mine = t.w.enemies.filter((e: any) => e.pack === pack.id);
+        if (pack.kind === "stampede") expect(mine.filter((e: any) => !e.elite).every((e: any) => e.type === t.any.foes.charge)).toBe(true);
+        else { const n = t.any.telegraphs.length; t.any.killEnemy(mine.find((e: any) => !e.elite), t.p); expect(t.any.telegraphs.length).toBe(n + 1); }
+      }
+    }
+    expect([...kinds].sort()).toEqual(["stampede", "volatile"]);
   });
 });
