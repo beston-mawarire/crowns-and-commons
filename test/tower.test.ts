@@ -1,7 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
 import { describe, expect, it } from "vitest";
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
-import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
+import { ARTS, ART_IDS, armsCards, ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
 import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, REACT, World, type ClassId, type EnemyType } from "../src/tower/sim";
@@ -3340,6 +3340,179 @@ describe("reactions", () => {
     t.say("p0", t.p.x + 3.5, t.p.y);
     t.step(8);
     for (const k of ["rootUntil", "silenceUntil", "bleedUntil", "slowUntil", "stunUntil", "poisonUntil"] as const) expect(friend[k]).toBe(0);
+  });
+});
+
+describe("weapon styles", () => {
+  /** Put a weapon of a style in a player's hand. */
+  const arm = (w: World, p: any, art: string) => { p.gear.weapon = { slot: "weapon", rarity: 2, name: "Test, " + art, stats: [], art }; (w as any).recalc(p); };
+
+  it("every class has four styles, and an armoury chest offers three different Rare weapons of the opener's class", () => {
+    for (const cls of ["crusader", "monk", "ranger", "wizard"] as ClassId[]) {
+      expect(ART_IDS.filter((a) => ARTS[a].cls === cls).length).toBe(4);
+      const cards = armsCards(rng32(5), cls, 3).map((c) => (c.kind === "gear" ? c.item : null)!);
+      expect(cards.length).toBe(3);
+      expect(new Set(cards.map((it) => it.art)).size).toBe(3);
+      for (const it of cards) { expect(it.slot).toBe("weapon"); expect(it.rarity).toBe(2); expect(ARTS[it.art!].cls).toBe(cls); expect(it.name).toContain(ARTS[it.art!].name); }
+    }
+  });
+
+  it("the tower's second floor always has an armoury chest; it takes the place of a Lesser Blessing chest, never the gear chest", () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const w = new World(seed, 2, 0);
+      expect(w.rewards.filter((r) => r === "arms").length).toBe(1);
+      expect(w.rewards.filter((r) => r === "champion").length).toBe(1);
+      expect(new World(seed, 1, 0).rewards.includes("arms")).toBe(false);
+    }
+  });
+
+  it("opening an armoury chest: you choose one weapon, wear it, and what you held goes to your backpack", () => {
+    const t = inFight(1, 7, ["ranger"]);
+    alone(t.w);
+    const w = t.w as any;
+    arm(t.w, t.p, "repeater");
+    w.grant(t.p, "arms", 0, 0);
+    const reward = t.p.pending.at(-1)!;
+    expect(reward.what).toBe("arms");
+    const want = (reward.cards[1] as any).item;
+    t.w.pick("p0", reward.id, 1);
+    expect(t.p.gear.weapon).toEqual(want);
+    expect(t.p.bag.map((it: any) => it.art)).toEqual(["repeater"]);
+  });
+
+  it("a style changes how often you attack: a Repeater is faster, a Longbow slower, and a style of another class does nothing", () => {
+    const t = inFight(1, 7, ["ranger"]);
+    const w = t.w as any;
+    const plain = w.cdOf(t.p, "shot");
+    arm(t.w, t.p, "repeater"); expect(w.cdOf(t.p, "shot")).toBeCloseTo(plain * ARTS.repeater.cd, 5);
+    arm(t.w, t.p, "longbow"); expect(w.cdOf(t.p, "shot")).toBeCloseTo(plain * ARTS.longbow.cd, 5);
+    expect(w.cdOf(t.p, "venom")).toBeCloseTo(ABILITY.venom.cd, 5);
+    arm(t.w, t.p, "rapier"); expect(w.cdOf(t.p, "shot")).toBeCloseTo(plain, 5);
+  });
+
+  it("a Fan Bow looses four arrows and a Forked Wand three icicles, and only one of them gives mana", () => {
+    for (const [cls, art, key, n] of [["ranger", "fanbow", "shot", 4], ["wizard", "triwand", "icicle", 3]] as const) {
+      const t = inFight(1, 7, [cls]);
+      alone(t.w);
+      const w = t.w as any;
+      arm(t.w, t.p, art);
+      const e = dummy(t.w, t.p, t.room.id, 1.0, "ogre");
+      t.p.mana = 0;
+      t.w.cast("p0", key, 0, e.x, e.y, 0);
+      expect(w.shots.length + e.hitBy.size > 0).toBe(true);
+      expect(w.events.filter((ev: any) => ev.k === "pj").length).toBe(n);
+      t.step(8);
+      // All of them struck the ogre, point-blank; mana came from one.
+      expect(w.events.filter((ev: any) => ev.k === "dmg").length).toBeGreaterThanOrEqual(n);
+      expect(Math.floor(t.p.mana)).toBe(4);
+    }
+  });
+
+  it("a Longbow's arrow goes through one enemy; an Orb Staff's orb goes through them all, slowly", () => {
+    const t = inFight(1, 7, ["ranger"]);
+    alone(t.w);
+    const w = t.w as any;
+    arm(t.w, t.p, "longbow");
+    const a = dummy(t.w, t.p, t.room.id, 2, "goblin"), b = dummy(t.w, t.p, t.room.id, 4, "goblin"), c3 = dummy(t.w, t.p, t.room.id, 6, "goblin");
+    t.w.cast("p0", "shot", 0, a.x, a.y, 0);
+    t.step(10);
+    expect([a, b, c3].map((e) => e.hp < e.maxHp)).toEqual([true, true, false]);
+    const u = inFight(1, 7, ["wizard"]);
+    alone(u.w);
+    arm(u.w, u.p, "orb");
+    const row = [2, 3.5, 5].map((d) => dummy(u.w, u.p, u.room.id, d, "goblin"));
+    u.w.cast("p0", "icicle", 0, row[0].x, row[0].y, 0);
+    const orb = (u.w as any).shots[0];
+    expect(Math.hypot(orb.vx, orb.vy)).toBeLessThan(10);
+    u.step(20);
+    expect(row.every((e) => e.hp < e.maxHp && e.st.chill > 0)).toBe(true);
+  });
+
+  it("a Glacier Staff's icicle hits far harder and freezes about four times in ten", () => {
+    const t = inFight(1, 7, ["wizard"]);
+    alone(t.w);
+    const w = t.w as any;
+    arm(t.w, t.p, "glacier");
+    let frozen = 0, most = 0;
+    for (let i = 0; i < 60; i++) {
+      const e = dummy(t.w, t.p, t.room.id, 1.5, "ogre");
+      t.p.ready.icicle = 0;
+      t.w.cast("p0", "icicle", 0, e.x, e.y, 0);
+      t.step(4);
+      if (e.st.frozenUntil > w.time) frozen++;
+      most = Math.max(most, e.maxHp - e.hp);
+      w.enemies.length = 0; w.shots.length = 0;
+    }
+    expect(frozen).toBeGreaterThan(12);
+    expect(frozen).toBeLessThan(40);
+    expect(most).toBeGreaterThan(8 * 2);
+  });
+
+  it("a Rapier lunges after a moment: it strikes and shoves what stands in the line of the cursor, far past a sword's reach", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    arm(t.w, t.p, "rapier");
+    const ahead = dummy(t.w, t.p, t.room.id, 3), aside = dummy(t.w, t.p, t.room.id, 0, "goblin");
+    aside.x = t.p.x + 1.5; aside.y = t.p.y + 2.2; w.history = [];
+    const x0 = ahead.x;
+    t.w.cast("p0", "swing", 0, ahead.x, ahead.y, 0);
+    expect(ahead.hp).toBe(ahead.maxHp);
+    t.step(Math.ceil(ARTS.rapier.delay! / TICK) + 4);
+    expect(ahead.hp).toBeLessThan(ahead.maxHp);
+    expect(ahead.x).toBeGreaterThan(x0 + 1);
+    expect(aside.hp).toBe(aside.maxHp);
+    // The server lets the Crusader cover the lunge's distance in that moment.
+    expect(t.p.leap).toBeGreaterThanOrEqual(ARTS.rapier.lunge!);
+  });
+
+  it("a Greatsword sweeps past the shoulder, Twin Blades strike twice, and a Windblade throws its slash", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    const side = dummy(t.w, t.p, t.room.id, 0);
+    // An enemy at 85 degrees from the aim: outside a sword's arc, inside a Greatsword's.
+    side.x = t.p.x + Math.cos(1.48) * 1.6; side.y = t.p.y + Math.sin(1.48) * 1.6; w.history = [];
+    const swing = () => { t.p.ready.swing = 0; const hp = side.hp; t.w.cast("p0", "swing", 0, t.p.x + 3, t.p.y, 0); t.step(5); return hp - side.hp; };
+    expect(swing()).toBe(0);
+    arm(t.w, t.p, "greatsword");
+    expect(swing()).toBeGreaterThan(0);
+    // Twin Blades: two numbers for one press.
+    side.x = t.p.x + 1.4; side.y = t.p.y; w.history = [];
+    arm(t.w, t.p, "twinblades");
+    w.events.length = 0;
+    swing();
+    expect(w.events.filter((ev: any) => ev.k === "dmg" && ev.e === side.id).length).toBe(2);
+    // Windblade: a wave flies on to an enemy far out of reach.
+    arm(t.w, t.p, "windblade");
+    const far = dummy(t.w, t.p, t.room.id, 5, "goblin");
+    swing(); t.step(8);
+    expect(far.hp).toBeLessThan(far.maxHp);
+  });
+
+  it("the Monk's styles: a Spear reaches further and shoves with every thrust, a Whirling Staff hits behind, a Maul's third blow strikes all around", () => {
+    const t = inFight(1, 7, ["monk"]);
+    alone(t.w);
+    const w = t.w as any;
+    const hit = () => { t.p.ready.staff = 0; t.w.cast("p0", "staff", 0, t.p.x + 3, t.p.y, 0); };
+    const far = dummy(t.w, t.p, t.room.id, 2.9);
+    hit(); expect(far.hp).toBe(far.maxHp);
+    arm(t.w, t.p, "spear");
+    t.p.combo = 0; w.events.length = 0;
+    const x0 = far.x;
+    hit(); t.step(5);
+    expect(far.hp).toBeLessThan(far.maxHp);
+    expect(far.x).toBeGreaterThan(x0 + 0.8);
+    // Behind the Monk.
+    w.enemies.length = 0;
+    const back = dummy(t.w, t.p, t.room.id, -1.4);
+    arm(t.w, t.p, "sticks"); hit(); expect(back.hp).toBe(back.maxHp);
+    arm(t.w, t.p, "whirl"); hit(); expect(back.hp).toBeLessThan(back.maxHp);
+    // The Maul: first two blows miss what is behind, the third does not.
+    arm(t.w, t.p, "maul");
+    back.hp = back.maxHp; t.p.combo = 0; t.p.comboAt = w.time;
+    hit(); hit(); expect(back.hp).toBe(back.maxHp);
+    hit(); expect(back.hp).toBeLessThan(back.maxHp);
   });
 });
 

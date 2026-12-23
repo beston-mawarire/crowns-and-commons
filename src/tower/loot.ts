@@ -313,6 +313,8 @@ export interface Item {
   legend?: string;
   /** A Mythic is a Legendary with a second power: the id of that second Legendary. */
   legend2?: string;
+  /** A weapon style: this weapon makes its wearer's basic attack in a different way (see ARTS). */
+  art?: ArtId;
   /** For weapons: the sprite the player holds. */
   look?: string;
 }
@@ -325,9 +327,64 @@ export const WEAPON_LOOKS: Record<ClassId, string[][]> = {
   wizard: [["weapon_red_magic_staff"], ["weapon_red_magic_staff"], ["weapon_green_magic_staff"], ["weapon_green_magic_staff"]],
 };
 
+// ---------------------------------------------------------------- weapon styles
+
+/**
+ * Weapon styles. A Rare weapon may be a particular kind of weapon (a rapier, a longbow, a forked wand) that makes its
+ * wearer's basic attack in a different way. Four for each class. Armoury chests offer a choice of three; one Rare
+ * weapon in four found anywhere else has one. Legendary weapons have powers of their own and no style.
+ */
+export type ArtId = "rapier" | "greatsword" | "twinblades" | "windblade" | "spear" | "whirl" | "sticks" | "maul" | "fanbow" | "longbow" | "repeater" | "twinbow" | "triwand" | "glacier" | "needle" | "orb";
+/**
+ * What each style does. `cd` multiplies the time between basic attacks and `dmg` the damage of each hit or shot.
+ * The rest is the style's own: `half` an arc's half-angle in radians, `reach` times the usual reach, `push` metres of
+ * knockback, `delay` seconds before a lunge of `lunge` metres that is `width` wide to each side, `gap` seconds to a
+ * second slash, `wave` the damage of a thrown slash as a share of the swing, `slam` the Maul's third hit, `n` shots
+ * `angle` radians apart or `side` metres apart, `speed`, `range` and `r` times a shot's own, `pierce` more enemies it
+ * goes through, `freeze` the chance it freezes what it hits.
+ */
+export const ARTS: Record<ArtId, {
+  cls: ClassId; name: string; look?: string; cd: number; dmg: number; text: string;
+  half?: number; reach?: number; push?: number; delay?: number; lunge?: number; width?: number; gap?: number; wave?: number;
+  slam?: { r: number; dmg: number; push: number };
+  n?: number; angle?: number; side?: number; speed?: number; range?: number; r?: number; pierce?: number; freeze?: number;
+}> = {
+  rapier: { cls: "crusader", name: "Rapier", look: "weapon_duel_sword", cd: 1.5, dmg: 1.3, delay: 0.2, lunge: 3, width: 0.9, push: 1.5, text: "Your basic attack is a lunge: after a moment you dash 3 metres toward your cursor, hitting and knocking back everything in your path." },
+  greatsword: { cls: "crusader", name: "Greatsword", look: "weapon_anime_sword", cd: 1.5, dmg: 1.35, half: 1.75, reach: 1.25, text: "Your basic attack is a slow, heavy sweep: a much wider arc, more reach and more damage." },
+  twinblades: { cls: "crusader", name: "Twin Blades", look: "weapon_katana", cd: 1, dmg: 0.62, gap: 0.14, text: "Your basic attack is two quick slashes, one after the other." },
+  windblade: { cls: "crusader", name: "Windblade", look: "weapon_red_gem_sword", cd: 1.15, dmg: 0.8, wave: 0.7, text: "Each swing also throws its slash forward toward your cursor, through every enemy in its way." },
+  spear: { cls: "monk", name: "Spear", look: "weapon_spear", cd: 1.2, dmg: 1.15, half: 0.3, reach: 1.45, push: 1.2, text: "Your basic attack is a long, narrow thrust that knocks back everything it hits." },
+  whirl: { cls: "monk", name: "Whirling Staff", look: "weapon_baton_with_spikes", cd: 1, dmg: 0.8, half: Math.PI, reach: 0.9, text: "Your basic attack spins the staff all the way round you, hitting everything near." },
+  sticks: { cls: "monk", name: "Twin Sticks", look: "weapon_mace", cd: 0.7, dmg: 0.75, text: "Your basic attacks come much faster and each hits a little softer." },
+  maul: { cls: "monk", name: "Maul", look: "weapon_big_hammer", cd: 1.15, dmg: 1, slam: { r: 2.6, dmg: 1.4, push: 1.5 }, text: "Every third basic attack is a slam that strikes everything around you and throws it back." },
+  fanbow: { cls: "ranger", name: "Fan Bow", cd: 1.7, dmg: 0.5, n: 4, angle: 0.18, text: "Your basic attack fires four arrows in a fan, more slowly." },
+  longbow: { cls: "ranger", name: "Longbow", cd: 1.9, dmg: 2.1, speed: 1.4, range: 1.4, pierce: 1, text: "Your basic attack is a slow, heavy arrow: it flies further, hits about twice as hard and goes through one enemy." },
+  repeater: { cls: "ranger", name: "Repeater", cd: 0.6, dmg: 0.62, text: "Your basic attacks come much faster and each hits softer." },
+  twinbow: { cls: "ranger", name: "Twin Bow", cd: 1.1, dmg: 0.6, n: 2, side: 0.35, text: "Your basic attack fires two arrows side by side." },
+  triwand: { cls: "wizard", name: "Forked Wand", cd: 1.3, dmg: 0.5, n: 3, angle: 0.2, text: "Your basic attack fires three icicles in a fan." },
+  glacier: { cls: "wizard", name: "Glacier Staff", cd: 2.2, dmg: 2.6, speed: 0.8, r: 2, freeze: 0.4, text: "Your basic attack is a slow, much bigger icicle that hits far harder and has a 40% chance to freeze what it hits." },
+  needle: { cls: "wizard", name: "Needle Wand", cd: 0.6, dmg: 0.6, text: "Your basic attacks come much faster and each hits softer." },
+  orb: { cls: "wizard", name: "Orb Staff", cd: 1.5, dmg: 0.85, speed: 0.45, r: 1.6, pierce: 99, text: "Your basic attack is a slow orb of frost that rolls through every enemy in its path, chilling them all." },
+};
+export const ART_IDS = Object.keys(ARTS) as ArtId[];
+/** The style a player's weapon gives them, if it has one and is a weapon of their own class. */
+export const artOf = (cls: ClassId, weapon: Item | undefined): ArtId | undefined => (weapon?.art && ARTS[weapon.art].cls === cls ? weapon.art : undefined);
+/** How often a Rare weapon found in an ordinary chest or shop has a style. */
+export const ART_CHANCE = 0.25;
+/** Make a weapon one of a style: it takes the style's name and picture. */
+export function withArt(r: Rng, it: Item, art: ArtId): Item {
+  return { ...it, art, name: `${pick(r, RARE_WORDS[0])}${pick(r, RARE_WORDS[1])}, ${ARTS[art].name}`, look: ARTS[art].look ?? it.look };
+}
+/** An armoury chest's offer: three Rare weapons for this class, each of a different style. You choose one. */
+export function armsCards(r: Rng, cls: ClassId, floorNo: number): Card[] {
+  const pool = ART_IDS.filter((a) => ARTS[a].cls === cls);
+  return [0, 1, 2].map(() => ({ kind: "gear" as const, item: withArt(r, makeItem(r, cls, "weapon", 2, floorNo, true), pool.splice(int(r, 0, pool.length - 1), 1)[0]) }));
+}
+
 /** The lines on an item's card. */
 export function itemLines(it: Item): string[] {
   const lines = it.stats.map(([s, v]) => statLine(s, v));
+  if (it.art) lines.push(ARTS[it.art].text);
   const lg = it.legend ? LEGENDS.find((l) => l.id === it.legend) : null;
   if (lg?.text) lines.push(lg.text);
   const second = it.legend2 ? LEGENDS.find((l) => l.id === it.legend2) : null;
@@ -385,7 +442,7 @@ export function rollRarity(r: Rng, floorNo: number, atLeast: Rarity = 0): Rarity
 }
 
 /** Make one item for a class. Values vary a little around their tier. */
-export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floorNo: number): Item {
+export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floorNo: number, plain = false): Item {
   const tier = tierOf(floorNo);
   const vary = (v: number) => Math.round(v * (0.88 + r() * 0.24) * 10) / 10;
   const [baseStat, baseTiers] = BASE_STAT[slot];
@@ -416,7 +473,10 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
     const pre = chosen.map((s) => AFFIX[s].prefix).find(Boolean), suf = chosen.map((s) => AFFIX[s].suffix).find(Boolean);
     name = `${pre ? pre + " " : ""}${base}${suf ? " " + suf : ""}`;
   }
-  return { slot, rarity, name, stats, legend, look: slot === "weapon" ? pick(r, WEAPON_LOOKS[cls][rarity]) : undefined };
+  const made: Item = { slot, rarity, name, stats, legend, look: slot === "weapon" ? pick(r, WEAPON_LOOKS[cls][rarity]) : undefined };
+  // One Rare weapon in four is a weapon of some style. (`plain` is for callers that give it a style themselves.)
+  if (!plain && slot === "weapon" && rarity === 2 && r() < ART_CHANCE) { const mine = ART_IDS.filter((a) => ARTS[a].cls === cls); return withArt(r, made, pick(r, mine)); }
+  return made;
 }
 
 /** A number from 0 to 999 made from an item's name: the same weapon always gets the same colour, glow and crystal. */
@@ -449,14 +509,14 @@ export const SIGILS: { id: string; name: string; stat: StatId; v: number }[] = [
 ];
 
 /** What the chest in a cleared room holds, shown on the room's door before anyone walks in. Most rooms have no chest. */
-export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion" | "forge";
-export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Lesser Blessing chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest" };
+export type RewardKind = "gear" | "sigil" | "gold" | "mystery" | "boss" | "champion" | "forge" | "arms";
+export const REWARD_NAME: Record<RewardKind, string> = { gear: "A gear chest", sigil: "A Lesser Blessing chest", gold: "Gold", mystery: "A mystery chest", boss: "The boss's hoard", champion: "A champion's chest", forge: "A forge chest", arms: "An armoury chest" };
 /** The colour of each kind of chest. */
-export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", gold: "#8a5a2b", secret: "#159a9a" };
+export const CHEST_COLOUR: Record<string, string> = { lesser: "#8a5a2b", gear: "#3a6fd8", sigil: "#8e4fd0", mystery: "#3f9d5a", champion: "#c23b3b", boss: "#f2b33d", forge: "#e8742c", arms: "#ff5fa8", gold: "#8a5a2b", secret: "#159a9a" };
 
 export type Card = { kind: "gear"; item: Item } | { kind: "sigil"; id: string } | { kind: "up"; up: UpId };
 /** A reward waiting for its owner to choose: one of the cards, or the gold. `chest` is the chest it came from. */
-export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level"; cards: Card[]; gold: number; chest?: number; all?: boolean; title?: string }
+export interface Pending { id: number; what: "gear" | "sigil" | "forge" | "level" | "arms"; cards: Card[]; gold: number; chest?: number; all?: boolean; title?: string }
 
 // ---------------------------------------------------------------- keys and orbs
 
@@ -633,6 +693,8 @@ export const WARD_SECS = 30;
 export type EliteTrait = "swift" | "shielded" | "molten" | "splitting" | "stunning" | "snaring" | "hexing" | "rending";
 export const ELITE_TRAITS: EliteTrait[] = ["swift", "shielded", "molten", "splitting", "stunning", "snaring", "hexing", "rending"];
 
+/** How often a floor past the second has an armoury chest. */
+export const ARMS_CHANCE = 0.35;
 export interface FightPlan { reward: RewardKind | ""; mod: RoomMod | ""; champion: boolean }
 
 /** What planFloor needs to know about the floor's shape. Indexes are into the list of fights. */
@@ -645,7 +707,7 @@ export interface FloorShape { optional?: boolean[]; fork?: [number, number] | nu
  * the other fights have a modifier. The two rooms of a fork each promise a different chest.
  * `fights` is in order of distance from the entrance; on floor 1 the first fight has the gear chest.
  */
-export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorShape = {}): FightPlan[] {
+export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorShape = {}, arms?: Rng): FightPlan[] {
   const plan: FightPlan[] = Array.from({ length: fights }, () => ({ reward: "", mod: "", champion: false }));
   if (!fights) return plan;
   const inLevel = ((floorNo - 1) % 5) + 1;
@@ -658,6 +720,12 @@ export function planFloor(r: Rng, fights: number, floorNo: number, shape: FloorS
   }
   if (free.length && r() < 0.6) plan[take()].reward = floorNo >= 3 && r() < 0.35 ? "forge" : "sigil";
   if (free.length > 1 && r() < 0.25) plan[take()].reward = "mystery";
+  // An armoury chest: always on the tower's second floor, then on some floors. It has dice of its own (`arms`).
+  // Chests stay scarce: it takes the place of the floor's Lesser Blessing or forge chest if there is one.
+  if (arms && floorNo >= 2 && (floorNo === 2 || arms() < ARMS_CHANCE)) {
+    const swap = plan.findIndex((x, i) => (x.reward === "sigil" || x.reward === "forge") && !fork?.includes(i));
+    if (swap >= 0) plan[swap].reward = "arms"; else if (free.length) plan[free.splice(int(arms, 0, free.length - 1), 1)[0]].reward = "arms";
+  }
   if (fork) {
     // Two doors, two different chests; walking into one room seals the other.
     const pool: RewardKind[] = floorNo >= 3 ? ["gear", "sigil", "mystery", "forge"] : ["gear", "sigil", "mystery"];

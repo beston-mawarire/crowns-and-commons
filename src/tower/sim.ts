@@ -12,7 +12,7 @@
 import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, type Floor, type Room } from "./floor";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
-import { type Card, type StatId, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { type Card, type StatId, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -657,6 +657,8 @@ interface Projectile {
   cast: number;
   /** Glacial Spike freezes at once; a Snowball grows as it flies; a Seeker arrow curves toward enemies. */
   freeze?: boolean; grow?: boolean; home?: boolean;
+  /** One of several from a single basic attack: it gives no mana when it hits. */
+  quiet?: boolean;
 }
 
 /** How many pieces of gear the backpack holds. */
@@ -857,7 +859,8 @@ export class World {
   private cdOf(p: Player, k: AbilityId) {
     const basic = k === CLASSES[p.cls].kit[0];
     const echo = k === CLASSES[p.cls].kit[4] && p.powers.has("echoStone") ? POWER.echoStone.cd : 1;
-    return (ABILITY[k].cd * echo) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
+    const art = basic ? artOf(p.cls, p.gear.weapon) : undefined;
+    return (ABILITY[k].cd * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
   }
 
   /** Add up gear and Lesser Blessings. Called whenever either changes; the player's browser is told. */
@@ -975,6 +978,7 @@ export class World {
       if (!cards.length) return this.grant(p, "gear", 1, chest);
       p.pending.push({ id: this.nextId++, what: "forge", cards, gold: alt, chest });
     } else if (kind === "sigil") p.pending.push({ id: this.nextId++, what: "sigil", cards: sigilCards(this.rng), gold: alt, chest });
+    else if (kind === "arms") p.pending.push({ id: this.nextId++, what: "arms", cards: armsCards(this.rng, p.cls, this.floorNo), gold: alt, chest });
     else {
       // Everyone is offered one Legendary by the end of floor 2; a boss is generous too.
       const force = (this.floorNo >= 2 && !p.sawLegend) || (kind === "boss" && this.rng() < 0.3);
@@ -1417,6 +1421,14 @@ export class World {
     const basicLanded = () => { p.mana = Math.min(this.manaOf(p), p.mana + MANA_PER_HIT); };
     const B = this.B(p), A = this.A(p), R = this.R(p);
     p.aim = aim;
+    // The weapon's style, if it has one: it changes how the basic attack is made.
+    const artId = k === c.kit[0] ? artOf(p.cls, p.gear.weapon) : undefined, art = artId ? ARTS[artId] : null;
+    const styled = artId ? { v: artId } : {};
+    /** The arc test against where enemies are now, for a blow that lands a moment after the key was pressed. */
+    const inArcNow = (e: Enemy, range: number, half: number) => {
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      return d <= range + ENEMIES[e.type].r + GENEROUS && (d < 0.8 + ENEMIES[e.type].r || angDiff(Math.atan2(e.y - p.y, e.x - p.x), aim) <= half + 0.15);
+    };
 
     switch (k) {
       case "smite": {
@@ -1448,14 +1460,42 @@ export class World {
         return;
       }
       case "swing": {
-        this.spend(p, k); say();
+        this.spend(p, k); say(styled);
         const wide = p.powers.has("wideSwing"), avatar = this.time < p.avatarUntil;
-        const half = avatar ? SWING.avatarHalf : SWING.half * (wide ? POWER.wideSwing.arc : 1);
+        const cut = c.power * B * (art?.dmg ?? 1);
+        if (art?.lunge && !avatar) {
+          // A Rapier: a moment's pause, then a dash along the line of the cursor, striking and shoving all it meets.
+          this.allowLeap(p, art.lunge, art.delay! + 0.3);
+          this.timers.push({ at: this.time + art.delay!, run: () => {
+            if (p.state !== "alive") return;
+            const ca = Math.cos(aim), sa = Math.sin(aim);
+            let struck = false;
+            for (const e of [...this.enemies]) {
+              const dx = e.x - p.x, dy = e.y - p.y, body = ENEMIES[e.type].r;
+              const along = dx * ca + dy * sa, across = Math.abs(dy * ca - dx * sa);
+              if (along < -body - 0.3 || along > art.lunge! + 0.6 + body || across > art.width! + body) continue;
+              this.push(e, p.x - ca, p.y - sa, art.push!);
+              this.hitEnemy(e, cut, p, 7, false, true); struck = true;
+            }
+            if (struck) basicLanded();
+          } });
+          return;
+        }
+        const half = avatar ? SWING.avatarHalf : art?.half ?? SWING.half * (wide ? POWER.wideSwing.arc : 1);
         let landed = false;
+        // Twin Blades: the same slash again a moment later, against wherever the enemies are by then.
+        if (art?.gap) this.timers.push({ at: this.time + art.gap, run: () => {
+          if (p.state !== "alive") return;
+          let again = false;
+          for (const e of [...this.enemies]) if (inArcNow(e, SWING.range * R, half)) { this.hitEnemy(e, cut, p, 7, false, true); again = true; }
+          if (again && !landed) basicLanded();
+        } });
+        // A Windblade throws every slash.
+        if (art?.wave) this.wave(p, aim, cut * art.wave);
         // Waves of light: every third swing with the Dawnblade, every swing of the Sunblade in Avatar.
         if ((p.powers.has("holyWave") && ++p.swings % POWER.holyWave === 0) || (avatar && p.powers.has("avatarWaves"))) this.wave(p, aim, c.power * B * POWER.wave.dmg);
-        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
-          this.hitEnemy(e, c.power * B, p, 7, false, true); landed = true;
+        for (const e of [...this.enemies]) if (inArc(e, SWING.range * R * (art?.reach ?? 1) * (wide ? POWER.wideSwing.reach : 1) * (avatar && p.powers.has("giant") ? POWER.giant : 1), half)) {
+          this.hitEnemy(e, cut, p, 7, false, true); landed = true;
           // A very slight shove: enough to feel the blow, not enough to move the fight.
           if (this.enemies.includes(e) && !this.fixed(e)) { const d = Math.hypot(e.x - p.x, e.y - p.y) || 1; moveCircle(this.floor, this.shut, e, ((e.x - p.x) / d) * SWING_PUSH, ((e.y - p.y) / d) * SWING_PUSH, this.bodyOf(e)); }
         }
@@ -1519,19 +1559,34 @@ export class World {
         if (this.time - p.comboAt > STAFF.window) p.combo = 0;
         const step = p.combo;
         p.combo = (p.combo + 1) % 3; p.comboAt = this.time;
-        say({ n: step });
+        say({ n: step, ...styled });
         let landed = false;
+        const blow = STAFF.hits[step] * B * (art?.dmg ?? 1);
+        if (art?.slam && step === 2) {
+          // A Maul's third hit comes down on everything around the Monk.
+          for (const e of [...this.enemies]) {
+            if (Math.hypot(e.x - p.x, e.y - p.y) > art.slam.r * this.W(p) + ENEMIES[e.type].r) continue;
+            this.push(e, p.x, p.y, art.slam.push);
+            this.hitEnemy(e, blow * art.slam.dmg, p, 0, false, true, true);
+            landed = true;
+          }
+          this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: round2(art.slam.r * this.W(p)), c: 0 });
+          if (landed) basicLanded();
+          return;
+        }
         if (p.powers.has("thousandPalms") && ++p.staffHits % POWER.thousandPalms === 0) this.wave(p, aim, STAFF.hits[2] * B);
         // Pogo Staff: the third hit carries you forward.
         if (step === 2 && p.powers.has("pogo")) { this.allowLeap(p, POWER.pogo, 0.2); this.tell(id, { k: "vault", d: POWER.pogo }); }
         for (const e of [...this.enemies]) {
-          if (!inArc(e, STAFF.range * R, STAFF.half)) continue;
+          if (!inArc(e, STAFF.range * R * (art?.reach ?? 1), art?.half ?? STAFF.half)) continue;
+          // A Spear shoves with every thrust.
+          if (art?.push && step !== 2) this.push(e, p.x, p.y, art.push);
           if (step === 2) {
             const thunder = p.powers.has("stunCombo");
             this.push(e, p.x, p.y, thunder ? POWER.stunCombo.push : STAFF.push);
             if (thunder) this.stun(e, POWER.stunCombo.stun);
           }
-          this.hitEnemy(e, STAFF.hits[step] * B, p, 0, false, true, step === 2);
+          this.hitEnemy(e, blow, p, 0, false, true, step === 2);
           landed = true;
         }
         if (landed) basicLanded();
@@ -1620,11 +1675,11 @@ export class World {
         return;
       }
       case "shot": case "venom": {
-        this.spend(p, k); say();
+        this.spend(p, k); say(styled);
         const sharp = p.sharp > 0;
         if (sharp) p.sharp--;
-        const dmg = c.power * (sharp ? BACKFLIP.bonus : 1) * (k === "shot" ? B : A);
-        const cast = this.fire(p, k, aim, ARROW.speed, ARROW.range * R, ARROW.r, dmg, false, rtMs);
+        const dmg = c.power * (sharp ? BACKFLIP.bonus : 1) * (k === "shot" ? B : A) * (art?.dmg ?? 1);
+        const cast = this.styledShot(p, k, aim, ARROW.speed, ARROW.range * R, ARROW.r, dmg, rtMs, art);
         if (k === "venom" && p.powers.has("hydra")) for (const side of [-1, 1]) this.fire(p, k, aim + side * POWER.hydra, ARROW.speed, ARROW.range * R, ARROW.r, dmg, false, rtMs, cast);
         // Wind Runner: the arrow is followed by its twin.
         if (k === "shot" && p.double > 0) { p.double--; this.timers.push({ at: this.time + 0.12, run: () => { if (p.state === "alive") this.fire(p, "shot", p.aim, ARROW.speed, ARROW.range * R, ARROW.r, dmg, false, 0, -1); } }); }
@@ -1663,8 +1718,8 @@ export class World {
         return;
       }
       case "icicle": {
-        this.spend(p, k); say();
-        const cast = this.fire(p, k, aim, ICICLE.speed, ICICLE.range * R, ICICLE.r, ICICLE.dmg * B, false, rtMs);
+        this.spend(p, k); say(styled);
+        const cast = this.styledShot(p, k, aim, ICICLE.speed, ICICLE.range * R, ICICLE.r, ICICLE.dmg * B * (art?.dmg ?? 1), rtMs, art);
         const ice = this.shots.find((x) => x.cast === cast);
         if (ice && p.powers.has("glacialSpike") && ++p.icicles % POWER.glacialSpike === 0) ice.freeze = true;
         if (ice && p.powers.has("snowball")) ice.grow = true;
@@ -1753,8 +1808,42 @@ export class World {
     };
     s.cast = cast > 0 ? cast : s.id;
     if ((kind === "shot" || kind === "venom") && p.powers.has("homing")) s.home = true;
+    this.dressing?.(s);
     this.launch(s, lead, cast ? 1 : 0);
     return s.cast;
+  }
+
+  /** While a styled basic attack is being loosed: what its style does to each projectile before it flies. */
+  private dressing: ((s: Projectile) => void) | null = null;
+  /**
+   * A basic arrow or icicle, as the weapon's style makes it: faster or slower, bigger, through more enemies, perhaps
+   * freezing, and perhaps several at once in a fan or side by side. Only the first of several gives mana when it hits.
+   */
+  private styledShot(p: Player, kind: "shot" | "venom" | "icicle", aim: number, speed: number, range: number, r: number, dmg: number, rtMs: number, art: (typeof ARTS)[keyof typeof ARTS] | null): number {
+    const a = kind === "venom" ? null : art;
+    // Each is dressed before it flies, so even one loosed point-blank goes through and freezes as it should.
+    this.dressing = (s) => {
+      if (a?.pierce) s.pierce = a.pierce >= 99 ? 99 : s.pierce + a.pierce;
+      if (a?.freeze && this.rng() < a.freeze) s.freeze = true;
+      if (s.cast !== s.id) s.quiet = true;
+    };
+    const n = a?.n ?? 1;
+    // The middle one (or, of an even number, the one just left of the middle) is the one the player's own screen drew.
+    const lead = Math.floor((n - 1) / 2);
+    const offset = (i: number) => (i - (n - 1) / 2);
+    const one = (i: number, cast: number) => {
+      const turn = a?.angle ? offset(i) * a.angle : 0, slide = a?.side ? offset(i) * a.side : 0;
+      const was = { x: p.x, y: p.y };
+      // Side by side: each starts a little to one side of the bow.
+      p.x -= Math.sin(aim) * slide; p.y += Math.cos(aim) * slide;
+      const id = this.fire(p, kind, aim + turn, speed * (a?.speed ?? 1), range * (a?.range ?? 1), r * (a?.r ?? 1), dmg, false, rtMs, cast);
+      p.x = was.x; p.y = was.y;
+      return id;
+    };
+    const cast = one(lead, 0);
+    for (let i = 0; i < n; i++) if (i !== lead) one(i, cast);
+    this.dressing = null;
+    return cast;
   }
 
   /** Put a projectile in the air and tell the browsers. `child` marks one the owner's browser did not draw for itself. */
@@ -1867,7 +1956,7 @@ export class World {
       if (by.powers.has("deadeye")) s.dmg *= 1 + POWER.deadeye * Math.min(1, s.hit.size - 1);
       if (by.powers.has("focusPin")) this.push(e, by.x, by.y, POWER.focusPin);
     }
-    if (s.kind === "shot" || s.kind === "icicle") by.mana = Math.min(this.manaOf(by), by.mana + MANA_PER_HIT);
+    if ((s.kind === "shot" || s.kind === "icicle") && !s.quiet) by.mana = Math.min(this.manaOf(by), by.mana + MANA_PER_HIT);
     this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0, false, s.kind === "shot" || s.kind === "icicle", s.kind === "focus");
   }
 
@@ -3471,7 +3560,7 @@ export class World {
     // Fights nearest the entrance come first, so the first room of the run always has the gear chest.
     const fights = f.rooms.filter((r) => r.kind === "combat").sort((a, b) => a.depth - b.depth || a.id - b.id);
     const forkAt = f.fork ? (f.fork.map((id) => fights.findIndex((r) => r.id === id)) as [number, number]) : null;
-    const plan = planFloor(rng32(mix(this.seed, 4242, this.floorNo)), fights.length, this.floorNo, { optional: fights.map((r) => r.links.length === 1), fork: forkAt });
+    const plan = planFloor(rng32(mix(this.seed, 4242, this.floorNo)), fights.length, this.floorNo, { optional: fights.map((r) => r.links.length === 1), fork: forkAt }, rng32(mix(this.seed, 4343, this.floorNo)));
     this.rewards = f.rooms.map((r) => (r.kind === "boss" ? "boss" : ""));
     this.mods = f.rooms.map(() => "");
     fights.forEach((r, i) => { this.rewards[r.id] = plan[i].reward; this.mods[r.id] = plan[i].mod; });
