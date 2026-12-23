@@ -674,3 +674,9 @@ are in `docs/OPEN_MAPS.md`.
 
 Step 1 is in: `src/tower/maps.ts` makes the three kinds of map from a seed and checks each one; `test/maps.test.ts` holds
 seven rules for them; `/tower/maps.html` shows them. **The game itself is unchanged and still plays its fifteen floors.**
+
+## Open maps, step 2: playable as a test (23 December 2026)
+
+Ticking "New maps (test)" in the lobby starts a nine-floor run on the open maps: roaming packs that sleep until the party
+is near, elite leaders that drop chests, a map that draws itself in, and the lift at the far end. The ordinary game is
+unchanged. Rules and numbers are in `docs/OPEN_MAPS.md` under "Step 2, as built".

@@ -5,6 +5,7 @@
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
@@ -363,7 +364,9 @@ function onMessage(m: any) {
 }
 
 function loadFloor(m: any) {
-  S.floor = makeFloor(m.seed, m.no);
+  // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
+  S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
+  chart = S.floor.open ? newChart(S.floor) : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
   // The first floor of each level says where you are.
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
@@ -413,6 +416,7 @@ function loadFloor(m: any) {
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
   banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
+  if (S.floor.open) toast("A test of the new maps. Find the way out. Hold Tab for the map.");
 }
 
 function banner(text: string) {
@@ -2600,7 +2604,70 @@ function drawFx(now: number) {
 }
 
 /** The map: rooms you have seen, a question mark for the next ones, a dot for each player. */
+// The map of an open floor: drawn in as the party walks it. The floor is cut into squares of eight tiles; a square is
+// on the map once any player has been within reach of it.
+const CHART_CELL = 8, CHART_SEE = 17;
+/** How many tiles the corner map shows across and down. */
+const MINI_W = 84, MINI_H = 60;
+interface Chart { all: HTMLCanvasElement; seen: HTMLCanvasElement; got: Uint8Array; cols: number; rows: number }
+let chart: Chart | null = null;
+function newChart(f: Floor): Chart {
+  const all = document.createElement("canvas"), seen = document.createElement("canvas");
+  all.width = seen.width = MAP_W; all.height = seen.height = MAP_H;
+  const g = all.getContext("2d")!, img = g.createImageData(MAP_W, MAP_H);
+  for (let i = 0; i < MAP_W * MAP_H; i++) if (!f.solid[i]) { img.data[i * 4] = 140; img.data[i * 4 + 1] = 123; img.data[i * 4 + 2] = 98; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const cols = Math.ceil(MAP_W / CHART_CELL), rows = Math.ceil(MAP_H / CHART_CELL);
+  return { all, seen, got: new Uint8Array(cols * rows), cols, rows };
+}
+/** Add to the map every square near a living player. */
+function chartAround(players: Drawn[]) {
+  if (!chart) return;
+  const g = chart.seen.getContext("2d")!, reach = Math.ceil(CHART_SEE / CHART_CELL);
+  for (const p of players) {
+    if (p.row[6] === 2) continue;
+    const cx = Math.floor(p.x / CHART_CELL), cy = Math.floor(p.y / CHART_CELL);
+    for (let y = Math.max(0, cy - reach); y <= Math.min(chart.rows - 1, cy + reach); y++) for (let x = Math.max(0, cx - reach); x <= Math.min(chart.cols - 1, cx + reach); x++) {
+      if (chart.got[x + y * chart.cols] || Math.hypot((x + 0.5) * CHART_CELL - p.x, (y + 0.5) * CHART_CELL - p.y) > CHART_SEE) continue;
+      chart.got[x + y * chart.cols] = 1;
+      g.drawImage(chart.all, x * CHART_CELL, y * CHART_CELL, CHART_CELL, CHART_CELL, x * CHART_CELL, y * CHART_CELL, CHART_CELL, CHART_CELL);
+    }
+  }
+}
+function drawOpenMinimap(f: Floor, players: Drawn[]) {
+  if (!chart) return;
+  chartAround(players);
+  const dpr = window.devicePixelRatio || 1, big = S.bigMap, pad = 8 * dpr;
+  // The corner map shows the ground around you; holding Tab shows the whole floor.
+  const sw = big ? MAP_W : MINI_W, sh = big ? MAP_H : MINI_H;
+  const sx = big ? 0 : Math.max(0, Math.min(MAP_W - sw, Math.round(S.x - sw / 2))), sy = big ? 0 : Math.max(0, Math.min(MAP_H - sh, Math.round(S.y - sh / 2)));
+  const boxW = (big ? Math.min(1000, innerWidth - 160, (innerHeight - 120) * MAP_W / MAP_H) : 240) * dpr, u = boxW / sw, w = sw * u, h = sh * u;
+  const left = big ? (canvas.width - w) / 2 : canvas.width - w - pad - 8 * dpr, top = big ? (canvas.height - h) / 2 : pad + 8 * dpr;
+  const ox = left - sx * u, oy = top - sy * u;
+  const inView = (x: number, y: number) => x >= sx && y >= sy && x <= sx + sw && y <= sy + sh;
+  ctx.fillStyle = "rgba(43, 29, 58, 0.9)"; ctx.strokeStyle = "#f4e9d0"; ctx.lineWidth = 2 * dpr;
+  ctx.beginPath(); ctx.roundRect(left - pad, top - pad, w + 2 * pad, h + 2 * pad, 10 * dpr); ctx.fill(); ctx.stroke();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(chart.seen, sx, sy, sw, sh, left, top, w, h);
+  const known = (x: number, y: number) => chart!.got[Math.floor(x / CHART_CELL) + Math.floor(y / CHART_CELL) * chart!.cols] === 1;
+  const mark = (x: number, y: number, text: string, colour: string) => {
+    if (!inView(x, y)) return;
+    const r = Math.max(5 * dpr, Math.min(9 * dpr, 2.2 * u));
+    ctx.beginPath(); ctx.arc(ox + x * u, oy + y * u, r, 0, 7); ctx.fillStyle = colour; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#2b1d3a"; ctx.stroke();
+    ctx.font = `700 ${Math.round(r * 1.5)}px "Baloo 2", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#2b1d3a"; ctx.fillText(text, ox + x * u, oy + y * u + r * 0.1);
+  };
+  // The way out, once someone has seen it; chests waiting to be opened.
+  if (known(f.elevator.x, f.elevator.y)) mark(f.elevator.x, f.elevator.y, "▲", "#f2b33d");
+  for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
+  for (const p of players) {
+    if (p.row[6] === 2 || !inView(p.x, p.y)) continue;
+    ctx.beginPath(); ctx.arc(ox + p.x * u, oy + p.y * u, Math.max(4 * dpr, Math.min(6 * dpr, 1.8 * u)), 0, 7);
+    ctx.fillStyle = COLOURS[seatIndex(p.id)]; ctx.fill(); ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = "#fff6d6"; ctx.stroke();
+  }
+}
+
 function drawMinimap(f: Floor, players: Drawn[]) {
+  if (f.open) return drawOpenMinimap(f, players);
   const dpr = window.devicePixelRatio || 1;
   const big = S.bigMap;
   // Fit the part of the grid this floor uses into the panel.
@@ -2818,7 +2885,9 @@ function start() {
     if (!nameInput.value.trim()) return void nameInput.focus();
     if (/^[A-Z0-9]{5}$/.test(code)) location.href = `/tower/?room=${code}`;
   };
-  $("#start").onclick = () => { unlockSound(); send({ t: "start", seed: seedOf($<HTMLInputElement>("#seed").value) }); };
+  $("#start").onclick = () => { unlockSound(); send({ t: "start", seed: seedOf($<HTMLInputElement>("#seed").value), maps: $<HTMLInputElement>("#openmaps").checked ? 1 : 0 }); };
+  $<HTMLInputElement>("#openmaps").checked = store.get("tower:open") === "1";
+  $<HTMLInputElement>("#openmaps").onchange = (e) => store.set("tower:open", (e.target as HTMLInputElement).checked ? "1" : "0");
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };

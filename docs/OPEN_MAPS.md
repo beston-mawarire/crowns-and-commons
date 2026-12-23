@@ -27,7 +27,7 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
 ## Steps
 
 1. **Maps and a viewer.** Done 23 December 2026. Three makers, a checker, tests, and `/tower/maps.html` to look at them.
-2. **The engine on an open map.** Walking and walls, enemies that sleep until the party is near, path-finding around each
+2. **The engine on an open map.** Done 23 December 2026 (see "Step 2, as built" below). Walking and walls, enemies that sleep until the party is near, path-finding around each
    player instead of per room, and sending each browser only what is near it. Caves playable as a test floor.
 3. **Goals, places and bosses.** The floor's goal and way out; shop, shrine, slot machine, chests and champions' vaults as
    places; the boss arena on the third floor of a level; fog and the map.
@@ -36,6 +36,30 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
    everything that only they used are deleted.
 5. **Events, quests and looks.** Twists as events, the escort and fetch quests on open maps, cave walls and palace carpets
    drawn properly, roads and landmarks.
+
+## Step 2, as built
+
+- **How to try it:** tick "New maps (test)" in the lobby. The start message carries `maps: 1`; an ordinary run is the
+  fifteen-floor tower, unchanged. (The dev option `open` still means "every fight already won"; the two are separate.)
+- **The grid is 200 by 160 tiles** for every floor (`MAP_W`, `MAP_H`). Old floors use the top-left 170 by 140.
+- **An open floor is a `Floor` with one room** covering the whole map (`openAsFloor`), so walking, shots, zones, chests
+  and the lift use the same rules as before. `Floor.open` holds the theme, the named places and the shortest route.
+- **Nine floors, three to a level** (`World.lastFloor`, `World.level`). Enemy health and damage use `World.depth`, which
+  spreads the old fifteen floors' growth over nine.
+- **Packs** (`OPEN` in `sim.ts`): 22 on a cave floor, 26 on the others, 3 to 5 enemies each (more with more players), at
+  least 13 tiles apart and 26 steps from the start. A pack is made when a player comes within 30 tiles, stands still
+  until it sees a player within 9 tiles (or is hit, or a player is within 4), chases a player up to 22 tiles, and gives
+  up and heals when nobody is in reach. Enemies more than 30 tiles from every player are asleep: not moved, not sent.
+- **Leaders:** the five packs deepest in the floor have an elite leader that drops a chest (gear, sigil, gear, weapon
+  style, gold). This is the only gear on an open floor until step 3 adds shops and vaults.
+- **The way out** is the lift at the far end; it is open from the start (the floor goal comes in step 3). Floor 9 wins.
+- **The map:** the corner map shows 84 by 60 tiles around you; Tab shows the whole floor. Ground is drawn in as any
+  player comes within 17 tiles of it. It shows the lift once seen, unopened chests, and players.
+- **Not in this step:** shop, shrine, slot machine, quests, bosses, twists, hidden rooms, fog, cave or palace art.
+  After a reload, a pack already met does not come back (its survivors are lost).
+
+Checked: 240 tests; an open floor walked in a browser at 60 frames a second with 29 enemies awake; an ordinary run
+still starts floor 1 of 15. Not checked: four players at once, floors 4 to 9 on screen, how long a floor takes to play.
 
 ## The makers, in short
 

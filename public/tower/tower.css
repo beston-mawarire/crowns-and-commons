@@ -363,3 +363,7 @@ button.lootcard:hover .choose { background: #ffd062; }
 /* A weapon's style on its card: what it does to your basic attack, set apart from a Legendary's power by its colour. */
 .lootcard .power.style, .power.style { border-color: var(--blue); background: #eaf2ff; }
 .power.style b { color: var(--blue); }
+
+/* The lobby's tick box for trying the open maps. */
+.roomline label.tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.roomline label.tick input { width: 20px; height: 20px; accent-color: var(--gold); }

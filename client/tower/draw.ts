@@ -200,7 +200,7 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
   }
   // Light, tinted by level, on the floor only.
   g.globalCompositeOperation = "source-atop";
-  g.fillStyle = LEVEL_LIGHT[Math.min(2, Math.floor((f.no - 1) / 5))];
+  g.fillStyle = LEVEL_LIGHT[Math.min(2, Math.floor((f.no - 1) / (f.open ? 3 : 5)))];
   g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = "source-over";
 
@@ -209,7 +209,7 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
     if (isFace(x, y)) {
       const room = f.region[x + (y + 1) * MAP_W];
       // Banners hang along the top wall of every room.
-      const banner = room >= 0 && room < f.rooms.length && (x - f.rooms[room].x) % 4 === 2 && !f.pillars.some((p) => (x === p.x || x === p.x + 1) && y === p.y + 1);
+      const banner = !f.open && room >= 0 && room < f.rooms.length && (x - f.rooms[room].x) % 4 === 2 && !f.pillars.some((p) => (x === p.x || x === p.x + 1) && y === p.y + 1);
       tile(banner ? BANNERS[(room + Math.floor((x - f.rooms[room].x) / 4)) % 4] : hash(x, y, 3) < 0.06 ? "wall_hole_1" : "wall_mid", x, y);
       if (!pillarAt(x, y)) tile("wall_top_mid", x, y - 1);
     }
