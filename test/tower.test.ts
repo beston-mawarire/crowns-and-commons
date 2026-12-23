@@ -3297,7 +3297,7 @@ describe("reactions", () => {
     t.step(Math.ceil(REACT.cinder.secs / TICK) + 2);
     expect(w.zones.length).toBe(0);
     // Bleeding: blood, which bleeds whoever walks in it but does not cripple.
-    e.x = t.p.x + 1.2; e.y = t.p.y; e.vx = e.vy = 0; e.pushUntil = 0;
+    e.x = t.p.x + 1.2; e.y = t.p.y; e.vx = e.vy = 0; e.pushUntil = 0; w.history = [];
     e.st.burnUntil = 0; e.st.bleedUntil = w.time + 3; e.st.bleedDps = 1; e.st.by = "p0";
     bash();
     expect(e.st.bleedUntil).toBe(0);
@@ -3309,7 +3309,8 @@ describe("reactions", () => {
     expect(w.paceOf(walker)).toBeCloseTo(pace, 5);
     // An enemy with neither leaves nothing.
     w.zones.length = 0;
-    e.x = t.p.x + 1.2; e.y = t.p.y; e.st.burnUntil = e.st.bleedUntil = 0;
+    w.enemies.splice(w.enemies.indexOf(walker), 1);
+    e.x = t.p.x + 1.2; e.y = t.p.y; e.st.burnUntil = e.st.bleedUntil = 0; w.history = [];
     bash();
     expect(w.zones.length).toBe(0);
   });
