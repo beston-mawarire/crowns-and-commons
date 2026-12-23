@@ -58,7 +58,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   staff: { name: "Quarterstaff", mana: 0, cd: 0.45, how: "press", text: "Three quick hits; the third knocks back. Each hit that lands gives 4 mana." },
   sanctuary: { name: "Sanctuary", mana: 40, cd: 10, how: "press", text: "A circle for 4 seconds that heals players inside for 20% and hurts enemies." },
   mend: { name: "Mend", mana: 45, cd: 12, how: "press", text: "Heals the player under your cursor, or you, for 40%." },
-  palm: { name: "Cleansing Palm", mana: 20, cd: 6, how: "press", leap: 4, text: "A dash. Cures poison on you and friends you reach, and knocks enemies back." },
+  palm: { name: "Cleansing Palm", mana: 20, cd: 6, how: "press", leap: 4, text: "A dash. Cures poison, bleeds, stuns, roots, slows and silences on you and friends you reach, and knocks enemies back." },
   resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Revives a fallen friend, once per level. With nobody to revive: heal to full and take half damage for 3 seconds." },
   shot: { name: "Bow", mana: 0, cd: 0.5, how: "press", text: "An arrow. Each arrow that lands gives 4 mana." },
   venom: { name: "Venom Arrow", mana: 25, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
@@ -205,6 +205,24 @@ export type Ail = "stun" | "root" | "silence" | "bleed";
  * (growing with the floor) each second. After a stun you cannot be stunned again for `stunSafe` seconds.
  */
 export const AIL = { stun: [0.7, 0.9, 1.2], root: [1.5, 1.8, 2.2], silence: [2, 2.5, 3], bleed: [3, 4, 5], bleedDmg: 2, stunSafe: 3 };
+/**
+ * Reactions: one effect already on an enemy is used up by the right kind of hit, for an instant payoff.
+ * Shatter: a heavy blow (Smite, the third staff hit, a Focus Shot, a powder barrel) on a frozen enemy ends the freeze,
+ * hits `mult` times as hard and chills everything within `r`.
+ * Short-Circuit: cold or bleed damage on a shocked enemy ends its shock; lightning snaps to enemies within `r` for
+ * `dmg` of the hit and leaves them shocked for `shock` seconds.
+ * Cinderpop and Rupture: shoving a burning or bleeding enemy at least `push` metres ends that burn or bleed and
+ * leaves embers or blood on the floor where it stood, `r` wide for `secs` seconds, for other enemies to walk into.
+ */
+export const REACT = {
+  shatter: { mult: 1.5, r: 2.5 },
+  snap: { r: 3, dmg: 0.4, shock: 1.5, most: 6 },
+  cinder: { r: 1.3, secs: 2.5, dmg: 0.25 },
+  rupture: { r: 1.3, secs: 2.5, bleed: 0.8 },
+  push: 1,
+  /** Never more than this many reaction pools on the floor at once. */
+  pools: 12,
+};
 /** A Crusader's sword shoves what it hits back this far, in metres. */
 export const SWING_PUSH = 0.3;
 /** Growth per player (index = players - 1). */
@@ -627,6 +645,8 @@ interface Zone {
   id: number; kind: ZoneKind; x: number; y: number; r: number; until: number; ms0: number; dur: number; owner: string; next: number; left: number; dmg: number;
   /** Moves with this player; crawls toward the nearest enemy; holds enemies still each pulse; burns what it pushes out. */
   follow?: string; crawl?: boolean; root?: boolean; sun?: number; burned?: Set<number>; moved?: number;
+  /** A reaction's pool: `blood` bleeds without crippling and is drawn red; `react` counts it against REACT.pools. */
+  blood?: boolean; react?: boolean;
 }
 interface Trap { id: number; x: number; y: number; armed: number; until: number; owner: string; r: number; turret?: boolean; next?: number }
 interface Projectile {
@@ -1414,7 +1434,7 @@ export class World {
         if (p.powers.has("smiteMark")) best.markUntil = this.time + POWER.smiteMark.secs;
         // Execution Vow: the weak die at a word, and Smite is ready again.
         if (p.powers.has("execution") && !best.boss && best.hp < best.maxHp * POWER.execution) { this.killEnemy(best, p); p.ready.smite = 0; }
-        else this.hitEnemy(best, smite, p, 7);
+        else this.hitEnemy(best, smite, p, 7, false, false, true);
         if (p.powers.has("smiteChain")) {
           const more = this.nearest(at.x, at.y, POWER.smiteChain.reach, POWER.smiteChain.n, (x) => x === best);
           if (more.length) this.events.push({ k: "arc", pts: [[round2(at.x), round2(at.y)], ...more.map((o) => [round2(o.x), round2(o.y)])] });
@@ -1511,7 +1531,7 @@ export class World {
             this.push(e, p.x, p.y, thunder ? POWER.stunCombo.push : STAFF.push);
             if (thunder) this.stun(e, POWER.stunCombo.stun);
           }
-          this.hitEnemy(e, STAFF.hits[step] * B, p, 0, false, true);
+          this.hitEnemy(e, STAFF.hits[step] * B, p, 0, false, true, step === 2);
           landed = true;
         }
         if (landed) basicLanded();
@@ -1562,11 +1582,14 @@ export class World {
         this.timers.push({ at: this.time + PALM.time + 0.1, run: () => {
           if (p.state !== "alive") return;
           const twin = p.powers.has("twinPurge");
-          for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) <= PALM.cure * this.W(p) * (twin ? POWER.twinPurge.reach : 1) && o.poisonUntil > this.time) {
-            o.poisonUntil = 0; o.bleedUntil = 0; o.rootUntil = 0; o.slowUntil = 0; o.silenceUntil = 0; this.events.push({ k: "cure", id: o.id });
+          for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) <= PALM.cure * this.W(p) * (twin ? POWER.twinPurge.reach : 1) && o.state === "alive") {
+            // Everything goes: poison, bleed, stun, root, slow and silence.
+            const poisoned = o.poisonUntil > this.time;
+            if (!poisoned && Math.max(o.bleedUntil, o.stunUntil, o.rootUntil, o.slowUntil, o.silenceUntil) <= this.time) continue;
+            o.poisonUntil = 0; o.bleedUntil = 0; o.stunUntil = 0; o.rootUntil = 0; o.slowUntil = 0; o.silenceUntil = 0; this.events.push({ k: "cure", id: o.id });
             if (twin) { o.taken = POWER.twinPurge.taken; o.takenUntil = this.time + POWER.twinPurge.secs; }
-            // Purge Blast: the poison goes to the nearest enemy, three times as strong.
-            if (p.powers.has("purgeBlast")) for (const e of this.nearest(p.x, p.y, POWER.purgeBlast.reach, 1)) { for (let i = 0; i < POWER.purgeBlast.stacks; i++) e.st.poison.push({ dps: SLIMED.dps * POWER.purgeBlast.mult, until: this.time + SLIMED.time }); e.st.by = p.id; }
+            // Purge Blast: poison that is cured goes to the nearest enemy, three times as strong.
+            if (poisoned && p.powers.has("purgeBlast")) for (const e of this.nearest(p.x, p.y, POWER.purgeBlast.reach, 1)) { for (let i = 0; i < POWER.purgeBlast.stacks; i++) e.st.poison.push({ dps: SLIMED.dps * POWER.purgeBlast.mult, until: this.time + SLIMED.time }); e.st.by = p.id; }
           }
           for (const e of [...this.enemies]) {
             if (Math.hypot(e.x - p.x, e.y - p.y) > PALM.hit * this.W(p) + ENEMIES[e.type].r) continue;
@@ -1845,7 +1868,7 @@ export class World {
       if (by.powers.has("focusPin")) this.push(e, by.x, by.y, POWER.focusPin);
     }
     if (s.kind === "shot" || s.kind === "icicle") by.mana = Math.min(this.manaOf(by), by.mana + MANA_PER_HIT);
-    this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0, false, s.kind === "shot" || s.kind === "icicle");
+    this.hitEnemy(e, s.dmg, by, s.kind === "icicle" ? 5 : s.kind === "venom" ? 2 : 0, false, s.kind === "shot" || s.kind === "icicle", s.kind === "focus");
   }
 
   // ---------------------------------------------------------------- what attacks do to enemies
@@ -1867,8 +1890,37 @@ export class World {
   /** Push an enemy away from a point. Bosses do not budge. */
   private push(e: Enemy, fromX: number, fromY: number, dist: number) {
     if (this.fixed(e)) return;
+    if (dist >= REACT.push) this.spill(e);
     const a = Math.atan2(e.y - fromY, e.x - fromX);
     e.vx = (Math.cos(a) * dist) / 0.15; e.vy = (Math.sin(a) * dist) / 0.15; e.pushUntil = this.time + 0.15 + TICK / 2;
+  }
+
+  /** Cinderpop and Rupture: a burning or bleeding enemy that is shoved leaves its fire or its blood on the floor. */
+  private spill(e: Enemy) {
+    const st = e.st, burning = this.time < st.burnUntil, bleeding = this.time < st.bleedUntil;
+    if (!burning && !bleeding) return;
+    const owner = this.players.get(st.by ?? "");
+    if (!owner || this.zones.filter((z) => z.react).length >= REACT.pools) return;
+    const power = CLASSES[owner.cls].power * this.A(owner);
+    if (burning) {
+      st.burnUntil = 0;
+      this.addZone("lava", e.x, e.y, REACT.cinder.r, REACT.cinder.secs, owner, { react: true }).dmg = power * REACT.cinder.dmg;
+      this.events.push({ k: "react", n: "cinder", x: round2(e.x), y: round2(e.y), r: REACT.cinder.r });
+    } else {
+      st.bleedUntil = 0;
+      this.addZone("caltrops", e.x, e.y, REACT.rupture.r, REACT.rupture.secs, owner, { react: true, blood: true }).dmg = (power * REACT.rupture.bleed) / BLEED.time;
+      this.events.push({ k: "react", n: "rupture", x: round2(e.x), y: round2(e.y), r: REACT.rupture.r });
+    }
+  }
+
+  /** Shatter: a heavy blow on a frozen enemy ends the freeze and chills everything near. Returns how much harder the blow hits. */
+  private shatter(e: Enemy): number {
+    if (this.time >= e.st.frozenUntil) return 1;
+    e.st.frozenUntil = 0;
+    if (e.state === "stun") e.until = Math.min(e.until, this.time + 0.2);
+    for (const o of this.nearest(e.x, e.y, REACT.shatter.r, 12, (x) => x === e)) this.chill(o);
+    this.events.push({ k: "react", n: "shatter", x: round2(e.x), y: round2(e.y), r: REACT.shatter.r });
+    return REACT.shatter.mult;
   }
 
   /** One more stack of chill. The fifth freezes (a boss is only staggered, after ten). */
@@ -1908,7 +1960,7 @@ export class World {
   }
 
   /** Damage an enemy. `tint` picks the colour of the number; damage over time does not crit. */
-  private hitEnemy(e: Enemy, base: number, by: Player, tint: Tint = 0, dot = false, basic = false) {
+  private hitEnemy(e: Enemy, base: number, by: Player, tint: Tint = 0, dot = false, basic = false, heavy = false) {
     if (!this.enemies.includes(e)) return;
     if (this.isProp(e)) return void this.popBarrel(e, by);
     if (e.boss && this.time < e.boss.roarUntil) return;
@@ -1936,12 +1988,21 @@ export class World {
       if (by.rollBuffAt === this.time) power *= POWER.rollHit; else by.rollBuff = 0;
     }
     if (!dot && by.powers.has("shatter") && this.time < e.st.frozenUntil && !e.st.shattered) { power *= POWER.shatter; e.st.shattered = true; }
+    if (heavy) power *= this.shatter(e);
+    // Short-Circuit: cold or bleed on a shocked enemy. The shock is still counted for this hit, then it is gone.
+    const snap = (tint === 5 || tint === 3) && this.time < e.st.shockUntil;
     const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);
     by.stats.dmg += dmg;
     this.events.push({ k: "dmg", e: e.id, n: dmg, c: crit ? 1 : tint, x: round2(e.x), y: round2(e.y) });
     if (basic && by.powers.has("knock")) this.push(e, by.x, by.y, POWER.knock);
+    if (snap) {
+      e.st.shockUntil = 0;
+      const near = this.nearest(e.x, e.y, REACT.snap.r, REACT.snap.most, (x) => x === e || this.isProp(x));
+      this.events.push({ k: "react", n: "snap", x: round2(e.x), y: round2(e.y), r: REACT.snap.r, pts: [[round2(e.x), round2(e.y)], ...near.map((o) => [round2(o.x), round2(o.y)])] });
+      for (const o of near) { o.st.shockUntil = Math.max(o.st.shockUntil, this.time + REACT.snap.shock); this.hitEnemy(o, base * REACT.snap.dmg, by, 6, true); }
+    }
     if (!dot) {
       if (this.time < (e.markUntil ?? 0)) this.trickle(by, (by.maxHp * POWER.smiteMark.heal) / 100);
       if (basic && by.powers.has("chi") && ++by.chiHits % POWER.chi.hits === 0) by.chi = Math.min(POWER.chi.most, by.chi + 1);
@@ -2497,7 +2558,7 @@ export class World {
       if (o.room !== e.room || Math.hypot(o.x - e.x, o.y - e.y) > B.r + ENEMIES[o.type].r) continue;
       if (this.isProp(o)) { this.timers.push({ at: this.time + B.chain, run: () => this.popBarrel(o, by) }); continue; }
       if (frost) { if (!o.boss) { o.st.chill = 0; o.st.frozenUntil = this.time + B.freeze; } }
-      else if (owner) this.hitEnemy(o, B.dmg * HP_PER_FLOOR ** (this.floorNo - 1), owner, 1, true);
+      else if (owner) this.hitEnemy(o, B.dmg * HP_PER_FLOOR ** (this.floorNo - 1) * this.shatter(o), owner, 1, true);
     }
     for (const p of this.players.values()) {
       if (!this.inPlay(p) || Math.hypot(p.x - e.x, p.y - e.y) > B.r) continue;
@@ -3269,7 +3330,7 @@ export class World {
   }
 
   private zoneEvent(z: Zone) {
-    return { k: "zone", id: z.id, kd: z.kind, x: round2(z.x), y: round2(z.y), r: z.r, ms0: z.ms0, dur: z.dur, f: z.follow };
+    return { k: "zone", id: z.id, kd: z.kind, x: round2(z.x), y: round2(z.y), r: z.r, ms0: z.ms0, dur: z.dur, f: z.follow, v: z.blood ? 1 : z.react ? 2 : undefined };
   }
 
   /** A trap or caltrops cripples what it catches: much slower for two seconds. Bosses shrug it off. */
@@ -3314,7 +3375,7 @@ export class World {
         this.events.push({ k: "pulse", id: z.id });
       } else if (z.kind === "caltrops") {
         z.next += 0.5;
-        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); this.cripple(e); }
+        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); if (!z.blood) this.cripple(e); }
       } else if (z.kind === "lava") {
         z.next += 0.5;
         if (owner) for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { this.burn(e, owner); this.hitEnemy(e, z.dmg, owner, 4, true); }

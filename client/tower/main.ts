@@ -774,7 +774,7 @@ const HOW: Record<AbilityId, [string, string]> = {
   staff: ["Arc in front", "Click, click, click: a combo of three. The third hit is the strongest and knocks back. Each hit that lands gives 4 mana. Wait too long and the combo starts again."],
   sanctuary: ["Around you", "A circle appears where you stand for 4 seconds. It heals players inside for 20% in all and hurts enemies. Friends must stand in it."],
   mend: ["One target", "Heals the friend under your cursor for 40%, within 8 metres. With no friend under the cursor, it heals you."],
-  palm: ["Dash", "You dash toward your cursor. Where the dash ends, you and friends you reach are cured of poison and enemies are knocked back."],
+  palm: ["Dash", "You dash toward your cursor. Where the dash ends, you and friends you reach are cured of poison, bleeds, stuns, roots, slows and silences, and enemies are knocked back."],
   resurrect: ["One target", "Your ultimate. Brings a fallen friend back, once on each level of the tower. With nobody down, it heals you to full and you take half damage for 3 seconds."],
   shot: ["Shot", "Click to loose an arrow toward your cursor. It stops at the first enemy or wall. Each arrow that lands gives 4 mana."],
   venom: ["Shot", "An arrow toward your cursor that poisons and slows. Each one adds a stack of poison, so keep them on one enemy."],

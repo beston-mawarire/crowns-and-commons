@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, REACT, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -3230,6 +3230,115 @@ describe("Legendaries", () => {
     const tints = new Set((t.w.events as any[]).filter((ev) => ev.k === "dmg").map((ev) => ev.c));
     expect(tints.has(4) && tints.has(6)).toBe(true);
     expect(80 - t.p.mana).toBeGreaterThan((8 + 6) * 0.4);
+  });
+});
+
+describe("reactions", () => {
+  const hits = (w: World) => (w as any).events.filter((ev: any) => ev.k === "react").map((ev: any) => ev.n);
+
+  it("Shatter: a Smite on a frozen enemy ends the freeze, hits half as hard again and chills enemies near; a sword swing does not", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    const e = dummy(t.w, t.p, t.room.id, 1.2), near = dummy(t.w, t.p, t.room.id, 2.6, "goblin");
+    const smite = () => { t.p.mana = 100; t.p.ready.smite = 0; const before = e.hp; t.w.cast("p0", "smite", 0, e.x, e.y, 0); return before - e.hp; };
+    // Count crits out: keep the smaller of two blows.
+    const plain = Math.min(smite(), smite());
+    e.st.frozenUntil = w.time + 5;
+    t.w.cast("p0", "swing", 0, e.x, e.y, 0);
+    expect(e.st.frozenUntil).toBeGreaterThan(w.time);
+    w.events.length = 0;
+    const broke = smite();
+    expect(hits(t.w)).toEqual(["shatter"]);
+    expect(e.st.frozenUntil).toBeLessThanOrEqual(w.time);
+    expect(broke).toBeGreaterThanOrEqual(Math.round(plain * REACT.shatter.mult) - 1);
+    expect(near.st.chill).toBe(1);
+    // Nothing frozen, nothing to shatter.
+    w.events.length = 0;
+    smite();
+    expect(hits(t.w)).toEqual([]);
+  });
+
+  it("Short-Circuit: an icicle on a shocked enemy ends its shock, and enemies near take lightning and are shocked for a moment", () => {
+    const t = inFight(1, 7, ["wizard"]);
+    alone(t.w);
+    const w = t.w as any;
+    const e = dummy(t.w, t.p, t.room.id, 2), near = dummy(t.w, t.p, t.room.id, 4, "goblin"), far = dummy(t.w, t.p, t.room.id, 9, "goblin");
+    e.st.shockUntil = w.time + 4;
+    t.w.cast("p0", "icicle", 0, e.x, e.y, 0);
+    t.step(6);
+    expect(e.st.shockUntil).toBe(0);
+    expect(near.st.shockUntil).toBeGreaterThan(w.time);
+    expect(near.st.shockUntil).toBeLessThanOrEqual(w.time + REACT.snap.shock);
+    expect(near.hp).toBeLessThan(near.maxHp);
+    expect(far.st.shockUntil).toBe(0);
+    expect(far.hp).toBe(far.maxHp);
+    // A second icicle finds no shock to use.
+    const hp = near.hp;
+    t.w.cast("p0", "icicle", 0, e.x, e.y, 0);
+    t.step(6);
+    expect(near.hp).toBe(hp);
+  });
+
+  it("Cinderpop and Rupture: a Shield Bash on a burning or bleeding enemy ends that effect and leaves a short pool where it stood; a sword's nudge does not", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    const e = dummy(t.w, t.p, t.room.id, 1.2);
+    const bash = () => { t.p.mana = 100; t.p.ready.bash = 0; t.w.cast("p0", "bash", 0, e.x, e.y, 0); };
+    e.st.burnUntil = w.time + 3; e.st.burnDps = 1; e.st.by = "p0";
+    t.w.cast("p0", "swing", 0, e.x, e.y, 0);
+    expect(w.zones.length).toBe(0);
+    const at = { x: e.x, y: e.y };
+    bash();
+    expect(e.st.burnUntil).toBe(0);
+    expect(w.zones.map((z: any) => [z.kind, z.x, z.y, z.r, !!z.blood])).toEqual([["lava", at.x, at.y, REACT.cinder.r, false]]);
+    // The pool is gone after its few seconds.
+    t.step(Math.ceil(REACT.cinder.secs / TICK) + 2);
+    expect(w.zones.length).toBe(0);
+    // Bleeding: blood, which bleeds whoever walks in it but does not cripple.
+    e.x = t.p.x + 1.2; e.y = t.p.y; e.vx = e.vy = 0; e.pushUntil = 0;
+    e.st.burnUntil = 0; e.st.bleedUntil = w.time + 3; e.st.bleedDps = 1; e.st.by = "p0";
+    bash();
+    expect(e.st.bleedUntil).toBe(0);
+    expect(w.zones.map((z: any) => [z.kind, !!z.blood])).toEqual([["caltrops", true]]);
+    const walker = dummy(t.w, { x: w.zones[0].x, y: w.zones[0].y }, t.room.id, 0, "goblin");
+    const pace = w.paceOf(walker);
+    t.step(12);
+    expect(walker.st.bleedUntil).toBeGreaterThan(w.time);
+    expect(w.paceOf(walker)).toBeCloseTo(pace, 5);
+    // An enemy with neither leaves nothing.
+    w.zones.length = 0;
+    e.x = t.p.x + 1.2; e.y = t.p.y; e.st.burnUntil = e.st.bleedUntil = 0;
+    bash();
+    expect(w.zones.length).toBe(0);
+  });
+
+  it("a powder barrel shatters the frozen enemies it catches", () => {
+    const t = inFight(1, 7, ["crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    const e = dummy(t.w, t.p, t.room.id, 3);
+    const barrel = w.spawnEnemy("barrel", t.p.x + 1.2, t.p.y, t.room.id);
+    e.st.frozenUntil = w.time + 5;
+    w.events.length = 0;
+    t.w.cast("p0", "swing", 0, barrel.x, barrel.y, 0);
+    expect(hits(t.w)).toEqual(["shatter"]);
+    expect(e.st.frozenUntil).toBe(0);
+  });
+
+  it("Cleansing Palm cures a friend of every ailment, poisoned or not", () => {
+    const t = inFight(2, 7, ["monk", "crusader"]);
+    alone(t.w);
+    const w = t.w as any;
+    const friend = t.w.players.get("p1")!;
+    friend.x = t.p.x + 4; friend.y = t.p.y;
+    friend.rootUntil = friend.silenceUntil = friend.bleedUntil = friend.slowUntil = friend.stunUntil = w.time + 9;
+    t.p.mana = 100;
+    t.w.cast("p0", "palm", 0, friend.x, friend.y, 0);
+    t.say("p0", t.p.x + 3.5, t.p.y);
+    t.step(8);
+    for (const k of ["rootUntil", "silenceUntil", "bleedUntil", "slowUntil", "stunUntil", "poisonUntil"] as const) expect(friend[k]).toBe(0);
   });
 });
 
