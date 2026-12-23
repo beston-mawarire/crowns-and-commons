@@ -235,14 +235,38 @@ export type EnemyType =
   | "goblin" | "orc" | "shaman" | "slime" | "slugling" | "ogre" | "warlord" | "hexer" | "imp" | "rift"
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
-  | "barrel" | "frostbarrel";
+  | "barrel" | "frostbarrel"
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker",
 ];
+/**
+ * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
+ * Level 3). Each has a colour of its own.
+ */
+export const EXTRA_FOES: EnemyType[][] = [["leaper", "archer", "burster"], ["leaper", "archer", "burster", "seer"], ["leaper", "archer", "burster", "seer", "lancer"]];
+/** How often an ordinary pack member is one of them. */
+export const EXTRA_SHARE = 0.3;
+/**
+ * What enemies shoot. `bolt`: straight and quick. `orb`: slow, turns after the nearest player for `life` seconds,
+ * then fades. `shard`: thrown four ways by a burster as it dies. Speeds in tiles a second; `turn` in radians a second.
+ */
+export const BOLT = {
+  bolt: { speed: 9, r: 0.25, life: 1.6, turn: 0 },
+  orb: { speed: 3.2, r: 0.4, life: 4.5, turn: 2.2 },
+  shard: { speed: 6.5, r: 0.25, life: 1.3, turn: 0 },
+} as const;
+export type BoltKind = keyof typeof BOLT;
+export const BOLT_KINDS: BoltKind[] = ["bolt", "orb", "shard"];
+/** A leaper's jump: from how far, how wide it lands. A lancer's beam: how long and wide. An archer shoots from this far. */
+export const LEAP = { from: 8, r: 1.9 };
+export const LASER = { len: 13, width: 0.9 };
+export const SHOOT = { from: 9, near: 4 };
 /**
  * What each level sends at you, by the job it does in a wave: one that lunges, one that charges, one that casts
  * from afar, a big one and a small one that hurt by touch; and the bodies its boss can have.
@@ -256,7 +280,7 @@ export const LEVEL_FOES: { lunge: EnemyType; charge: EnemyType; cast: EnemyType;
  * Enemy numbers on floor 1. `cost` is what it takes from a room's budget. `touch` enemies show no warning:
  * they hurt by running into you. `boss` enemies are built from attack parts (see BOSS).
  */
-export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge"; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
+export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge" | "jump" | "shoot" | "orb" | "laser"; burst?: boolean; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
   /** Chaser: runs at you and lunges. */
   goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2, ai: "lunge" },
   /** Charger: lines you up and dashes. */
@@ -310,6 +334,18 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   /** A powder barrel: any hit sets it off, and the blast hurts enemies and players alike. */
   barrel: { hp: 1, speed: 0, r: 0.45, cost: 0, dmg: 0, warn: 0, rest: 0, prop: true },
   /** A frost barrel: any hit bursts it, freezing enemies and all but freezing players in its radius. */
+  /** Leaper: jumps onto where you stand. The circle shows where it lands. */
+  leaper: { hp: 34, speed: 3.6, r: 0.4, cost: 2, dmg: 11, warn: 0.75, rest: 2.6, ai: "jump" },
+  /** Archer: keeps away and shoots a quick bolt down a thin line. */
+  archer: { hp: 28, speed: 2.8, r: 0.4, cost: 2, dmg: 9, warn: 0.65, rest: 2.4, ai: "shoot" },
+  /** Seer: sends a slow orb that follows the nearest player for a while. */
+  seer: { hp: 36, speed: 2.4, r: 0.4, cost: 3, dmg: 10, warn: 0.7, rest: 4, ai: "orb" },
+  /** Lancer: draws a long line, then fires a beam down all of it at once. */
+  lancer: { hp: 40, speed: 2.4, r: 0.4, cost: 3, dmg: 14, warn: 1.0, rest: 4, ai: "laser" },
+  /** Burster: hurts by touch, and throws four shards up, down, left and right as it dies. */
+  burster: { hp: 30, speed: 3.0, r: 0.42, cost: 1.5, dmg: 6, warn: 0, rest: 1.4, touch: true, burst: true },
+  /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
+  stalker: { hp: 950, speed: 3.5, r: 0.85, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   frostbarrel: { hp: 1, speed: 0, r: 0.45, cost: 0, dmg: 0, warn: 0, rest: 0, prop: true },
 };
 /**
@@ -366,7 +402,7 @@ const HERALD_REACH = 6;
 /** A reward chest: how close you must stand to open it. */
 const CHEST_REACH = 1.8;
 
-export type BossPart = "slam" | "sweep" | "charge" | "circles" | "summon" | "pools";
+export type BossPart = "slam" | "sweep" | "charge" | "circles" | "summon" | "pools" | "leap" | "volley" | "orbs";
 /**
  * Bosses. Each has three attacks from its body's list: one from the start, a second under two-thirds
  * health, a third (and more speed) under one-third. Damage numbers are for floor 1 and grow like any enemy's.
@@ -380,6 +416,7 @@ const BOSS = {
     lich: ["circles", "summon", "pools", "sweep", "slam"],
     archdemon: ["charge", "sweep", "slam", "circles", "pools"],
     pyrelord: ["pools", "circles", "slam", "charge", "sweep"],
+    stalker: ["leap", "volley", "orbs", "sweep", "summon"],
   } as Record<string, BossPart[]>,
   names: {
     ogre: [["Grumblegut", "Mossback", "Old Thunderbelly", "Bonecruncher"], ["the Ogre King", "the Unwashed", "of the Keep"]],
@@ -388,6 +425,7 @@ const BOSS = {
     gravelord: [["Old Rotgut", "Sir Mouldric", "Gravejaw", "The Unburied Duke"], ["the Gravelord", "of the Deep Vault", "the Restless"]],
     lich: [["Archivist Null", "Mistress Hollowbone", "The Pale Abbot", "Candlewick"], ["the Lich", "of the Last Page", "the Unforgetting"]],
     archdemon: [["Cindermaw", "Lord Scorch", "Ashhorn", "The Furnace Prince"], ["the Archdemon", "of the Ember Crown", "the Unquenched"]],
+    stalker: [["Quickfang", "The Grey Pounce", "Needle", "Longshadow"], ["the Stalker", "of the High Rafters", "the Unseen"]],
     pyrelord: [["Mother Emberwick", "Kindlefinger", "The Coal Oracle", "Sootveil"], ["the Pyrelord", "of the Thousand Candles", "the Smiling"]],
   } as Record<string, string[][]>,
   /** Seconds between attacks in phases 1, 2 and 3. */
@@ -396,6 +434,10 @@ const BOSS = {
   roar: 1.5,
   phaseSpeed: 1.15,
   slam: { r: 5, warn: 0.65, dmg: 18, open: 2.4 },
+  /** Leap: onto a player; the circle shows where. Volley: a fan of bolts, wider each phase. Orbs: one slow orb after each player. */
+  leap: { r: 3.4, warn: 0.7, dmg: 17, open: 0.8 },
+  volley: { n: [5, 7, 9], spread: 0.22, warn: 0.6, dmg: 11 },
+  orbs: { warn: 0.6, dmg: 12 },
   sweep: { r: 6, half: Math.PI / 2, warn: 0.5, dmg: 15 },
   charge: { len: 18, width: 3, warn: 0.45, dmg: 20, time: 0.4 },
   circles: { r: 3.2, warn: 0.65, dmg: 15 },
@@ -643,6 +685,12 @@ interface Telegraph {
   room: number;
   /** After it lands: the enemy hops forward (goblin), dashes along it (charges), stands open, or leaves a pool. */
   hop?: boolean;
+  /** The enemy lands in the middle of the circle when it goes off. */
+  leap?: boolean;
+  /** Nobody is hurt by the shape itself: it only shows where a shot will fly. */
+  aim?: boolean;
+  /** Shots let fly along `a` when it goes off: how many, the angle between them, and their kind. */
+  fire?: { n: number; spread: number; kind: BoltKind };
   dash?: number;
   open?: number;
   pool?: boolean;
@@ -721,7 +769,17 @@ export const OPEN = {
    * each led by an elite, for a rich chest. A circle to hold: stand inside its `r` for `hold` seconds in all while
    * `every` seconds bring `gang` more enemies, for a mystery chest.
    */
-  event: { waves: 3, wave: 5, r: 3.5, hold: 20, every: 5, gang: 3 },
+  event: {
+    waves: 3, wave: 5, r: 3.5, hold: 20, every: 5, gang: 3,
+    /** The burning ring: a challenge fought inside a ring this wide; outside it you burn. */
+    ringR: 8,
+    /** The crystal: keep it alive this many seconds. Its health, and what each bite takes. */
+    guard: 25, crystalHp: 100, bite: 4, biteEvery: 1,
+  },
+  /** A dark floor: how often (from the second floor, never a boss floor). Browsers show only what is close. */
+  dark: 0.18,
+  /** How often a floor has a jackpot: one leader glows gold and its chest holds only Legendary gear. */
+  jackpot: 0.07,
 };
 /**
  * What each class gets for playing its part well, for a few seconds.
@@ -850,11 +908,15 @@ export class World {
   offers: Offer[] = [];
 
   /** On an open floor: where the packs wait, and which have been met. */
-  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean; kind?: PackKind }[] = [];
+  /** Shots enemies have let fly. */
+  bolts: { id: number; x: number; y: number; vx: number; vy: number; kind: BoltKind; dmg: number; until: number; src: number }[] = [];
+  packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean; kind?: PackKind; jackpot?: boolean }[] = [];
   /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
   goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
   /** This open floor's event: 0 waiting, 1 under way, 2 done. `wave` counts a challenge's waves; `held` the seconds a circle has been held. */
-  event: { kind: "challenge" | "hold"; x: number; y: number; state: 0 | 1 | 2; wave: number; held: number; next: number } | null = null;
+  event: { kind: "challenge" | "hold" | "crystal" | "ring" | "cursed"; x: number; y: number; state: 0 | 1 | 2; wave: number; held: number; next: number; hp: number; lost?: boolean; burnAt: number } | null = null;
+  /** Is this open floor a dark one? */
+  get dark() { return this.open && !this.floor.boss && this.floorNo >= 2 && rng32(mix(this.seed, 9393, this.floorNo))() < OPEN.dark; }
   /** Has anyone found the way out of this open floor? */
   liftFound = false;
   /** The champion of this floor's vault is dead (so a reload does not bring it back). */
@@ -2235,6 +2297,7 @@ export class World {
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
     if (e.mark !== undefined) this.goalKill(e);
+    if (ENEMIES[e.type].burst) for (let i = 0; i < 4; i++) this.launchBolt(null, e.x, e.y, (i * Math.PI) / 2, "shard", this.scaleDmg(ENEMIES[e.type].dmg));
     if (e.ev) this.eventKill(e);
     // On an open floor a pack wiped out counts as a fight won, for enchantments that last a number of fights.
     if (this.open && e.pack !== undefined && !this.enemies.some((o) => o !== e && o.pack === e.pack)) {
@@ -2243,7 +2306,7 @@ export class World {
       if (this.escort) this.escort.hp = Math.min(this.escort.maxHp, this.escort.hp + QUEST.escort.mend);
     }
     if (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault) { this.vaultDone = true; this.dirty = true; this.events.push({ k: "vault" }); }
-    if (e.loot) { const chest = { id: this.nextId++, room: e.room, x: e.x, y: e.y, kind: e.loot, opened: [] as string[] }; this.chests.push(chest); this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: e.loot }); }
+    if (e.loot) { const chest = { id: this.nextId++, room: e.room, x: e.x, y: e.y, kind: e.loot, opened: [] as string[], best: (e.pack !== undefined && this.packs[e.pack]?.jackpot ? 3 : undefined) as Rarity | undefined }; this.chests.push(chest); this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: e.loot }); }
     // The hunter's tusks come from elites and champions.
     if (by && (e.elite || e.champion) && this.run.hunter === 1 && this.run.tusks < QUEST.hunter.tusks) { this.run.tusks++; this.events.push({ k: "tusk", n: this.run.tusks, need: QUEST.hunter.tusks }); this.events.push(this.questEvent()); }
     this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type) });
@@ -2412,6 +2475,7 @@ export class World {
     this.stepRooms();
     this.stepEnemies();
     this.stepTelegraphs();
+    this.stepBolts();
     this.stepZones();
     for (const s of [...this.shots]) this.flyShot(s, TICK);
     this.history.push({ ms: nowMs, pos: new Map(this.enemies.filter((e) => !e.asleep).map((e) => [e.id, [e.x, e.y]])) });
@@ -2698,7 +2762,8 @@ export class World {
     }
     if (room.kind === "boss") {
       // One portal, one boss.
-      const type = pick(this.rng, this.foes.bosses);
+      // On the open floors a Stalker may be the boss of any level.
+      const type = pick(this.rng, this.open ? [...this.foes.bosses, "stalker" as EnemyType] : this.foes.bosses);
       this.waves.set(room.id, { left: 0, size: 1, started: this.time, pending: 1 });
       this.telegraphs.push(this.newTelegraph({ shape: "portal", x: room.focus.x, y: room.focus.y, r: 1.6, dur: PORTAL * 1.5, spawn: type, room: room.id }));
       return;
@@ -3237,7 +3302,8 @@ export class World {
         // Too far from everyone: asleep. Not yet noticed anyone: idle, until a player is seen close by or it is hurt.
         let near = 1e9, seen = false;
         for (const p of this.players.values()) { if (!this.inPlay(p)) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < near) near = d; if (e.idle && d <= OPEN.aggro && (d <= OPEN.close || clearLine(this.floor, this.shut, e.x, e.y, p.x, p.y))) seen = true; }
-        e.asleep = near > OPEN.wake;
+        // Those called up by an event stay awake while it runs, wherever the party goes.
+        e.asleep = near > OPEN.wake && !(e.ev && this.event?.state === 1);
         if (e.asleep) { if (!e.boss) { e.idle = true; e.hp = e.maxHp; } continue; }
         if (e.idle && (seen || e.hp < e.maxHp)) this.rouse(e.pack);
       }
@@ -3268,7 +3334,7 @@ export class World {
       if (e.sieger && this.gnaw(e)) continue;
       const t = this.chooseTarget(e);
       // On an open floor, an enemy with nobody left in reach gives up and waits to be found again.
-      if (!t) { if (this.open && !e.boss) { e.idle = true; e.hp = e.maxHp; } continue; }
+      if (!t) { if (this.open && !e.boss && !(e.ev && this.event?.state === 1)) { e.idle = true; e.hp = e.maxHp; } continue; }
       const dx = t.x - e.x, dy = t.y - e.y, dist = Math.hypot(dx, dy);
       e.face = Math.atan2(dy, dx);
       if (e.boss) { this.stepBoss(e, t, dist); continue; }
@@ -3287,6 +3353,18 @@ export class World {
         if (dist <= CHARGE.start && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
           this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, CHARGE.len), w: CHARGE.width, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, dash: CHARGE.time }));
         } else if (dist > 2.5) this.walk(e, ...this.steer(e, t.x, t.y));
+      } else if (def.ai === "jump") {
+        // Jumps onto where its target stands.
+        if (dist <= LEAP.from && dist > 1.5 && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
+          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: LEAP.r * (e.champion ? 1.4 : e.elite ? 1.2 : 1), ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, leap: true }));
+        } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
+      } else if (def.ai === "shoot" || def.ai === "orb" || def.ai === "laser") {
+        // Keeps its distance and shoots when it has a clear line.
+        if (canAttack && dist <= SHOOT.from + 2 && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
+          if (def.ai === "laser") this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: this.lineLength(e, LASER.len), w: LASER.width, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
+          else this.wind(e, this.newTelegraph({ shape: "line", x: e.x, y: e.y, a: e.face, l: def.ai === "orb" ? 2 : this.lineLength(e, SHOOT.from + 3), w: 0.3, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, aim: true, fire: { n: e.champion ? 3 : 1, spread: 0.3, kind: def.ai === "orb" ? "orb" : "bolt" } }));
+        } else if (dist < SHOOT.near) this.walk(e, -dx / (dist || 1), -dy / (dist || 1));
+        else if (dist > SHOOT.from || !clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) this.walk(e, ...this.steer(e, t.x, t.y));
       } else {
         if (canAttack && dist <= BLAST.far + 3) {
           this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: BLAST.r, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room }));
@@ -3338,6 +3416,20 @@ export class World {
 
   /** A slime in a ward room goes for the crystal and gnaws it. False once the crystal is gone: then it hunts players. */
   private gnaw(e: Enemy): boolean {
+    const v = this.event;
+    if (e.ev && v?.kind === "crystal") {
+      if (v.state !== 1) { e.sieger = false; return false; }
+      // Walks to the crystal and bites it. A broken crystal ends the event with nothing.
+      e.face = Math.atan2(v.y - e.y, v.x - e.x);
+      if (Math.hypot(v.x - e.x, v.y - e.y) > 1.5) this.walk(e, ...this.steer(e, v.x, v.y));
+      else if (this.time >= e.touchAt) {
+        e.touchAt = this.time + OPEN.event.biteEvery;
+        v.hp -= OPEN.event.bite;
+        if (v.hp <= 0) { v.state = 2; v.lost = true; this.dirty = true; }
+        this.events.push(this.eventEvent());
+      }
+      return true;
+    }
     const esc = this.escort;
     if (esc && esc.hp > 0 && this.mods[e.room] !== "ward" && (esc.room === e.room || (this.open && esc.room < 0 && Math.hypot(esc.x - e.x, esc.y - e.y) <= OPEN.chase))) {
       e.face = Math.atan2(esc.y - e.y, esc.x - e.x);
@@ -3498,6 +3590,17 @@ export class World {
     } else if (part === "circles") {
       const s = BOSS.circles; busy = s.warn;
       for (const p of inPlay) this.wind(e, this.newTelegraph({ shape: "circle", x: p.x, y: p.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room }));
+    } else if (part === "leap") {
+      const s = BOSS.leap; busy = s.warn + s.open;
+      const prey = pick(this.rng, inPlay);
+      this.wind(e, this.newTelegraph({ shape: "circle", x: prey.x, y: prey.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, leap: true, open: s.open }));
+    } else if (part === "volley") {
+      const s = BOSS.volley; busy = s.warn;
+      this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: 4, half: (s.n[b.phase - 1] * s.spread) / 2, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, aim: true, fire: { n: s.n[b.phase - 1], spread: s.spread, kind: "bolt" } }));
+    } else if (part === "orbs") {
+      const s = BOSS.orbs; busy = s.warn;
+      e.state = "rest"; e.until = this.time + s.warn;
+      for (const p of inPlay) this.launchBolt(e, e.x, e.y, Math.atan2(p.y - e.y, p.x - e.x), "orb", this.scaleDmg(s.dmg));
     } else if (part === "pools") {
       const s = BOSS.pools; busy = s.warn;
       for (let i = 0; i < s.base + inPlay.length - 1; i++) {
@@ -3516,6 +3619,42 @@ export class World {
       e.state = "rest"; e.until = this.time + s.warn;
     }
     b.next = this.time + busy + BOSS.gap[b.phase - 1] * (b.herald ? HERALD.gap : 1);
+  }
+
+  /** An enemy's shot takes flight. */
+  private launchBolt(src: Enemy | null, x: number, y: number, a: number, kind: BoltKind, dmg: number) {
+    const def = BOLT[kind];
+    this.bolts.push({ id: this.nextId++, x, y, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed, kind, dmg, until: this.time + def.life, src: src?.id ?? -1 });
+  }
+
+  /** Enemy shots fly, turn if they are the following kind, and hurt the first player they touch. A dodge roll goes through them. */
+  private stepBolts() {
+    for (const b of [...this.bolts]) {
+      const def = BOLT[b.kind];
+      if (def.turn > 0) {
+        let prey: Player | null = null, best = 1e9;
+        for (const p of this.players.values()) { if (!this.inPlay(p)) continue; const d = Math.hypot(p.x - b.x, p.y - b.y); if (d < best) { best = d; prey = p; } }
+        if (prey) {
+          const want = Math.atan2(prey.y - b.y, prey.x - b.x), now = Math.atan2(b.vy, b.vx);
+          let turn = want - now;
+          while (turn > Math.PI) turn -= 2 * Math.PI;
+          while (turn < -Math.PI) turn += 2 * Math.PI;
+          const a = now + Math.max(-def.turn * TICK, Math.min(def.turn * TICK, turn));
+          b.vx = Math.cos(a) * def.speed; b.vy = Math.sin(a) * def.speed;
+        }
+      }
+      b.x += b.vx * TICK; b.y += b.vy * TICK;
+      let gone = this.time >= b.until || blocked(this.floor, this.shut, b.x, b.y);
+      if (!gone) for (const p of this.players.values()) {
+        if (!this.inPlay(p) || Math.hypot(p.x - b.x, p.y - b.y) > def.r + 0.35) continue;
+        // Rolled through: it flies on.
+        if (this.time < p.rollUntil) { this.hurt(p, b.dmg, b.x - b.vx, b.y - b.vy, null); continue; }
+        this.hurt(p, b.dmg, b.x - b.vx, b.y - b.vy, this.enemies.find((o) => o.id === b.src) ?? null);
+        gone = true;
+        break;
+      }
+      if (gone) { this.bolts.splice(this.bolts.indexOf(b), 1); this.events.push({ k: "boltx", x: round2(b.x), y: round2(b.y), c: BOLT_KINDS.indexOf(b.kind) }); }
+    }
   }
 
   private stepTelegraphs() {
@@ -3542,13 +3681,17 @@ export class World {
         this.events.push({ k: "boom", id: t.id });
         continue;
       }
-      if (e && !t.follow && (t.open !== undefined || t.hop || t.dash || e.until <= t.end + 0.01)) {
+      if (e && !t.follow && (t.open !== undefined || t.hop || t.dash || t.leap || t.fire || e.until <= t.end + 0.01)) {
         if (t.hop) moveCircle(this.floor, this.shut, e, Math.cos(t.a) * LUNGE.hop, Math.sin(t.a) * LUNGE.hop, this.bodyOf(e));
+        // A leap lands in the middle of its circle (if nothing solid is there).
+        if (t.leap && !touches(this.floor, this.shut, t.x, t.y, 0.3)) { e.x = t.x; e.y = t.y; this.events.push({ k: "leap", e: e.id, x: round2(t.x), y: round2(t.y) }); }
         if (t.dash) {
           e.state = "dash"; e.until = this.time + t.dash;
           e.vx = (Math.cos(t.a) * t.l) / t.dash; e.vy = (Math.sin(t.a) * t.l) / t.dash;
         } else { e.state = "rest"; e.until = this.time + (t.open ?? (t.hop ? 0.5 : 0.4)); }
       }
+      if (e && t.fire) for (let i = 0; i < t.fire.n; i++) this.launchBolt(e, e.x, e.y, t.a + (i - (t.fire.n - 1) / 2) * t.fire.spread, t.fire.kind, t.dmg);
+      if (t.aim) { this.events.push({ k: "boom", id: t.id }); continue; }
       // Judged against where each player last said they were: their own screen is what counts.
       for (const p of this.players.values()) {
         const dx = p.x - t.x, dy = p.y - t.y, d = Math.hypot(dx, dy);
@@ -3733,6 +3876,7 @@ export class World {
     this.forkShut.clear();
     // A fork taken before a save stays taken.
     if (f.fork) for (const [a, b] of [f.fork, [f.fork[1], f.fork[0]]]) if (cleared.includes(a) && !cleared.includes(b)) { this.forkShut.add(b); this.roomState[b] = 3; this.rewards[b] = ""; this.mods[b] = ""; }
+    this.bolts = [];
     this.enemies = []; this.telegraphs = []; this.zones = []; this.traps = []; this.shots = []; this.timers = [];
     this.locked.clear(); this.waves.clear(); this.fields.clear(); this.history = [];
     this.refreshShut();
@@ -3753,7 +3897,7 @@ export class World {
     const kind = GOAL_KIND[f.open.theme];
     this.goal = f.open.goals.length ? { kind, spots: f.open.goals.map((g) => ({ x: g.x, y: g.y, state: 0 })) } : null;
     this.liftFound = false; this.vaultDone = false;
-    this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0 } : null;
+    this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
     const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
       && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
@@ -3773,6 +3917,8 @@ export class World {
     // Some packs are led by an elite that leaves a chest: the ones deepest in, so they are worth the walk.
     const deep = [...this.packs].sort((a, b) => steps[Math.floor(b.x) + Math.floor(b.y) * MAP_W] - steps[Math.floor(a.x) + Math.floor(a.y) * MAP_W] || a.id - b.id);
     const plain = deep.filter((p) => !p.vault);
+    // Now and then, a jackpot: one leader's gear chest holds only Legendary gear.
+    if (r() < OPEN.jackpot) { const lucky = this.packs.find((pk) => pk.loot === "gear" && !pk.vault); if (lucky) lucky.jackpot = true; }
     // Some ordinary packs are of a kind.
     if (this.floorNo >= PACK_KIND.from) for (const pk of this.packs) if (!pk.vault && pk.mark === undefined && r() < PACK_KIND.chance) pk.kind = PACK_KIND.kinds[int(r, 0, PACK_KIND.kinds.length - 1)];
     OPEN.leaders.forEach((kind, i) => { const at = plain[Math.min(plain.length - 1, i * 3 + int(r, 0, 2))]; if (at && !at.loot) at.loot = kind; });
@@ -3805,12 +3951,13 @@ export class World {
         const head = this.spawnEnemy(type, tx, ty, 0, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]], true);
         head.pack = pack.id; head.idle = true; head.state = "chase"; head.mark = pack.mark; head.loot = pack.loot;
         made.push(head);
-      } else if (leads) { const head = put(this.rng() < 0.5 ? F.charge : F.lunge, [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
+      } else if (leads) { const lr = this.rng(); const head = put(lr < 0.34 ? F.charge : lr < 0.67 ? F.lunge : "leaper", [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]]); head.loot = pack.loot; }
       for (let i = leads || pack.mark !== undefined || pack.vault ? 1 : 0; i < count; i++) {
         const roll = this.rng();
         if (pack.kind === "stampede") put(F.charge);
         else if (pack.kind === "nest") put(roll < 0.65 ? F.cast : F.small);
         else if (pack.kind === "swarm") put(roll < 0.25 ? F.big : F.small);
+        else if (this.rng() < EXTRA_SHARE) put(pick(this.rng, EXTRA_FOES[Math.min(3, this.level) - 1]));
         else if (roll < 0.36) put(F.lunge); else if (roll < 0.52) put(F.charge); else if (roll < 0.68) put(F.cast); else if (roll < 0.84) put(F.big); else { put(F.small); put(F.small); }
       }
       for (const e of made) e.xp = OPEN.xp / made.length;
@@ -3826,7 +3973,7 @@ export class World {
 
   // ---- the floor's event
 
-  private eventEvent() { const v = this.event; return v ? { k: "event", kind: v.kind, st: v.state, wave: v.wave, held: Math.floor(v.held) } : { k: "event", kind: "", st: 0, wave: 0, held: 0 }; }
+  private eventEvent() { const v = this.event; return v ? { k: "event", kind: v.kind, st: v.state, wave: v.wave, held: Math.floor(v.held), hp: Math.max(0, Math.round(v.hp)), lost: v.lost ? 1 : 0 } : { k: "event", kind: "", st: 0, wave: 0, held: 0, hp: 0, lost: 0 }; }
 
   /** Enemies for the event step out around its place, already hunting. */
   private eventGang(n: number, elite: boolean) {
@@ -3837,6 +3984,8 @@ export class World {
       const roll = this.rng(), lead = elite && k === 0;
       const e = this.spawnEnemy(lead ? (roll < 0.5 ? F.charge : F.lunge) : roll < 0.4 ? F.lunge : roll < 0.6 ? F.charge : roll < 0.8 ? F.cast : F.big, x, y, 0, lead ? [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]] : undefined);
       e.ev = true; e.pack = -100; e.xp = OPEN.xp / n; e.state = "rest"; e.until = this.time + 0.9;
+      // Most of those sent against a crystal go for the crystal.
+      if (v.kind === "crystal" && this.rng() < 0.65) e.sieger = true;
     }
   }
 
@@ -3845,8 +3994,14 @@ export class World {
     const v = this.event;
     if (!v || v.state !== 0 || Math.hypot(v.x - p.x, v.y - p.y) > OPEN.goal.reach + (v.kind === "hold" ? OPEN.event.r : 0)) return false;
     v.state = 1; v.wave = 1; v.held = 0; v.next = this.time + OPEN.event.every;
-    const share = COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1];
-    this.eventGang(Math.max(3, Math.round((v.kind === "challenge" ? OPEN.event.wave : OPEN.event.gang) * share)), v.kind === "challenge");
+    if (v.kind === "cursed") {
+      // The cursed chest: rich gear now, and everyone takes more damage until the next floor.
+      for (const o of this.players.values()) if (o.state !== "ghost") o.cursed = true;
+      this.eventWon();
+      return true;
+    }
+    const share = COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1], waves = v.kind === "challenge" || v.kind === "ring";
+    this.eventGang(Math.max(3, Math.round((waves ? OPEN.event.wave : OPEN.event.gang) * share)), waves);
     this.events.push(this.eventEvent());
     return true;
   }
@@ -3854,7 +4009,8 @@ export class World {
   private eventWon() {
     const v = this.event!;
     v.state = 2;
-    const chest = { id: this.nextId++, room: 0, x: v.x, y: v.y + 1.2, kind: (v.kind === "challenge" ? "gear" : "mystery") as RewardKind, opened: [] as string[], best: v.kind === "challenge" ? (2 as Rarity) : undefined, rich: v.kind === "challenge" };
+    const rich = v.kind === "challenge" || v.kind === "ring" || v.kind === "cursed";
+    const chest = { id: this.nextId++, room: 0, x: v.x, y: v.y + 1.2, kind: (rich ? "gear" : "mystery") as RewardKind, opened: [] as string[], best: rich ? (2 as Rarity) : undefined, rich };
     this.chests.push(chest);
     this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
     this.events.push(this.eventEvent());
@@ -3864,7 +4020,7 @@ export class World {
   /** One of a challenge's enemies has died: the next wave when the last of a wave falls, the chest after the last wave. */
   private eventKill(e: Enemy) {
     const v = this.event;
-    if (!v || v.state !== 1 || v.kind !== "challenge" || this.enemies.some((o) => o !== e && o.ev)) return;
+    if (!v || v.state !== 1 || (v.kind !== "challenge" && v.kind !== "ring") || this.enemies.some((o) => o !== e && o.ev)) return;
     if (v.wave >= OPEN.event.waves) return this.eventWon();
     v.wave++;
     this.eventGang(Math.max(3, Math.round(OPEN.event.wave * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), true);
@@ -3874,10 +4030,18 @@ export class World {
   /** A circle being held: the clock runs while a living player stands in it, and more enemies keep coming. */
   private stepEvent() {
     const v = this.event!;
-    if (v.kind !== "hold") return;
+    if (v.kind === "ring") {
+      // Outside the ring of fire you burn.
+      if (this.time >= v.burnAt) {
+        v.burnAt = this.time + RING_BURN.every;
+        for (const p of this.players.values()) { const d = Math.hypot(p.x - v.x, p.y - v.y); if (this.inPlay(p) && d > OPEN.event.ringR && d < OPEN.wake) this.hurt(p, this.scaleDmg(RING_BURN.dmg), p.x, p.y); }
+      }
+      return;
+    }
+    if (v.kind !== "hold" && v.kind !== "crystal") return;
     const before = Math.floor(v.held);
-    if ([...this.players.values()].some((p) => p.state === "alive" && Math.hypot(p.x - v.x, p.y - v.y) <= OPEN.event.r)) v.held += TICK;
-    if (v.held >= OPEN.event.hold) return this.eventWon();
+    if (v.kind === "crystal" || [...this.players.values()].some((p) => p.state === "alive" && Math.hypot(p.x - v.x, p.y - v.y) <= OPEN.event.r)) v.held += TICK;
+    if (v.held >= (v.kind === "crystal" ? OPEN.event.guard : OPEN.event.hold)) return this.eventWon();
     if (Math.floor(v.held) !== before) this.events.push(this.eventEvent());
     if (this.time >= v.next && this.enemies.filter((o) => o.ev).length < 14) {
       v.next = this.time + OPEN.event.every;
@@ -3962,7 +4126,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -3994,8 +4158,9 @@ export class World {
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
         (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
         // What it is on an open floor: 1 a captain (one of the floor's goal), 2 a vault's champion, 4 one of a volatile pack.
-        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0),
+        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0) | (e.loot && e.pack !== undefined && this.packs[e.pack]?.jackpot ? 8 : 0),
       ]),
+      b: this.bolts.length ? this.bolts.map((b) => [b.id, round2(b.x), round2(b.y), round2(b.vx), round2(b.vy), BOLT_KINDS.indexOf(b.kind)]) : undefined,
       ev: this.events,
       el: round2(this.elevatorHeld / ELEVATOR.hold),
     };

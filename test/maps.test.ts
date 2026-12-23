@@ -313,18 +313,33 @@ describe("playing on an open floor", () => {
     for (let seed = 1; seed <= 6; seed++) expect(climb(seed, 3).w.floor.open!.vault).toBe(null);
   });
 
-  it("a challenge stone calls three waves, each led by an elite, and pays a rich chest; holding a circle pays a mystery chest", () => {
+  it("events: a challenge stone and a burning ring call three waves for a rich chest; a circle held or a crystal guarded pays a mystery chest; a cursed chest pays at once and curses", () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= 40 && seen.size < 2; seed++) {
+    for (let seed = 1; seed <= 80 && seen.size < 5; seed++) {
       const t = climb(seed, 2), v = t.w.event;
       if (!v || seen.has(v.kind)) continue;
       seen.add(v.kind);
       t.p.hp = t.p.maxHp = 1e6;
       t.p.x = v.x + 1; t.p.y = v.y;
       t.w.act("p0");
-      expect(v.state).toBe(1);
       const gang = () => t.w.enemies.filter((e: any) => e.ev);
-      if (v.kind === "challenge") {
+      if (v.kind === "cursed") {
+        expect(v.state).toBe(2);
+        expect(t.p.cursed).toBe(true);
+        expect(t.any.chests.at(-1)).toMatchObject({ kind: "gear", rich: true });
+        continue;
+      }
+      expect(v.state).toBe(1);
+      if (v.kind === "challenge" || v.kind === "ring") {
+        if (v.kind === "ring") {
+          // Outside the ring you burn; inside you do not.
+          t.p.hp = t.p.maxHp = 1000; t.step(30);
+          const inside = t.p.hp;
+          t.p.x = v.x + OPEN.event.ringR + 4; t.step(30);
+          for (const e of t.w.enemies.filter((e: any) => !e.ev)) t.any.killEnemy(e, t.p);
+          expect(t.p.hp).toBeLessThan(inside);
+          t.p.x = v.x + 1; t.p.hp = t.p.maxHp = 1e6;
+        }
         for (let wave = 1; wave <= OPEN.event.waves; wave++) {
           expect(v.wave).toBe(wave);
           expect(gang().filter((e: any) => e.elite).length).toBe(1);
@@ -332,12 +347,11 @@ describe("playing on an open floor", () => {
         }
         expect(v.state).toBe(2);
         expect(t.any.chests.at(-1)).toMatchObject({ kind: "gear", rich: true, best: 2 });
-      } else {
+      } else if (v.kind === "hold") {
         t.p.x = v.x; t.p.y = v.y;
         t.step(Math.ceil(OPEN.event.hold / TICK / 2));
         expect(v.state).toBe(1);
         expect(gang().length).toBeGreaterThan(3);
-        // Out of the circle the clock stops.
         const held = v.held;
         t.p.x = v.x + OPEN.event.r + 3; t.step(40);
         expect(v.held).toBe(held);
@@ -345,10 +359,87 @@ describe("playing on an open floor", () => {
         t.step(Math.ceil(OPEN.event.hold / TICK / 2) + 5);
         expect(v.state).toBe(2);
         expect(t.any.chests.at(-1).kind).toBe("mystery");
+      } else {
+        // The crystal: left alone it is bitten to pieces and there is no chest; guarded, it pays.
+        const chests = t.any.chests.length;
+        t.p.x = v.x + 40;
+        for (let i = 0; i < 1200 && v.state === 1; i++) t.step(1);
+        expect(v.lost).toBe(true);
+        expect(t.any.chests.length).toBe(chests);
+        const again = climb(seed, 2), w = again.w.event!;
+        again.p.hp = again.p.maxHp = 1e6; again.p.x = w.x + 1; again.p.y = w.y;
+        again.w.act("p0");
+        for (let i = 0; i < Math.ceil(OPEN.event.guard / TICK) + 5 && w.state === 1; i++) { for (const e of again.w.enemies.filter((e: any) => e.ev)) again.any.killEnemy(e, again.p); again.step(1); }
+        expect(w.lost).toBeFalsy();
+        expect(again.any.chests.at(-1).kind).toBe("mystery");
       }
       expect(World.load(JSON.parse(JSON.stringify(t.w.save()))).event!.state).toBe(2);
     }
-    expect([...seen].sort()).toEqual(["challenge", "hold"]);
+    expect([...seen].sort()).toEqual(["challenge", "crystal", "cursed", "hold", "ring"]);
+  });
+
+  it("enemies that jump and shoot: a leaper lands where its circle was, an archer's bolt hurts unless rolled through, an orb follows, a burster throws four shards", () => {
+    const t = climb(4, 2);
+    t.p.hp = t.p.maxHp = 1e6;
+    const far = (o: any) => Math.hypot(o.x - t.p.x, o.y - t.p.y);
+    const one = (type: string, d: number) => { for (const e of [...t.w.enemies]) t.any.enemies.splice(0); t.any.telegraphs.length = 0; t.any.bolts.length = 0; const e = t.any.spawnEnemy(type, t.p.x + d, t.p.y, 0); e.ready = 0; e.state = "chase"; return e; };
+    // Leaper.
+    let e = one("leaper", 5);
+    t.step(3);
+    const ring = t.any.telegraphs.find((x: any) => x.leap);
+    expect(ring).toBeTruthy();
+    t.step(Math.ceil(1 / TICK));
+    expect(Math.hypot(e.x - ring.x, e.y - ring.y)).toBeLessThan(1.5);
+    // Archer: a bolt, which a roll goes through.
+    e = one("archer", 6);
+    t.step(Math.ceil(0.9 / TICK));
+    expect(t.w.bolts.length).toBe(1);
+    expect((t.w.common(0) as any).b.length).toBe(1);
+    let hp = t.p.hp;
+    t.p.rollUntil = t.any.time + 3;
+    t.step(Math.ceil(1.2 / TICK));
+    expect(t.p.hp).toBe(hp);
+    t.p.rollUntil = 0;
+    for (let i = 0; i < 200 && t.p.hp === hp; i++) t.step(1);
+    expect(t.p.hp).toBeLessThan(hp);
+    // Seer: the orb turns after the player.
+    e = one("seer", 6);
+    for (let i = 0; i < 40 && !t.w.bolts.length; i++) t.step(1);
+    const orb = t.w.bolts[0];
+    expect(orb.kind).toBe("orb");
+    t.any.enemies.splice(0);
+    t.p.y += 6; const before = far(orb);
+    t.step(20);
+    expect(far(orb)).toBeLessThan(before);
+    expect(orb.vy).toBeGreaterThan(0);
+    // Burster.
+    e = one("burster", 12);
+    t.any.killEnemy(e, t.p);
+    expect(t.w.bolts.filter((b: any) => b.kind === "shard").length).toBe(4);
+    // Lancer: a long line that does hurt.
+    e = one("lancer", 7);
+    t.step(3);
+    expect(t.any.telegraphs.some((x: any) => x.shape === "line" && !x.aim && x.l > 5)).toBe(true);
+  });
+
+  it("a Stalker leaps, throws a fan of bolts and sends orbs", () => {
+    const t = climb(4, 3);
+    t.p.hp = t.p.maxHp = 1e6;
+    const f = t.w.floor, hall = f.rooms[1];
+    t.p.x = hall.focus.x + 6; t.p.y = hall.focus.y;
+    const boss = t.any.spawnEnemy("stalker", hall.focus.x, hall.focus.y, 1);
+    expect(boss.boss.name).toBeTruthy();
+    boss.boss.parts = ["leap", "volley", "orbs"]; boss.boss.phase = 3; boss.state = "chase"; boss.hp = boss.maxHp * 0.2;
+    let leaps = 0, bolts = 0, orbs = 0;
+    for (let i = 0; i < 1500; i++) {
+      t.step(1);
+      if (t.any.telegraphs.some((x: any) => x.leap)) leaps++;
+      for (const b of t.w.bolts) if (b.kind === "orb") orbs++;
+      // A bolt let fly point-blank lands the same moment, so count the ones that have landed.
+      bolts = t.any.events.filter((ev: any) => ev.k === "boltx" && ev.c === 0).length;
+      t.p.x = hall.focus.x + 6; t.p.y = hall.focus.y;
+    }
+    expect(leaps, "leaps").toBeGreaterThan(0); expect(bolts, "bolts").toBeGreaterThan(0); expect(orbs, "orbs").toBeGreaterThan(0);
   });
 
   it("quests are given on open floors: never on a boss floor, and a strongbox lies with a far pack until that pack is dead", () => {

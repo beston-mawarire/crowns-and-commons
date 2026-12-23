@@ -606,7 +606,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   // A champion's vault, out of the way: the free place farthest from everything else.
   const vaultAt = !bossFloor && r() < PLACES.vault ? take(farthest()) : null;
   const eventAt = !bossFloor && r() < PLACES.event ? take(any()) : null;
-  const eventKind = r() < 0.5 ? "challenge" as const : "hold" as const;
+  const eventKind = (["challenge", "hold", "crystal", "ring", "cursed"] as const)[int(r, 0, 4)];
   // Someone with a quest, on some floors from the second up. Not on a boss's floor.
   const quest = !bossFloor && floorNo > 1 && r() < PLACES.quest ? take(any()) : null;
   const shrine = r() < PLACES.shrine ? take(any()) : null;
