@@ -1,6 +1,8 @@
 // Tower Raid: the open maps the tower is being rebuilt on. One test per rule a map must keep.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+// The map maker's own text, read by the test runner, for the last rule below.
+// @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
+import mapsSource from "../src/tower/maps.ts?raw";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
 describe("open maps", () => {
@@ -60,7 +62,7 @@ describe("open maps", () => {
   });
 
   it("the map maker uses nothing that could differ between a server and a browser", () => {
-    const code = readFileSync(new URL("../src/tower/maps.ts", import.meta.url), "utf8").replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    const code = (mapsSource as string).replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const banned of ["Math.sin", "Math.cos", "Math.tan", "Math.atan", "Math.exp", "Math.log", "Math.pow", "Math.random", "Math.hypot", "Date.", "**"]) expect(code.includes(banned), banned).toBe(false);
   });
 });
