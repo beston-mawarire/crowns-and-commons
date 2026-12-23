@@ -352,3 +352,10 @@ button.lootcard:hover .choose { background: #ffd062; }
 #ails li { background: var(--ink); color: var(--c); border: 2px solid var(--c); border-radius: 999px; padding: 1px 12px; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #ails li b { color: #fff; }
 .lootcard .sloticon svg .fillart { fill: var(--tint, var(--ink)); stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+
+/* Game feel: your own frame jumps when you are hurt, and an ability's button pops the moment it is ready again. */
+#me.hit { animation: mehit 0.22s ease-out; }
+@keyframes mehit { 0% { transform: translate(0, 0); filter: none; } 20% { transform: translate(-5px, 3px) rotate(-1.5deg); filter: brightness(1.5) saturate(1.4); } 55% { transform: translate(3px, -2px) rotate(0.8deg); } 100% { transform: translate(0, 0); filter: none; } }
+.slot.pop { animation: slotpop 0.26s ease-out; }
+@keyframes slotpop { 0% { transform: scale(1); filter: brightness(1); } 35% { transform: scale(1.16); filter: brightness(1.5); } 100% { transform: scale(1); filter: brightness(1); } }
+@media (prefers-reduced-motion: reduce) { #me.hit, .slot.pop { animation: none; } }

@@ -251,3 +251,25 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
   if (wash) { g.globalCompositeOperation = "source-atop"; g.fillStyle = wash; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = "source-over"; }
   return c;
 }
+
+const glows = new Map<string, HTMLCanvasElement>();
+/**
+ * A soft round light in one colour, bright in the middle and gone at the edge, painted once and kept.
+ * The game adds these on top of the picture for fire, lightning, lava and the like (see drawBloom).
+ */
+export function glowSprite(colour: string): HTMLCanvasElement {
+  let c = glows.get(colour);
+  if (c) return c;
+  const SIZE = 64;
+  c = document.createElement("canvas");
+  c.width = c.height = SIZE;
+  const g = c.getContext("2d")!;
+  // Fill with the colour, then keep only a round patch of it that thins out toward the edge.
+  g.fillStyle = colour; g.fillRect(0, 0, SIZE, SIZE);
+  const fade = g.createRadialGradient(SIZE / 2, SIZE / 2, 0, SIZE / 2, SIZE / 2, SIZE / 2);
+  fade.addColorStop(0, "rgba(255, 255, 255, 1)"); fade.addColorStop(0.35, "rgba(255, 255, 255, 0.55)"); fade.addColorStop(1, "rgba(255, 255, 255, 0)");
+  g.globalCompositeOperation = "destination-in";
+  g.fillStyle = fade; g.fillRect(0, 0, SIZE, SIZE);
+  glows.set(colour, c);
+  return c;
+}

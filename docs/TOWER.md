@@ -605,3 +605,27 @@ arrows, icicles and Focus Shots trail it and glow, and the icicle itself takes t
 sees it, since weapon looks are already shared. Other rarities are unchanged.
 
 Checked in a browser: a blue slash for a Crusader and a teal icicle and arrow trail.
+
+## Reactions, a wider Cleansing Palm, and a game-feel pass (23 December 2026)
+
+**Decided by Beston.** Gear stays flat from level to level: later levels grow through Legendaries, Mythics, level-ups and blessings, not bigger stat lines. Cleansing Palm cures every ailment on anyone it reaches.
+
+**Rules (server).**
+
+- Cleansing Palm cures poison, bleed, stun, root, slow and silence on the Monk and friends in reach, poisoned or not. Purge Blast still needs poison to throw.
+- Reactions (`REACT` in `sim.ts`). Each uses up one effect already on an enemy. The check is a compare on the hit; nothing new runs in the background.
+  - **Shatter:** a heavy blow (Smite, the third staff hit, a Focus Shot, a powder barrel) on a frozen enemy ends the freeze, hits 1.5 times as hard and adds one chill to enemies within 2.5 m.
+  - **Short-Circuit:** cold or bleed damage on a shocked enemy ends its shock; up to 6 enemies within 3 m take 40% of the hit as lightning and are shocked for 1.5 s.
+  - **Cinderpop / Rupture:** shoving a burning or bleeding enemy 1 m or more (Shield Bash, third staff hit, Cleansing Palm, knockback Legendaries) ends that burn or bleed and leaves a 1.3 m pool for 2.5 s where it stood: embers that burn, or blood that bleeds (and does not cripple). Burning wins if it has both. At most 12 such pools at once.
+- New event `react` (`n`: shatter, snap, cinder, rupture). Zone events carry `v` (1 blood, 2 embers).
+
+**Feel (browser only; no rule depends on any of it).**
+
+- Shake is trauma-based (smooth, squared, decaying) with a directional camera kick. Hitstop of 30 to 90 ms on Smite, Shield Bash, crits near you, barrels, big boss slams, Shatter, a big hit on you and a boss's death; never twice within a quarter second. Players who ask their system for reduced motion get no hitstop and a quarter of the shake.
+- Enemies rock back from a blow; players rock back when hurt, and your own frame in the corner jumps. An ability's button pops when it comes off cooldown.
+- A dead enemy folds up and slides where it stood (420 ms; a boss 1.1 s) and leaves a stain that fades over 16 s (at most 70). Barrels leave scorch or frost.
+- Particles: sparks, embers, dust and shards, at most 520 at once, halved past 60% of that.
+- Glow: one additive pass a frame (at most 90 lights) for fire, lightning, lava, Aegis, Sanctuary pulses, burning and shocked enemies, Smite, barrels and Legendary shots and finds.
+- Shots have shadows and are sorted from back to front with players, enemies, barrels and the fallen.
+
+**Checked.** 188 Tower Raid tests pass (5 new). In a browser: fights as Crusader and Wizard, each reaction's effect, barrels, a boss's fall; 60 frames a second held with 30 hits, 3 deaths and a barrel every 50 ms. Not checked: a real four-player fight, and the reactions triggered by play (their effects were shown from injected events; the rules are covered by tests).

@@ -6,7 +6,7 @@ import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touche
 import { ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
-import { spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
+import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
 import { setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
@@ -100,11 +100,12 @@ type PRow = [string, number, number, number, number, number, number, number, num
 type ERow = [number, number, number, number, number, number, number, number];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
-interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string }
+interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string; /** 1: blood left by a Rupture. 2: embers left by a Cinderpop. */ v?: number }
+interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -204,7 +205,7 @@ const S = {
   held: new Set<number>(),
   chan: null as AbilityId | null,
   charge: null as null | { k: AbilityId; t0: number },
-  hurtAt: 0, shake: 0,
+  hurtAt: 0,
   /** A brief wash of colour over the whole screen, for ultimates. */
   flash: { t0: 0, colour: "#ffffff" },
   keys: new Set<string>(),
@@ -392,6 +393,7 @@ function loadFloor(m: any) {
   S.locked = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 3 ? [i] : [])));
   S.seen = new Set(S.rooms.flatMap((s, i) => (s === 1 || s === 2 ? [i] : [])));
   S.snaps = []; S.tgs.clear(); S.zones.clear(); S.traps.clear(); S.shots = []; S.fx = [];
+  parts.length = 0; corpses.length = 0; stains.length = 0; recoil.clear();
   for (const t of m.tg) S.tgs.set(t.id, t);
   for (const z of m.zones) S.zones.set(z.id, z);
   for (const t of m.traps) S.traps.set(t.id, t);
@@ -500,13 +502,13 @@ function onSnapshot(m: any) {
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
     else if (ev.k === "dropx") S.drops.delete(ev.id);
     else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
-    else if (ev.k === "hidden") { banner("A hidden room!"); toast(`${ev.by} broke the cracked wall.`); sfx("crack", 1); sfx("bell", 0.5, 1.3); S.shake = Math.max(S.shake, 6); }
+    else if (ev.k === "hidden") { banner("A hidden room!"); toast(`${ev.by} broke the cracked wall.`); sfx("crack", 1); sfx("bell", 0.5, 1.3); jolt(6); }
     else if (ev.k === "legend") { if (ev.id === S.me) celebrate(ev.name, !!ev.my); else { toast(`${ev.by} found ${ev.name}!`); sfx("bell", 0.4, 1.2); } }
     else if (ev.k === "level") { banner(`Party level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
     else if (ev.k === "up") S.areas.set(ev.id, ev.area);
     else if (ev.k === "slot") { if (!S.slot || S.slot.said || ev.id !== S.me) S.slot = { reels: ev.reels, t0: performance.now(), said: ev.id !== S.me }; sfx("lock", 0.4, 1.6); }
     else if (ev.k === "hold") { if (S.fight) S.fight.hold = ev.p; }
-    else if (ev.k === "ward") { if (S.fight) { S.fight.ward = ev.p; if (ev.hit) S.shake = Math.max(S.shake, 2); if (ev.p <= 0) { toast("The crystal broke. No chest this time."); sfx("die", 0.8, 0.5); } } }
+    else if (ev.k === "ward") { if (S.fight) { S.fight.ward = ev.p; if (ev.hit) jolt(2); if (ev.p <= 0) { toast("The crystal broke. No chest this time."); sfx("die", 0.8, 0.5); } } }
     else if (ev.k === "modx") {
       S.fight = null;
       if (ev.m === "rush") toast(ev.won ? "You beat the clock!" : "Too slow. No chest this time.");
@@ -527,7 +529,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "vault") startDash(Math.cos(S.aim), Math.sin(S.aim), ev.d, 0.2);
       else if (ev.k === "chaos") {
         banner(ev.name); toast(`Chaos orb: ${ev.text}`);
-        S.flash = { t0: performance.now(), colour: ev.id === "dust" ? "#3b2a4a" : "#8e4fd0" }; S.shake = Math.max(S.shake, 5);
+        S.flash = { t0: performance.now(), colour: ev.id === "dust" ? "#3b2a4a" : "#8e4fd0" }; jolt(5);
         sfx(ev.id === "dust" ? "die" : "smite", 0.9, ev.id === "dust" ? 0.5 : 1.2);
       }
       else if (ev.k === "bless") {
@@ -562,7 +564,9 @@ function onSnapshot(m: any) {
 /** Shield Bash: its whole reach lights up on the floor, the way an enemy's warning does, in the Crusader's blue. */
 function bashFx(x: number, y: number, ang: number, now: number, wide = 1) {
   S.fx.push({ kind: "cone", x, y, t0: now, life: 300, a: ang, half: 0.79, r: 2.5 * wide, colour: "111, 182, 255" });
-  S.shake = Math.max(S.shake, 3);
+  emit(DUST, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2 + 0.3, 7, "#d9cdb8", { dir: ang, spread: 1.4, speed: 4, z: 0.1 });
+  emit(SPARK, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2, 6, "#bfe0ff", { dir: ang, spread: 1.2, speed: 7 });
+  jolt(4, ang + Math.PI); if (Math.hypot(x - S.x, y - S.y) < 1) hitstop(40);
   sfx("bash", 0.6);
 }
 
@@ -573,25 +577,25 @@ function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 900, r: 1.3, colour: "255, 214, 90" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 650, r: 10, colour: "#f2b33d" }, { kind: "ring", x, y, t0: now + 120, life: 650, r: 6, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 800, r: 5, n: 28, colour: "255, 226, 120" });
-    S.shake = Math.max(S.shake, 8); flash("#ffd65a");
+    jolt(8); flash("#ffd65a");
     sfx("smite", 0.9, 0.55); sfx("bash", 0.6, 0.7);
   } else if (a === "resurrect") {
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 1200, r: 1.5, colour: "150, 240, 170" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 800, r: 4, colour: "#c8f7c0" }, { kind: "ring", x, y, t0: now + 200, life: 800, r: 2.5, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 1000, r: 3.5, n: 24, colour: "200, 255, 200" });
-    S.shake = Math.max(S.shake, 4); flash("#b6f5c0");
+    jolt(4); flash("#b6f5c0");
     sfx("aegis", 0.9, 0.7); sfx("loot", 0.8, 0.8);
   } else if (a === "focus") {
     S.fx.push({ kind: "streak", x, y, t0: now, life: 420, a: ang, r: FOCUS.range, n: 0.25 + 0.75 * ch, colour: "255, 240, 190" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 300, r: 1.5 + ch, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 400, r: 2, n: 10, colour: "255, 240, 190" });
-    S.shake = Math.max(S.shake, 3 + 5 * ch); if (ch > 0.6) flash("#fff6d6");
+    jolt(3 + 5 * ch); if (ch > 0.6) flash("#fff6d6");
     sfx("swing", 0.9, 0.6); sfx("smite", 0.4 + 0.4 * ch, 1.3);
   } else if (a === "eruption") {
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 700, r: 2.4, colour: "255, 150, 50" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 500, r: 3, colour: "#ffb04a" }, { kind: "ring", x, y, t0: now + 100, life: 600, r: 5, colour: "#ffe08a" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 900, r: 5.5, n: 36, colour: "255, 170, 60" });
-    S.shake = Math.max(S.shake, 10); flash("#ff9a3c");
+    jolt(10); flash("#ff9a3c");
     sfx("bash", 1, 0.5); sfx("smite", 0.7, 0.4);
   }
 }
@@ -605,25 +609,62 @@ function playEvent(ev: any, now: number) {
   const name = (id: string) => S.seats.find((s) => s.id === id)?.name ?? "A friend";
   if (ev.k === "dmg") {
     S.hitAt.set(ev.e, now);
-    if (S.hitAt.size > 400) S.hitAt.clear();
+    if (S.hitAt.size > 400) { S.hitAt.clear(); recoil.clear(); }
+    // The blow comes from whoever is nearest: the enemy rocks away from them and the sparks fly on past.
+    const [fx0, fy0] = nearestPlayer(ev.x, ev.y), far = Math.hypot(ev.x - fx0, ev.y - fy0) || 1;
+    const hx = (ev.x - fx0) / far, hy = (ev.y - fy0) / far, dir = Math.atan2(hy, hx);
+    recoil.set(ev.e, { t0: now, dx: hx, dy: hy });
+    if (ev.c === 1) { emit(SPARK, ev.x, ev.y, 8, "#ffe066", { dir, spread: 1.8, z: 0.6, speed: 7 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 5) { jolt(3, dir); hitstop(30); } }
+    else if (ev.c === 4) emit(EMBER, ev.x, ev.y, 2, "#ffb04a", { z: 0.5 });
+    else if (ev.c === 5) emit(SHARD, ev.x, ev.y, 2, "#cfefff", { dir, spread: 2.2, z: 0.6, speed: 3 });
+    else if (ev.c === 6) emit(SPARK, ev.x, ev.y, 2, "#d9c8ff", { z: 0.6, speed: 6 });
+    else if (ev.c === 2) emit(DUST, ev.x, ev.y, 1, "#8fe07a", { z: 0.5 });
+    else if (ev.c === 3) emit(SPARK, ev.x, ev.y, 2, "#ff5a6e", { dir, spread: 1.2, z: 0.5, speed: 3 });
+    else emit(SPARK, ev.x, ev.y, 3, "#fff1c4", { dir, spread: 1.6, z: 0.6 });
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
     if (ev.c < 2) sfx("hit", 0.35, ev.c ? 0.8 : 1.1);
   } else if (ev.k === "barrel") {
     const colour = ev.f ? "#7cc4ff" : "#ff8a3c";
     for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now + i * 70, life: 380, r: ev.r * (0.5 + i * 0.25), colour });
-    S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 400 });
-    S.shake = Math.max(S.shake, ev.f ? 4 : 8);
+    S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 400 }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 420, r: ev.r * 1.6, colour: colour, n: 0.9 });
+    // Powder: fire, sparks, smoke and a scorch mark. Frost: flying ice and a pale patch.
+    if (ev.f) { emit(SHARD, ev.x, ev.y, 22, "#cfefff", { speed: 6, z: 0.5 }); emit(DUST, ev.x, ev.y, 8, "#dff3ff", { speed: 3 }); stain(ev.x, ev.y, ev.r * 0.7, "#cfe9ff", 9000); }
+    else { emit(EMBER, ev.x, ev.y, 22, "#ffb04a", { speed: 3.5, up: 3 }); emit(SPARK, ev.x, ev.y, 16, "#ffe9a8", { speed: 9, z: 0.5 }); emit(DUST, ev.x, ev.y, 12, "#6b5d50", { speed: 4, size: 4, life: 0.8 }); stain(ev.x, ev.y, ev.r * 0.6, "#1c1226"); }
+    const mine = Math.hypot(ev.x - S.x, ev.y - S.y);
+    jolt((ev.f ? 4 : 8) * (mine < 12 ? 1 : 0.5), Math.atan2(S.y - ev.y, S.x - ev.x));
+    if (mine < 8) hitstop(ev.f ? 35 : 60);
     if (ev.f) { synth("frost", 0.5); sfx("ice", 0.8, 0.7); } else { synth("boom", 0.7); sfx("bash", 0.7, 0.5); }
   } else if (ev.k === "die" && ev.prop) {
     // A barrel: its blast is drawn by its own event.
   } else if (ev.k === "die") {
-    if (ev.fled) toast("The imp got away!");
-    S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 });
+    if (ev.fled) { toast("The imp got away!"); S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 }); sfx("die", 0.4); return; }
+    // It does not vanish: it folds up where it stood, slides a little the way it was last hit, and leaves a stain.
+    const row = lastRow(ev.e), rc = recoil.get(ev.e), art = ENEMY_ART[ev.ty];
+    const boss = !!art && art.r >= 0.8 && ev.ty !== RIFT_TYPE, tone = STAIN_OF[art?.sprite ?? ""] ?? "#4a1d2c";
+    if (art?.sprite && ev.ty !== RIFT_TYPE) corpses.push({ ty: ev.ty, x: ev.x, y: ev.y, t0: now, life: boss ? 1100 : 420, flip: row ? Math.cos(row[6]) < 0 : false, zoom: row ? (row[7] & 256 ? 1.7 : row[7] & 128 ? 1.3 : 1) : 1, dx: rc?.dx ?? 0, dy: rc?.dy ?? 0 });
+    else S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 });
+    stain(ev.x, ev.y + 0.35, (art?.r ?? 0.4) * (boss ? 1.6 : 1.1), tone);
+    emit(DUST, ev.x, ev.y + 0.3, boss ? 26 : 6, "#d9cdb8", { speed: boss ? 5 : 2, z: 0.1 });
+    emit(SPARK, ev.x, ev.y, boss ? 30 : 4, tone === "#4a1d2c" ? "#ff8a9a" : tone, { speed: boss ? 9 : 4, z: 0.5 });
+    if (boss) { jolt(10); hitstop(90); S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0: now, life: 700, r: 7, colour: "#fff1c4", n: 0.9 }); }
     sfx("die", 0.4);
   } else if (ev.k === "hurt") {
     const [x, y] = where(ev.id);
     S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 800, text: (ev.b ? "Blocked " : "") + ev.n, colour: ev.p ? "#8fe07a" : "#ff6b5a", big: ev.id === S.me && !ev.p });
-    if (ev.id === S.me && !ev.p) { S.hurtAt = now; S.shake = 6; sfx("hurt", 0.7); }
+    if (!ev.p) {
+      // Rocked away from the nearest enemy; your own hurt kicks the camera the same way, harder for a big hit.
+      const row = S.snaps.at(-1)?.p.get(ev.id);
+      let best = 1e9, ex = x, ey = y - 1;
+      for (const e of S.snaps.at(-1)?.e.values() ?? []) { const d = Math.hypot(e[2] - x, e[3] - y); if (d < best && e[1] !== BARREL_TYPE && e[1] !== FROST_BARREL_TYPE) { best = d; ex = e[2]; ey = e[3]; } }
+      const d = Math.hypot(x - ex, y - ey) || 1, dx = (x - ex) / d, dy = (y - ey) / d;
+      recoil.set(ev.id, { t0: now, dx, dy });
+      emit(SPARK, x, y, 4, "#ff8a7a", { dir: Math.atan2(dy, dx), spread: 1.6, z: 0.7, speed: 4 });
+      if (ev.id === S.me) {
+        const big = !!row && ev.n >= row[5] * 0.2;
+        S.hurtAt = now; jolt(big ? 8 : 5, Math.atan2(dy, dx)); if (big) hitstop(45); sfx("hurt", 0.7);
+        const me = $("#me"); me.classList.remove("hit"); void me.offsetWidth; me.classList.add("hit");
+      }
+    }
   } else if (ev.k === "dodge" || ev.k === "safe") {
     const [x, y] = where(ev.id);
     S.fx.push({ kind: "num", x, y: y - 1.2, t0: now, life: 700, text: ev.k === "dodge" ? "Dodged" : "Safe", colour: "#9fe6ff" });
@@ -635,14 +676,44 @@ function playEvent(ev: any, now: number) {
     S.fx.push({ kind: "num", x, y: y - 1.4, t0: now, life: 800, text: "Cured", colour: "#7be08a" });
   } else if (ev.k === "burst") {
     S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
+  } else if (ev.k === "react") {
+    // A reaction: one effect on an enemy used up for a burst. Named over the spot, so players learn the pairs.
+    const say = (text: string, colour: string) => S.fx.push({ kind: "num", x: ev.x, y: ev.y - 1.3, t0: now, life: 950, text, colour, big: true });
+    if (ev.n === "shatter") {
+      say("Shatter!", "#bfeaff");
+      emit(SHARD, ev.x, ev.y, 26, "#dff5ff", { speed: 7, z: 0.6 }); emit(DUST, ev.x, ev.y, 6, "#dff3ff", { speed: 3 });
+      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 380, r: ev.r, colour: "#a9e4ff" }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 320, r: ev.r * 1.3, colour: "#a9e4ff", n: 0.8 });
+      stain(ev.x, ev.y, 0.9, "#cfe9ff", 7000);
+      sfx("ice", 0.9, 0.8); sfx("crack", 0.6, 1.4); jolt(5); hitstop(50);
+    } else if (ev.n === "snap") {
+      say("Short-Circuit!", "#d9c8ff");
+      if (ev.pts?.length > 1) S.fx.push({ kind: "arc", x: ev.x, y: ev.y, pts: ev.pts, t0: now, life: 260 });
+      emit(SPARK, ev.x, ev.y, 14, "#e6dcff", { speed: 9, z: 0.6 });
+      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 260, r: ev.r, colour: "#c9a8ff" }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 260, r: ev.r, colour: "#b89cff", n: 0.9 });
+      synth("blink", 0.35); sfx("hit", 0.5, 1.7); jolt(3);
+    } else if (ev.n === "cinder") {
+      say("Cinderpop!", "#ffb04a");
+      emit(EMBER, ev.x, ev.y, 18, "#ffc04a", { speed: 3, up: 3 }); emit(SPARK, ev.x, ev.y, 8, "#ffe9a8", { speed: 6 });
+      S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0: now, life: 300, r: ev.r * 2, colour: "#ff8a2e", n: 0.9 });
+      synth("boom", 0.3); jolt(3);
+    } else {
+      say("Rupture!", "#ff6b7d");
+      emit(SPARK, ev.x, ev.y, 14, "#d6283f", { speed: 5, z: 0.5, life: 0.5 }); emit(DUST, ev.x, ev.y, 5, "#a3283a", { speed: 2 });
+      sfx("hit", 0.6, 0.6); jolt(2);
+    }
   } else if (ev.k === "phase") {
     S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 700, r: 6, colour: "#ff5a3c" });
-    S.shake = 8; sfx("smite", 0.8, 0.45);
+    jolt(8); sfx("smite", 0.8, 0.45);
     toast(ev.n === 3 ? "It is furious!" : "It grows angrier!");
   } else if (ev.k === "bossdead") { S.boss = null; banner("Victory!"); sfx("loot", 0.9, 0.7); }
   else if (ev.k === "cast") {
     const mine = ev.id === S.me;
-    if (ev.a === "smite") { S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }); sfx("smite", 0.6); }
+    if (ev.a === "smite") {
+      S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 320, r: 2.6, colour: "#ffe58a", n: 1 });
+      emit(SPARK, ev.x, ev.y, 12, "#ffe58a", { speed: 8, z: 0.3 }); emit(DUST, ev.x, ev.y + 0.3, 6, "#d9cdb8", { speed: 3, z: 0.1 });
+      jolt(mine ? 5 : 3); if (mine || Math.hypot(ev.x - S.x, ev.y - S.y) < 4) hitstop(mine ? 55 : 30);
+      sfx("smite", 0.6);
+    }
     else if (ev.a === "aegis" || ev.a === "sanctuary") sfx("aegis", 0.6);
     else if (ev.a === "avatar" || ev.a === "eruption") { if (!mine) ultimateFx(ev.a, ev.x, ev.y, now); }
     else if (ev.a === "focus") { if (!mine) ultimateFx("focus", ev.x, ev.y, now, ev.ang, ev.n); }
@@ -656,7 +727,7 @@ function playEvent(ev: any, now: number) {
       sfx("swing", 0.3);
     } else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
     else if (!mine && (ev.a === "shot" || ev.a === "venom")) sfx("swing", 0.25, 1.5);
-  } else if (ev.k === "roll") { if (ev.id !== S.me) sfx("roll", 0.3); }
+  } else if (ev.k === "roll") { if (ev.id !== S.me) { sfx("roll", 0.3); const [x, y] = where(ev.id); emit(DUST, x, y + 0.3, 5, "#d9cdb8", { z: 0.05 }); } }
   else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
   else if (ev.k === "up") {
     sfx("loot", 0.5, 1.4);
@@ -794,6 +865,7 @@ const GUIDE: [string, string][] = [
   ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
   ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
+  ["Reactions", "Some effects set each other off. Shatter: a heavy blow (Smite, the third staff hit, a Focus Shot, a powder barrel) on a frozen enemy breaks the ice, hits half as hard again and chills everything near. Short-Circuit: an icicle or a bleed on a shocked enemy snaps lightning to the enemies around it. Cinderpop and Rupture: knock back a burning or bleeding enemy (Shield Bash, the third staff hit, Cleansing Palm) and it leaves fire or blood on the floor where it stood."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
   ["Falling", "A player who goes down can be helped up by a friend standing over them. Left too long, they become a ghost. A Monk's Resurrection raises a ghost for nothing. Otherwise the lift brings them back at the next floor for gold: from their own purse first, then shared by the living. If the party cannot pay, they stay a ghost for another floor."],
@@ -1060,8 +1132,11 @@ function celebrate(name: string, mythic: boolean) {
   fanfare(mythic);
   const now = performance.now();
   S.flash = { t0: now, colour: mythic ? "#b06cff" : "#f2b33d" };
-  S.shake = Math.max(S.shake, mythic ? 9 : 6);
+  jolt(mythic ? 9 : 6);
   S.beam = { x: S.x, y: S.y, t0: now, my: mythic };
+  S.fx.push({ kind: "glow", x: S.x, y: S.y, t0: now, life: 1400, r: 6, colour: mythic ? "#b06cff" : "#f2b33d", n: 1 });
+  emit(EMBER, S.x, S.y, 44, mythic ? "#d9b8ff" : "#ffd65a", { speed: 4, up: 4, life: 1.4, ring: 0.4 });
+  emit(SPARK, S.x, S.y, 20, "#fff6d6", { speed: 9, z: 0.5 });
   for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: S.x, y: S.y, t0: now + i * 180, life: 900, r: 2.5 + i * 1.5, colour: mythic ? "#b06cff" : "#f2b33d" });
   const el = $("#fanfare");
   const sparks = Array.from({ length: 28 }, (_, i) => `<i style="--a:${Math.round((i / 28) * 360 + Math.random() * 10)}deg;--d:${Math.round(180 + Math.random() * 260)}px;--t:${Math.round(Math.random() * 250)}ms"></i>`).join("");
@@ -1306,6 +1381,7 @@ function tryRoll() {
   const now = performance.now();
   if (S.menu || !alive() || rollLeft() > 0.03 || now - S.lastRoll < 500 || (myRow()?.[7] ?? 0) & 768) return;
   S.lastRoll = now;
+  emit(DUST, S.x, S.y + 0.3, 6, "#d9cdb8", { z: 0.05 });
   for (const i of [...S.held]) if (i > 0) release(i);
   S.chan = null; S.charge = null;
   // Roll the way you are moving; standing still, roll toward the cursor.
@@ -1371,6 +1447,181 @@ function loop(now: number) {
 
 setInterval(ping, 2000);
 
+// ---------- juice: shake, hitstop, particles, glow, the fallen and the stains they leave ----------
+// Everything here is for the eye only. The server never hears of it and no rule depends on it.
+
+/** Players who ask their system for less motion get no hitstop and a quarter of the shake. */
+const CALM = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** How hard the screen is shaking, 0 to 1. The shake is the square of it, so small knocks stay small and big ones land. */
+let trauma = 0;
+/** The camera's recoil from the last big knock, in tiles. It springs back at once. */
+let kickX = 0, kickY = 0;
+/** Shake the screen. `n` runs from 1 (a nudge) to 10 (a boss falls). `dir` also knocks the camera that way for a moment. */
+function jolt(n: number, dir?: number) {
+  trauma = Math.min(1, Math.max(trauma, n / 10) + 0.03);
+  if (dir !== undefined && !CALM) { kickX += Math.cos(dir) * n * 0.02; kickY += Math.sin(dir) * n * 0.02; }
+}
+
+/** Hitstop: the picture holds still for `ms` on a heavy blow. Never twice in a quarter of a second, so a crowd cannot stutter it. */
+let stopUntil = 0, stopRest = 0, heldNow = 0, heldServer = 0;
+function hitstop(ms: number) {
+  const t = performance.now();
+  if (CALM || t < stopRest) return;
+  stopUntil = t + ms; stopRest = t + ms + 250;
+}
+
+/** Which way each enemy (by number) or player (by id) was last knocked, for the recoil and for where a body slides. */
+const recoil = new Map<number | string, { t0: number; dx: number; dy: number }>();
+
+/** Where the nearest living player to a point is: the best guess at who struck the blow there. */
+function nearestPlayer(x: number, y: number): [number, number] {
+  let best = Math.hypot(S.x - x, S.y - y), at: [number, number] = [S.x, S.y];
+  for (const r of S.snaps.at(-1)?.p.values() ?? []) { if (r[0] === S.me || r[6] !== 0) continue; const d = Math.hypot(r[1] - x, r[2] - y); if (d < best) { best = d; at = [r[1], r[2]]; } }
+  return at;
+}
+/** The last thing the server said about an enemy that is now gone. */
+function lastRow(id: number): ERow | undefined {
+  for (let i = S.snaps.length - 1; i >= 0; i--) { const r = S.snaps[i].e.get(id); if (r) return r; }
+  return undefined;
+}
+
+// Particles. Four kinds, all small squares: sparks and embers are light (drawn in the glow pass), dust and shards are not.
+const SPARK = 0, EMBER = 1, DUST = 2, SHARD = 3;
+interface Part { kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; colour: string }
+const parts: Part[] = [];
+/** Never more than this many at once; past six tenths of it every burst is halved, so four players cannot swamp it. */
+const PART_CAP = 520;
+/** Starting speed, lift, life in seconds and size for each kind. */
+const PART_KIND = [[5, 4, 0.4, 1.5], [0.8, 1.6, 0.9, 1.5], [1.6, 0.3, 0.55, 3], [4, 5, 0.7, 2]];
+/**
+ * Throw `n` particles from a point on the floor. `dir` and `spread` aim them; `ring` starts them on a circle
+ * that far out; `z` is the height they start at.
+ */
+function emit(kind: number, x: number, y: number, n: number, colour: string, o: { speed?: number; up?: number; life?: number; size?: number; z?: number; dir?: number; spread?: number; ring?: number } = {}) {
+  if (parts.length > PART_CAP * 0.6) n = Math.ceil(n / 2);
+  n = Math.min(n, PART_CAP - parts.length);
+  const [speed0, up0, life0, size0] = PART_KIND[kind];
+  const speed = o.speed ?? speed0, up = o.up ?? up0, life = o.life ?? life0, size = o.size ?? size0, ring = o.ring ?? 0;
+  for (let i = 0; i < n; i++) {
+    const a = o.dir !== undefined ? o.dir + (Math.random() - 0.5) * (o.spread ?? 1) : Math.random() * 6.283;
+    const v = speed * (0.4 + Math.random() * 0.8);
+    parts.push({ kind, x: x + Math.cos(a) * ring, y: y + Math.sin(a) * ring, z: o.z ?? 0.3, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.8, vz: up * (0.5 + Math.random()), age: 0, life: life * (0.7 + Math.random() * 0.6), size: size * (0.7 + Math.random() * 0.6), colour });
+  }
+}
+/** Move every particle on by `dt` seconds. Sparks and shards fall and bounce once; embers drift up; dust spreads and stops. */
+function stepParts(dt: number) {
+  let keep = 0;
+  for (const p of parts) {
+    p.age += dt;
+    if (p.age >= p.life) continue;
+    if (p.kind === SPARK || p.kind === SHARD) { p.vz -= 16 * dt; p.z += p.vz * dt; if (p.z < 0) { p.z = 0; p.vz *= -0.35; p.vx *= 0.5; p.vy *= 0.5; } }
+    else if (p.kind === EMBER) { p.z += p.vz * dt; p.vx += (Math.random() - 0.5) * 5 * dt; }
+    else { p.z += p.vz * dt; const drag = Math.exp(-dt * 4); p.vx *= drag; p.vy *= drag; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    parts[keep++] = p;
+  }
+  parts.length = keep;
+}
+/** Draw the particles that give light (in the glow pass) or the ones that do not. */
+function drawParts(light: boolean) {
+  const px = tilePx(), W = canvas.width, H = canvas.height;
+  for (const p of parts) {
+    if ((p.kind <= EMBER) !== light) continue;
+    const k = p.age / p.life;
+    const sx = (p.x - camX) * px + W / 2, sy = (p.y - p.z - camY) * px + H / 2;
+    if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) continue;
+    const s = scale * p.size * (p.kind === DUST ? 0.6 + 1.2 * k : 1 - 0.6 * k);
+    ctx.globalAlpha = p.kind === DUST ? 0.5 * (1 - k) : 1 - k * k;
+    ctx.fillStyle = p.colour;
+    ctx.fillRect(sx - s / 2, sy - s / 2, s, s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Glow: soft light added on top of the picture for fire, lightning, lava, the Aegis and Legendary flashes.
+// Anything may ask for a glow while it draws; they are all painted in one pass at the end of the frame.
+interface Glow { x: number; y: number; r: number; c: string; a: number }
+const glowBuf: Glow[] = [];
+let glowN = 0;
+const GLOW_CAP = 90;
+/** Ask for a glow at a place in the world: `r` tiles wide, colour `c`, strength `a` from 0 to 1. */
+function glow(x: number, y: number, r: number, c: string, a: number) {
+  if (glowN >= GLOW_CAP || a <= 0.01) return;
+  const g = (glowBuf[glowN] ??= { x: 0, y: 0, r: 0, c: "", a: 0 });
+  g.x = x; g.y = y; g.r = r; g.c = c; g.a = a;
+  glowN++;
+}
+/** Paint this frame's glows and the bright particles, adding their light to what is already drawn. */
+function drawBloom() {
+  const px = tilePx(), W = canvas.width, H = canvas.height;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.imageSmoothingEnabled = true;
+  for (let i = 0; i < glowN; i++) {
+    const g = glowBuf[i], r = g.r * px;
+    const sx = (g.x - camX) * px + W / 2, sy = (g.y - camY) * px + H / 2;
+    if (sx < -r || sy < -r || sx > W + r || sy > H + r) continue;
+    ctx.globalAlpha = Math.min(1, g.a);
+    ctx.drawImage(glowSprite(g.c), sx - r, sy - r, r * 2, r * 2);
+  }
+  glowN = 0;
+  ctx.imageSmoothingEnabled = false;
+  drawParts(true);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// The fallen. An enemy that dies folds up where it stood for a moment, and leaves a stain that fades.
+interface Corpse { ty: number; x: number; y: number; t0: number; life: number; flip: boolean; zoom: number; dx: number; dy: number }
+const corpses: Corpse[] = [];
+function drawCorpse(c: Corpse, now: number) {
+  const k = Math.max(0, (now - c.t0) / c.life), art = ENEMY_ART[c.ty];
+  if (k >= 1 || !art?.sprite) return;
+  const px = tilePx(), slide = 1 - (1 - k) * (1 - k);
+  const [sx, sy] = toScreen(c.x + c.dx * 0.6 * slide, c.y + c.dy * 0.6 * slide);
+  const feet = sy + Math.min(0.6, art.r) * px, zoom = art.zoom * c.zoom;
+  const name = art.two ? frame(art.sprite, "idle", 0, 0) : frameOne(art.sprite, 0, 0);
+  shadow(sx, feet, px * (0.3 + art.r * 0.5) * (1 + 0.4 * k));
+  // It flattens and spreads, flashes white as the blow lands, and fades at the end.
+  const squash = Math.max(0.12, 1 - k * k * 0.9);
+  ctx.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+  ctx.save(); ctx.translate(sx, feet); ctx.scale(1 + 0.35 * k, 1);
+  sprite(ctx, name, 0, 0, scale * zoom, c.flip, squash);
+  const white = 0.85 - k * 2.2;
+  if (white > 0) spriteTint(ctx, name, 0, 0, scale * zoom, c.flip, squash, "#ffffff", white);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/** What each kind of enemy leaves on the floor: slime green, bone grey, ash and ember. Anything else is dark red. */
+const STAIN_OF: Record<string, string> = { swampy: "#3f6a2e", tiny_slug: "#3f6a2e", skelet: "#6f6a80", pumpkin_dude: "#5a4a2c", necromancer: "#3d2f5c", ice_zombie: "#5f86a8", tiny_zombie: "#4a5a3a", big_zombie: "#4a5a3a", muddy: "#7a3a16", imp: "#7a2a16", wogol: "#5a2418", chort: "#5a2418", big_demon: "#5a2418", doc: "#3d2f5c" };
+interface Stain { x: number; y: number; r: number; colour: string; t0: number; life: number }
+const stains: Stain[] = [];
+const STAIN_CAP = 70;
+/** Leave a mark on the floor at a place, `r` tiles wide. The oldest goes when there are too many. */
+function stain(x: number, y: number, r: number, colour: string, life = 16000) {
+  if (stains.length >= STAIN_CAP) stains.shift();
+  stains.push({ x, y, r, colour, t0: performance.now(), life });
+}
+/** The stains, under everything that stands on the floor. Each soaks in quickly and fades over its last four seconds. */
+function drawStains(now: number) {
+  const px = tilePx(), W = canvas.width, H = canvas.height;
+  let keep = 0;
+  for (const s of stains) {
+    const age = now - s.t0;
+    if (age >= s.life) continue;
+    stains[keep++] = s;
+    const [x, y] = toScreen(s.x, s.y), r = s.r * px;
+    if (age < 0 || x < -r * 2 || y < -r * 2 || x > W + r * 2 || y > H + r * 2) continue;
+    ctx.globalAlpha = 0.5 * Math.min(1, age / 250) * Math.min(1, (s.life - age) / 4000);
+    ctx.fillStyle = s.colour;
+    ctx.beginPath(); ctx.ellipse(x, y, r * Math.min(1, 0.5 + age / 500), r * 0.55 * Math.min(1, 0.5 + age / 500), 0, 0, 7); ctx.fill();
+    for (let i = 0; i < 3; i++) { const an = s.t0 * 0.013 + i * 2.1; ctx.fillRect(Math.round(x + Math.cos(an) * r * 1.25) - scale, Math.round(y + Math.sin(an) * r * 0.75) - scale, scale * 2, scale * 2); }
+  }
+  stains.length = keep;
+  ctx.globalAlpha = 1;
+}
+
 // ---------- drawing ----------
 
 /** Rows for a moment in the past, blended between the two snapshots around it. */
@@ -1391,7 +1642,9 @@ function draw(now: number, dt: number) {
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
   if (!S.snaps.length) { ctx.fillStyle = VOID; ctx.fillRect(0, 0, W, H); return; }
-  const sNow = serverNow();
+  let sNow = serverNow();
+  // Hitstop: for a few hundredths of a second after a heavy blow the picture holds still. You can still move.
+  if (performance.now() < stopUntil) { now = heldNow; sNow = heldServer; dt = 0; } else { heldNow = now; heldServer = sNow; }
   const { a, b, k } = blend(sNow - INTERP_MS, now);
   const meRow = b.p.get(S.me);
   const ghost = meRow?.[6] === 2;
@@ -1423,8 +1676,12 @@ function draw(now: number, dt: number) {
   const tx = (watch?.x ?? S.x) + lean[0], ty = (watch?.y ?? S.y) + lean[1];
   const ease = 1 - Math.exp(-dt * 12);
   if (Math.hypot(tx - camX, ty - camY) > 12) { camX = tx; camY = ty; } else { camX += (tx - camX) * ease; camY += (ty - camY) * ease; }
-  S.shake *= Math.exp(-dt * 14);
-  const shx = (Math.random() - 0.5) * S.shake * scale, shy = (Math.random() - 0.5) * S.shake * scale;
+  // Shake: smooth and quick, as strong as the square of the trauma, plus the camera's recoil springing back.
+  trauma = Math.max(0, trauma - dt * 1.8);
+  const amp = trauma * trauma * 5 * scale * (CALM ? 0.25 : 1);
+  const spring = Math.exp(-dt * 16); kickX *= spring; kickY *= spring;
+  const shx = amp * (Math.sin(now * 0.083) + Math.sin(now * 0.127 + 1.7)) * 0.5 + kickX * px;
+  const shy = amp * (Math.sin(now * 0.097 + 0.6) + Math.sin(now * 0.143 + 2.9)) * 0.5 + kickY * px;
 
   ctx.fillStyle = VOID;
   ctx.fillRect(0, 0, W, H);
@@ -1433,6 +1690,9 @@ function draw(now: number, dt: number) {
 
   // The floor, copied from the painting made when it loaded.
   ctx.drawImage(S.map!, camX * T - W / 2 / scale, camY * T - H / 2 / scale, W / scale, H / scale, 0, 0, W, H);
+
+  // What fights leave on the floor: stains and scorch marks, fading.
+  drawStains(now);
 
   // Fog over rooms and corridors nobody has seen.
   ctx.fillStyle = VOID;
@@ -1477,12 +1737,18 @@ function draw(now: number, dt: number) {
     things.push({ y, draw: () => drawEnemy(rb, ra, x, y, now) });
   }
   for (const p of players) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
+  // The fallen, collapsing where they died, and everything in flight, each in its place from back to front.
+  for (let i = corpses.length - 1; i >= 0; i--) if (now - corpses[i].t0 >= corpses[i].life) corpses.splice(i, 1);
+  for (const c of corpses) things.push({ y: c.y - 0.05, draw: () => drawCorpse(c, now) });
+  for (const at of flyShots(f, sNow)) things.push({ y: at.y + 0.3, draw: () => drawShot(at, sNow) });
   things.sort((m, n) => m.y - n.y);
   for (const t of things) t.draw();
 
   for (const p of players) if (p.row[6] === 0) drawHeld(p, now);
-  drawShots(f, sNow);
+  stepParts(dt);
+  drawParts(false);
   drawFx(now);
+  drawBloom();
   ctx.restore();
   // Darkness: only what is close to you can be seen.
   if (S.fight?.m === "dark" && watch && roomAt(f, watch.x, watch.y) === S.fight.room) {
@@ -1687,7 +1953,7 @@ function drawSlots(x: number, y: number, now: number) {
   if (spin && !spin.said && since >= REEL_STOP[2]) {
     spin.said = true;
     if (spin.text) toast(spin.text);
-    if (spin.win === "none") sfx("die", 0.4, 0.6); else { sfx("loot", spin.win === "jackpot" ? 1 : 0.7, spin.win === "jackpot" ? 0.6 : 1.1); if (spin.win === "jackpot") { S.flash = { t0: now, colour: "#f2b33d" }; S.shake = 6; } }
+    if (spin.win === "none") sfx("die", 0.4, 0.6); else { sfx("loot", spin.win === "jackpot" ? 1 : 0.7, spin.win === "jackpot" ? 0.6 : 1.1); if (spin.win === "jackpot") { S.flash = { t0: now, colour: "#f2b33d" }; jolt(6); } }
   }
 }
 
@@ -1799,15 +2065,26 @@ function drawZones(sNow: number, now: number) {
     if (left <= 0) { S.zones.delete(id); continue; }
     // A zone that follows its owner is drawn where that player is on this screen.
     const who = z.f ? (z.f === S.me ? { x: S.x, y: S.y } : (() => { const row = S.snaps.at(-1)?.p.get(z.f); return row ? { x: row[1], y: row[2] } : null; })()) : null;
-    const [zx, zy] = toScreen(who ? who.x : z.x, who ? who.y : z.y);
+    const wx = who ? who.x : z.x, wy = who ? who.y : z.y;
+    const [zx, zy] = toScreen(wx, wy);
     const circle = (r: number) => { ctx.beginPath(); ctx.arc(zx, zy, r * px, 0, 7); };
     if (z.kd === "aegis") {
       circle(z.r); ctx.fillStyle = "rgba(150, 205, 255, 0.20)"; ctx.fill();
       ctx.lineWidth = scale * 1.5; ctx.strokeStyle = `rgba(235, 247, 255, ${0.5 + 0.4 * Math.sin(now / 90)})`; ctx.stroke();
+      glow(wx, wy, z.r * 1.35, "#8ec8ff", 0.3 + 0.08 * Math.sin(now / 90));
     } else if (z.kd === "sanctuary") {
       const pulse = z.pulse ? Math.max(0, 1 - (now - z.pulse) / 400) : 0;
+      if (pulse > 0) glow(wx, wy, z.r * 1.3, "#8ff0a0", 0.5 * pulse);
       circle(z.r); ctx.fillStyle = `rgba(123, 224, 138, ${0.14 + 0.25 * pulse})`; ctx.fill();
       ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#c8f7c0"; ctx.setLineDash([scale * 4, scale * 3]); ctx.lineDashOffset = now / 80; ctx.stroke(); ctx.setLineDash([]);
+    } else if (z.kd === "caltrops" && z.v === 1) {
+      // Rupture: blood on the floor, spreading from where the enemy stood.
+      const grow = Math.min(1, 0.3 + (1 - left) * 6);
+      ctx.save(); ctx.translate(zx, zy); ctx.scale(1, 0.62);
+      ctx.beginPath(); ctx.arc(0, 0, z.r * px * grow, 0, 7); ctx.fillStyle = `rgba(150, 20, 40, ${0.6 * Math.min(1, left * 4)})`; ctx.fill();
+      ctx.lineWidth = scale; ctx.strokeStyle = `rgba(255, 96, 116, ${0.7 * Math.min(1, left * 4)})`; ctx.stroke();
+      ctx.beginPath(); ctx.arc(-z.r * px * 0.25, -z.r * px * 0.2, z.r * px * 0.3 * grow, 0, 7); ctx.fillStyle = "rgba(210, 50, 70, 0.4)"; ctx.fill();
+      ctx.restore();
     } else if (z.kd === "caltrops") {
       circle(z.r); ctx.fillStyle = "rgba(200, 200, 215, 0.12)"; ctx.fill();
       for (let i = 0; i < 9; i++) { const an = i * 2.4, d = z.r * (0.25 + (i % 3) * 0.28); ctx.fillStyle = "#d8d8e6"; ctx.fillRect(zx + Math.cos(an) * d * px - scale, zy + Math.sin(an) * d * px - scale, scale * 2, scale * 2); }
@@ -1815,6 +2092,8 @@ function drawZones(sNow: number, now: number) {
       circle(z.r); ctx.fillStyle = `rgba(255, 150, 40, ${0.38 + 0.08 * Math.sin(now / 120)})`; ctx.fill();
       circle(z.r * 0.6); ctx.fillStyle = "rgba(255, 224, 110, 0.45)"; ctx.fill();
       ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#ffcf6a"; circle(z.r); ctx.stroke();
+      glow(wx, wy, z.r * 1.5, "#ff8a2e", 0.42 + 0.08 * Math.sin(now / 120));
+      if (Math.random() < 0.12 * z.r) { const an = Math.random() * 6.283, d = Math.random() * z.r * 0.9; emit(EMBER, wx + Math.cos(an) * d, wy + Math.sin(an) * d, 1, "#ffc04a", { z: 0.1 }); }
       for (let i = 0; i < 10; i++) {
         const u = (now / 700 + i * 0.37) % 1, an = i * 2.399, d = z.r * (0.15 + 0.75 * ((i * 53) % 10) / 10) * px;
         const size = scale * (1.5 + 2.5 * Math.sin(u * Math.PI));
@@ -1841,7 +2120,11 @@ function drawTelegraphs(sNow: number, now: number) {
     const prog = (sNow + S.rtt / 2 - t.ms0) / (t.dur * 1000);
     if (prog >= 1) {
       if (t.s !== "portal") S.fx.push({ kind: "ring", x: t.s === "line" ? t.x + (Math.cos(t.a) * t.l) / 2 : t.x, y: t.s === "line" ? t.y + (Math.sin(t.a) * t.l) / 2 : t.y, t0: now, life: 220, r: t.s === "circle" ? t.r : 1.2, colour: "#ff5a3c" });
-      if (t.r > 3 || t.w > 1.5) S.shake = Math.max(S.shake, 4);
+      // A big one lands with dust thrown up round its edge; a boss's slam holds the picture for a beat.
+      const big = t.s === "circle" && t.r >= 4.5, near = Math.hypot(t.x - S.x, t.y - S.y) < (t.r || 3) + 6;
+      if (t.s === "circle" && t.r >= 2.5) emit(DUST, t.x, t.y + 0.2, big ? 22 : 10, "#d9cdb8", { ring: t.r * 0.85, speed: 2.5, z: 0.1, size: 4, life: 0.7 });
+      if (t.r > 3 || t.w > 1.5) jolt(big ? 8 : 4);
+      if (big && near) { hitstop(55); S.fx.push({ kind: "glow", x: t.x, y: t.y, t0: now, life: 260, r: t.r, colour: "#ff6a4a", n: 0.5 }); }
       S.tgs.delete(id);
       continue;
     }
@@ -1888,7 +2171,9 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
 
 function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: number) {
   const px = tilePx();
-  const [sx, sy] = toScreen(x, y);
+  // Struck: knocked a little way along the blow, and straight back.
+  const rc = recoil.get(rb[0]), rk = rc ? Math.max(0, 1 - (now - rc.t0) / 130) : 0;
+  const [sx, sy] = toScreen(x + (rc ? rc.dx * 0.24 * rk * rk : 0), y + (rc ? rc.dy * 0.24 * rk * rk : 0));
   if (rb[1] === RIFT_TYPE) return drawRift(sx, sy + 0.4 * px, rb[4], now);
   if (rb[1] === BARREL_TYPE || rb[1] === FROST_BARREL_TYPE) return drawBarrel(sx, sy + 0.4 * px, rb[1] === FROST_BARREL_TYPE, now);
   const base = ENEMY_ART[rb[1]], state = rb[5], st = rb[7];
@@ -1909,6 +2194,9 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   // With more than one, the colours take turns.
   const washes = [[1, "#7be05a"], [2, "#ff3b52"], [4, "#ff9a2e"], [8, "#7fd0ff"], [2048, "#9a8f80"]].filter(([bit]) => st & (bit as number));
   if (washes.length) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, washes[Math.floor(now / 320) % washes.length][1] as string, 0.3 + 0.1 * Math.sin(now / 110));
+  // Burning and shocked enemies light the floor around them.
+  if (st & 4) { glow(x, y - 0.2, 0.95, "#ff9a2e", 0.3); if (Math.random() < 0.06) emit(EMBER, x, y, 1, "#ffc04a", { z: 0.5 }); }
+  if (st & 32) glow(x, y - 0.3, 0.85, "#b89cff", 0.22 + 0.14 * Math.sin(now / 40 + rb[0]));
   // Crippled: a snare round its feet.
   if (st & 2048) { ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.45, px * 0.18, 0, 0, 7); ctx.strokeStyle = "#5c4a33"; ctx.lineWidth = scale * 2.5; ctx.setLineDash([scale * 2, scale * 2]); ctx.stroke(); ctx.setLineDash([]); }
   // A quick one of its kind is washed yellow and trails a streak.
@@ -1982,7 +2270,9 @@ function drawGhost(p: Drawn, now: number) {
 
 function drawPlayer(p: Drawn, now: number) {
   const px = tilePx();
-  const [sx, sy] = toScreen(p.x, p.y);
+  // Hurt: rocked back from the blow for a moment.
+  const hk = recoil.get(p.id), hr = hk ? Math.max(0, 1 - (now - hk.t0) / 150) : 0;
+  const [sx, sy] = toScreen(p.x + (hk ? hk.dx * 0.2 * hr * hr : 0), p.y + (hk ? hk.dy * 0.2 * hr * hr : 0));
   // Orbiting Hoard: three coins circling.
   if ((S.orbits.get(p.id) ?? 0) > now) for (let i = 0; i < 3; i++) { const an = now / 160 + i * 2.094; sprite(ctx, `coin_anim_f${Math.floor(now / 100 + i) % 4}`, sx + Math.cos(an) * px * 1.5, sy + Math.sin(an) * px * 0.8, scale * 1.2); }
   const feet = sy + 0.4 * px;
@@ -2068,6 +2358,10 @@ function drawHeld(p: Drawn, now: number) {
       ctx.fillStyle = `rgba(255, ${Math.round(220 - 130 * u)}, 60, ${0.85 * (1 - u * 0.7)})`;
       ctx.fillRect(sx + Math.cos(an) * d - size / 2, sy + Math.sin(an) * d - size / 2, size, size);
     }
+    // The fire lights the floor along its length and throws embers.
+    const reach = FLAME.range * (S.areas.get(p.id) ?? 1) * (S.jets.has(p.id) ? POWER.dragonBreath.range : 1), ca = Math.cos(p.aim), sa = Math.sin(p.aim);
+    for (let i = 1; i <= 3; i++) glow(p.x + ca * reach * (i / 3.4), p.y - 0.1 + sa * reach * (i / 3.4), 0.7 + 0.5 * i, "#ff8a2e", 0.3);
+    if (Math.random() < 0.5) { const u = 0.3 + Math.random() * 0.7; emit(EMBER, p.x + ca * reach * u, p.y + sa * reach * u, 1, "#ffc04a", { dir: p.aim, spread: 0.8, speed: 2, z: 0.4 }); }
   }
   if (chan & 2) {
     // For yourself the beam follows your aim at once; its length is the server's.
@@ -2101,6 +2395,11 @@ function drawHeld(p: Drawn, now: number) {
     // Where it lands, a small burst.
     const [ex, ey] = pts[steps];
     ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(ex, ey, scale * (2 + Math.abs(jit(1, 3)) * 2), 0, 7); ctx.fill();
+    // The bolt glows along its length, brightest where it lands, and spits sparks there.
+    const tiles = len / px, ca = Math.cos(p.aim), sa = Math.sin(p.aim), flick = 0.2 + 0.08 * Math.abs(jit(2, 4));
+    for (let d = 1; d < tiles; d += 1.7) glow(p.x + ca * d, p.y - 0.1 + sa * d, 0.75, "#a98cff", flick);
+    glow(p.x + ca * tiles, p.y - 0.1 + sa * tiles, 1.1, "#d9c8ff", 0.4);
+    if (Math.random() < 0.4) emit(SPARK, p.x + ca * tiles, p.y - 0.1 + sa * tiles, 1, "#e6dcff", { speed: 5, z: 0.3 });
   }
   if (p.mine && S.charge) {
     const ch = Math.min(1, (now - S.charge.t0) / (focusSecs() * 1000));
@@ -2112,22 +2411,34 @@ function drawHeld(p: Drawn, now: number) {
 }
 
 /** Arrows and icicles in flight. */
-function drawShots(f: Floor, sNow: number) {
-  const px = tilePx();
+function flyShots(f: Floor, sNow: number): ShotAt[] {
+  const out: ShotAt[] = [];
   S.shots = S.shots.filter((s) => {
     const t = (sNow - s.ms0) / 1000;
     const speed = Math.hypot(s.vx, s.vy);
     const x = s.x + s.vx * t, y = s.y + s.vy * t;
     // Gone at the end of its reach or at a wall; our own, also if the server never claimed it.
     if (speed * t > s.range || blocked(f, S.locked, x, y) || (s.mine && !s.id && t > 1.5)) return false;
-    if (t < 0) return true;
-    const [sx, sy] = toScreen(x, y);
+    if (t >= 0) out.push({ s, x, y });
+    return true;
+  });
+  return out;
+}
+
+/** One arrow, icicle, wave or thrown shield, with its shadow on the floor under it. */
+function drawShot(at: ShotAt, sNow: number) {
+  const px = tilePx(), s = at.s;
+  {
+    const [sx, sy] = toScreen(at.x, at.y);
     const an = Math.atan2(s.vy, s.vx);
+    // It flies at about waist height: its shadow lies on the floor below it.
+    if (s.kd !== "focus") shadow(sx, sy + px * 0.5, px * (s.kd === "wave" || s.kd === "shield" ? 0.42 : 0.2));
+    if (s.kd === "icicle") glow(at.x, at.y, 0.55, s.tint || "#a9e4ff", 0.35);
+    else if (s.kd === "wave" || s.kd === "focus") glow(at.x, at.y, 1.1, s.tint || "#fff0aa", 0.45);
     // A shot from a Legendary weapon trails the weapon's colour and glows.
     if (s.tint && s.kd !== "shield") {
-      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, px * 0.7);
-      g.addColorStop(0, s.tint); g.addColorStop(1, "transparent");
-      ctx.globalAlpha = 0.7; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, px * 0.7, 0, 7); ctx.fill();
+      glow(at.x, at.y, 0.9, s.tint, 0.7);
+      ctx.globalAlpha = 0.7;
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 1.6, sy - Math.sin(an) * px * 1.6);
       ctx.lineWidth = scale * 2.5; ctx.strokeStyle = s.tint; ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt"; ctx.globalAlpha = 1;
     }
@@ -2156,8 +2467,7 @@ function drawShots(f: Floor, sNow: number) {
       if (s.kd === "venom") { ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - Math.cos(an) * px * 0.9, sy - Math.sin(an) * px * 0.9); ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(143, 224, 122, 0.8)"; ctx.stroke(); }
       spriteTurned(ctx, "weapon_arrow", sx, sy, scale * 0.8, an + Math.PI / 2, 10);
     }
-    return true;
-  });
+  }
 }
 
 function label(text: string, x: number, y: number, colour: string, size = 1) {
@@ -2197,6 +2507,7 @@ function drawFx(now: number) {
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * Math.min(1, 0.3 + k * 1.6), e.a! - e.half!, e.a! + e.half!);
       ctx.lineWidth = px * 0.4 * (1 - k); ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * (1 - k)})`; ctx.stroke();
     } else if (e.kind === "pillar") {
+      glow(e.x, e.y - 1, e.r! * 2.6, `rgb(${e.colour})`, 0.6 * (1 - k));
       // A column of light rising from the floor.
       const w = e.r! * px * (1 - 0.5 * k), h = px * 9;
       const g = ctx.createLinearGradient(0, y, 0, y - h);
@@ -2228,7 +2539,10 @@ function drawFx(now: number) {
         for (let i = 1; i < 4; i++) ctx.lineTo(x + ((ex - x) * i) / 4 + Math.sin(i * 7 + e.t0) * px * 0.25, y + ((ey - y) * i) / 4 + Math.cos(i * 5 + e.t0) * px * 0.25);
         ctx.lineTo(ex, ey); ctx.stroke();
       }
+    } else if (e.kind === "glow") {
+      if (k >= 0) glow(e.x, e.y, e.r! * (0.75 + 0.25 * k), e.colour!, (e.n ?? 0.8) * (1 - k));
     } else if (e.kind === "bolt") {
+      glow(e.x, e.y - 1.5, 2.2, "#ffe58a", 0.7 * (1 - k));
       ctx.fillStyle = `rgba(255, 236, 150, ${1 - k})`; ctx.fillRect(x - scale * 2, y - px * 6, scale * 4, px * 6);
       ctx.beginPath(); ctx.arc(x, y, px * (0.4 + k), 0, 7); ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * (1 - k)})`; ctx.fill();
     }
@@ -2373,6 +2687,10 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     const left = i === 0 ? 0 : cdLeft(k);
     const active = S.chan === k || S.charge?.k === k;
     el.style.setProperty("--cd", String(Math.min(1, left / def.cd)));
+    // The moment an ability comes back, its button pops.
+    const was = el.dataset.busy === "1", busy = left > 0.05;
+    if (was && !busy) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+    if (was !== busy) el.dataset.busy = busy ? "1" : "0";
     el.classList.toggle("short", you.mana < (def.how === "hold" ? 4 : def.mana));
     el.classList.toggle("active", active);
     el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
@@ -2500,6 +2818,7 @@ function start() {
 
 // For the automated checks in scripts and for poking at a live game from the console.
 (window as any).tower = S;
+(window as any).towerJuice = { parts, corpses, stains, state: () => ({ trauma, stopUntil, glows: glowN }) };
 (window as any).towerView = () => ({ scale, camX, camY });
 
 start();
