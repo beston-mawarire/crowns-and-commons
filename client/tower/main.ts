@@ -4,11 +4,11 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
-import { punch, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { punch, strike, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -71,6 +71,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "swampy", r: 0.42, zoom: 1.05, two: false, tint: "#ffd23a" },
   { sprite: "masked_orc", r: 0.85, zoom: 2.2, two: true, tint: "#5d8fd6" },
 ];
+/** Jumps under way: where the jumper took off, where it will land, and when it leaves the ground and lands (browser time). */
+const jumps = new Map<number, { x0: number; y0: number; x1: number; y1: number; up: number; land: number }>();
 /** Colours of what enemies shoot: bolt, orb, shard. */
 const BOLT_COLOUR = ["#ffb04a", "#c58bff", "#ffe14a"];
 /** The place of a rift in the list of enemy kinds. */
@@ -132,6 +134,7 @@ const S = {
   bolts: [] as number[][],
   boltsAt: 0,
   dark: false,
+  devUsed: false,
   /** This floor's event: its kind, 0 waiting / 1 under way / 2 done, the challenge's wave, the seconds a circle has been held. */
   event: { kind: "", st: 0, wave: 0, held: 0, hp: 0, lost: 0 },
   code: "",
@@ -442,6 +445,7 @@ function loadFloor(m: any) {
   send({ t: "sync" });
   show("game");
   $("#floorname").textContent = `Floor ${m.no} of ${m.last}`;
+  S.devUsed = !!m.dev;
   banner(S.floor.boss ? `Floor ${m.no}: the boss` : `Floor ${m.no}`);
   if (S.floor.open) toast(S.floor.boss ? "Find the boss's hall. Press M for the map." : `${GOAL_TEXT[S.goal.kind]?.[0] ?? "Find the way out"}. Press M for the map.`);
 }
@@ -538,6 +542,10 @@ function onSnapshot(m: any) {
       if (ev.st === 1 && waves && ev.wave !== was.wave) { banner(ev.kind === "ring" && ev.wave === 1 ? "Stay inside the ring" : `Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
       else if (ev.st === 1 && was.st === 0) { banner(ev.kind === "crystal" ? "Guard the crystal" : "Hold the circle"); sfx("door", 0.7); }
       else if (ev.st === 2 && was.st !== 2) { banner(ev.lost ? "The crystal is broken" : ev.kind === "cursed" ? "Cursed: you take more damage on this floor" : waves ? "Challenge won" : ev.kind === "crystal" ? "The crystal held" : "The circle is held"); }
+    } else if (ev.k === "jump") {
+      const t = performance.now();
+      jumps.set(ev.e, { x0: 0, y0: 0, x1: ev.x, y1: ev.y, up: t + (ev.d - LEAP.air) * 1000, land: t + ev.d * 1000 });
+      synth("blink", 0.2);
     } else if (ev.k === "boltx") { emit(SPARK, ev.x, ev.y, 5, BOLT_COLOUR[ev.c] ?? "#fff", { z: 0.5, speed: 3 }); }
     else if (ev.k === "leap") { emit(DUST, ev.x, ev.y, 10, "#cdbfa8", { z: 0.1, speed: 3 }); if (Math.hypot(ev.x - S.x, ev.y - S.y) < 6) jolt(3, 0); }
     else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
@@ -680,7 +688,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.c === 3) emit(SPARK, ev.x, ev.y, 2, "#ff5a6e", { dir, spread: 1.2, z: 0.5, speed: 3 });
     else emit(SPARK, ev.x, ev.y, 3, "#fff1c4", { dir, spread: 1.6, z: 0.6 });
     S.fx.push({ kind: "num", x: ev.x + (Math.random() - 0.5) * 0.5, y: ev.y - 0.6, t0: now, life: 700, text: String(ev.n), colour: TINTS[ev.c] ?? "#fff", big: ev.c === 1 });
-    if (ev.c === 0) sfx("hit", 0.35, 1.1);
+    if (ev.w !== undefined && ev.c !== 1) strike(ev.w, !!ev.big, Math.hypot(ev.x - S.x, ev.y - S.y) < 9 ? 0.5 : 0.22);
   } else if (ev.k === "barrel") {
     const colour = ev.f ? "#7cc4ff" : "#ff8a3c";
     for (let i = 0; i < 3; i++) S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now + i * 70, life: 380, r: ev.r * (0.5 + i * 0.25), colour });
@@ -826,6 +834,7 @@ addEventListener("keydown", (e) => {
   else if (k === "2") send({ t: "pot", k: "mp" });
   else if (k === "f") interact();
   else if (k === "g") special();
+  else if (k === "`" || k === "~") openDev();
   else if (k === "i") openBag(!S.bag);
   else if (k === "l") openPick(!(S.picking && S.pickLevel), true);
   else if (k === "t") { if (S.floor?.open) send({ t: "recall" }); }
@@ -1835,8 +1844,20 @@ function draw(now: number, dt: number) {
     const ra = a.e.get(id);
     if (!ra && k < 1) continue;
     const jump = !!ra && Math.hypot(rb[2] - ra[2], rb[3] - ra[3]) > 3;
-    const x = ra && !jump ? ra[2] + (rb[2] - ra[2]) * k : rb[2], y = ra && !jump ? ra[3] + (rb[3] - ra[3]) * k : rb[3];
-    things.push({ y, draw: () => drawEnemy(rb, ra, x, y, now) });
+    let x = ra && !jump ? ra[2] + (rb[2] - ra[2]) * k : rb[2], y = ra && !jump ? ra[3] + (rb[3] - ra[3]) * k : rb[3];
+    // A jumper in the air: for the last moments before it lands it flies in an arc from where it crouched to its circle.
+    const jp = jumps.get(id);
+    let lift = 0;
+    if (jp) {
+      // Stunned, frozen or otherwise stopped before it left the ground: no jump.
+      if (now > jp.land + 150 || (rb[5] !== 1 && now < jp.land - 60)) jumps.delete(id);
+      else if (now >= jp.up) {
+        const part = Math.min(1, (now - jp.up) / (jp.land - jp.up)), ease = part * part * (3 - 2 * part);
+        x = jp.x0 + (jp.x1 - jp.x0) * ease; y = jp.y0 + (jp.y1 - jp.y0) * ease; lift = Math.sin(Math.PI * part) * 1.8;
+      } else { jp.x0 = x; jp.y0 = y; }
+    }
+    const air = lift;
+    things.push({ y, draw: () => { if (air > 0.05) shadow(...toScreen(x, y + 0.4), tilePx() * 0.35); drawEnemy(rb, ra, x, y - air, now); } });
   }
   for (const p of players) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
   // The fallen, collapsing where they died, and everything in flight, each in its place from back to front.
@@ -1863,8 +1884,8 @@ function draw(now: number, dt: number) {
     glow(bx, by - 0.5, big ? 1.5 : 1, colour, 0.55);
   }
   // The tower is dim, so that fire, lightning and anything else that glows lights the ground around it. Each player carries a little light.
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(10, 6, 22, 0.3)"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore();
-  for (const p of players) if (p.row[6] !== 2) glow(p.x, p.y - 0.4, 3.2, "#ffd9a0", 0.26);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "rgba(10, 6, 22, 0.2)"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore();
+  for (const p of players) if (p.row[6] !== 2) glow(p.x, p.y - 0.4, 2.6, "#ffd9a0", 0.12);
   drawBloom();
   ctx.restore();
   // Darkness: only what is close to you can be seen.
@@ -1941,6 +1962,37 @@ function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod 
   if (mod && kind) spark(x + r * 0.75, y - r * 0.75, r * 0.42);
 }
 
+/**
+ * The developer console (the ` key): jump to a floor, put down a chest, call up an enemy, and so on. For testing.
+ * A run it was used on says "(dev)" beside its floor number.
+ */
+function openDev() {
+  let el = document.querySelector<HTMLElement>("#dev");
+  if (el) { el.hidden = !el.hidden; return; }
+  el = document.createElement("div");
+  el.id = "dev";
+  const opt = (list: string[]) => list.map((x) => `<option>${x}</option>`).join("");
+  el.innerHTML = `<h3>Developer console <button data-x>×</button></h3>
+    <label>Floor <select data-a="floor">${opt(Array.from({ length: S.lastFloor }, (_, i) => String(i + 1)))}</select><button data-c="floor">Go</button></label>
+    <label>Level <select data-a="lvl">${opt(["1", "2", "3"])}</select><button data-c="lvl">Go to its first floor</button></label>
+    <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
+    <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
+    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest"])}</select><button data-c="at">Go</button></label>
+    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button></p>
+    <small>Press \` to close. Anyone in the room can use this.</small>`;
+  $("#game").append(el);
+  el.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest("button");
+    if (!b) return;
+    if (b.dataset.x !== undefined) { el!.hidden = true; return; }
+    const cmd = b.dataset.c!, pickEl = el!.querySelector<HTMLSelectElement>(`select[data-a="${cmd}"]`);
+    if (cmd === "lvl") send({ t: "devcmd", cmd: "floor", arg: String((+pickEl!.value - 1) * (S.lastFloor === 9 ? 3 : 5) + 1) });
+    else send({ t: "devcmd", cmd, arg: pickEl?.value ?? "" });
+    S.devUsed = true;
+    b.blur();
+  });
+}
+
 /** What each class's knack is called on its chip (see KNACK in the rules). */
 const KNACK_NAME: Record<ClassId, string> = { ranger: "Quick shots", monk: "Fleet", crusader: "Braced", wizard: "Next hit +50%" };
 /** What each kind of floor goal is called: the order given at the start, and one of its three things. */
@@ -2013,7 +2065,7 @@ function drawGoals(f: Floor, now: number) {
   if (!f.open) return;
   const px = tilePx();
   const v = f.open.vault;
-  if (v && !S.vaultDone) {
+  if (v) {
     // A champion's vault: a ring of red runes where the champion waits.
     const [x, y] = toScreen(v.x, v.y);
     if (x > -px * 4 && y > -px * 4 && x < canvas.width + px * 4 && y < canvas.height + px * 4) {
@@ -2022,11 +2074,13 @@ function drawGoals(f: Floor, now: number) {
       ctx.beginPath(); ctx.arc(0, 0, px * 2.6, 0, 7); ctx.stroke(); ctx.setLineDash([]);
       ctx.restore();
       // Four braziers burning red stand round the ring.
-      for (const [ox, oy] of [[-3, -1.6], [3, -1.6], [-3, 1.6], [3, 1.6]]) brazier(v.x + ox, v.y + oy, "#ff5a3c", now);
+      // They stay when the champion is dead, burning low and pale.
+      for (const [ox, oy] of [[-3, -1.6], [3, -1.6], [-3, 1.6], [3, 1.6]]) brazier(v.x + ox, v.y + oy, S.vaultDone ? "#9a8f80" : "#ff5a3c", now);
     }
   }
   const site = f.open.event;
-  if (site && S.event.st !== 2) {
+  // An event's stones, posts and plinth stay where they are once it is over.
+  if (site) {
     const [x, y] = toScreen(site.x, site.y);
     if (x > -px * 6 && y > -px * 6 && x < canvas.width + px * 6 && y < canvas.height + px * 6) {
       if (site.kind === "ring") {
@@ -3098,7 +3152,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
   const spent = Math.max(0, (serverNow() - S.fl0) / 1000);
-  $("#floorname").textContent = `Floor ${S.floorNo} of ${S.lastFloor}${you.curse ? " (cursed)" : ""}`;
+  $("#floorname").textContent = `Floor ${S.floorNo} of ${S.lastFloor}${you.curse ? " (cursed)" : ""}${S.devUsed ? " (dev)" : ""}`;
   $("#par").textContent = S.par && S.fl0 ? `${clock(spent)} of ${clock(S.par)} par` : "";
   $("#par").classList.toggle("late", spent > S.par);
   if (S.talking && !nearQuest()) openQuest(false);

@@ -189,3 +189,37 @@ export function punch(volume = 0.9) {
   noise.buffer = buf; band.type = "bandpass"; band.frequency.value = 2400; band.Q.value = 0.8; noiseGain.gain.value = 0.5;
   noise.connect(band).connect(noiseGain).connect(out); noise.start(now);
 }
+
+const lastStrike = [0, 0, 0, 0];
+/**
+ * A hit landing, by what struck: 0 a Crusader's blade (a ring of steel), 1 a Monk's staff (a wooden knock), 2 a
+ * Ranger's arrow (a snap and a thud), 3 a Wizard's spell (a glassy chime). `big` blows (a Smite, a Focus Shot) sit lower
+ * and last longer. Each kind sounds at most once every 45 milliseconds.
+ */
+export function strike(kind: number, big = false, volume = 0.5) {
+  if (!ctx || muted || kind < 0 || kind > 3) return;
+  const now = ctx.currentTime;
+  if (now - lastStrike[kind] < 0.045) return;
+  lastStrike[kind] = now;
+  const out = ctx.createGain();
+  out.gain.value = volume * loud.sound;
+  out.connect(ctx.destination);
+  const low = big ? 0.7 : 1, long = big ? 1.5 : 1, wob = 0.94 + Math.random() * 0.12;
+  const tone = (type: OscillatorType, f0: number, f1: number, secs: number, level: number) => {
+    const o = ctx!.createOscillator(), g = ctx!.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0 * low * wob, now); o.frequency.exponentialRampToValueAtTime(f1 * low * wob, now + secs * long);
+    g.gain.setValueAtTime(level, now); g.gain.exponentialRampToValueAtTime(0.001, now + secs * long);
+    o.connect(g).connect(out); o.start(now); o.stop(now + secs * long + 0.02);
+  };
+  const hiss = (type: BiquadFilterType, freq: number, secs: number, level: number) => {
+    const len = Math.floor(ctx!.sampleRate * secs), buf = ctx!.createBuffer(1, len, ctx!.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+    const n = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
+    n.buffer = buf; f.type = type; f.frequency.value = freq * low; g.gain.value = level;
+    n.connect(f).connect(g).connect(out); n.start(now);
+  };
+  if (kind === 0) { hiss("highpass", 3200, 0.07, 0.5); tone("triangle", 2100, 1500, 0.16, 0.22); tone("sine", 240, 90, 0.08, 0.5); }
+  else if (kind === 1) { tone("sine", 330, 140, 0.09, 0.8); tone("square", 520, 260, 0.03, 0.12); hiss("lowpass", 900, 0.05, 0.4); }
+  else if (kind === 2) { hiss("bandpass", 1500, 0.04, 0.7); tone("sine", 260, 110, 0.1, 0.6); }
+  else { tone("sine", 1320, 990, 0.14, 0.3); tone("sine", 1980, 1760, 0.1, 0.18); hiss("highpass", 5000, 0.05, 0.25); }
+}

@@ -375,8 +375,17 @@ button.lootcard:hover .choose { background: #ffd062; }
 .purse .lvl { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #1b84e6; color: #fff; font-size: 14px; }
 .purse .lvl b { color: #fff; }
 /* What the lift is waiting for: under the corner map. */
-#objectives { position: absolute; top: 204px; right: 16px; width: 256px; box-sizing: border-box; background: rgba(244, 233, 208, .72); border-radius: 10px; padding: 8px 12px; pointer-events: none; color: var(--ink); font: 600 15px/1.35 "Baloo 2", sans-serif; }
+#objectives { position: absolute; top: 204px; right: 16px; width: 256px; box-sizing: border-box; background: rgba(24, 16, 36, .78); border-radius: 10px; padding: 8px 12px; pointer-events: none; color: #fff; font: 600 15px/1.35 "Baloo 2", sans-serif; }
 #objectives h3 { margin: 0 0 2px; font: 700 15px "Baloo 2", sans-serif; }
 #objectives ul { margin: 0; padding: 0; list-style: none; }
 #objectives li.done { text-decoration: line-through; opacity: .5; }
-#objectives li.now { color: #b3261e; }
+#objectives li.now { color: #ff8a7a; }
+
+/* The developer console. */
+#dev { position: absolute; left: 16px; top: 16px; width: 330px; background: rgba(24, 16, 36, .94); color: #fff; border: 2px solid #3fb4ff; border-radius: 10px; padding: 10px 12px; font: 600 14px "Baloo 2", sans-serif; z-index: 30; }
+#dev h3 { margin: 0 0 6px; font: 700 16px "Baloo 2", sans-serif; display: flex; justify-content: space-between; }
+#dev label { display: grid; grid-template-columns: 56px 1fr auto; gap: 6px; align-items: center; margin: 4px 0; }
+#dev select, #dev button { font: 600 13px "Baloo 2", sans-serif; padding: 3px 8px; border-radius: 6px; border: 1px solid #3fb4ff; background: #1b2a44; color: #fff; cursor: pointer; }
+#dev button:hover { background: #1b84e6; }
+#dev p { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+#dev small { opacity: .7; }

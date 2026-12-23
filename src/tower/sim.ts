@@ -264,7 +264,8 @@ export const BOLT = {
 export type BoltKind = keyof typeof BOLT;
 export const BOLT_KINDS: BoltKind[] = ["bolt", "orb", "shard"];
 /** A leaper's jump: from how far, how wide it lands. A lancer's beam: how long and wide. An archer shoots from this far. */
-export const LEAP = { from: 8, r: 1.9 };
+/** `warn`: the least time between the crouch and the landing, elite or not: it crouches, then is in the air for the last `air` seconds. */
+export const LEAP = { from: 8, r: 1.9, warn: 0.95, air: 0.4 };
 export const LASER = { len: 13, width: 0.9 };
 export const SHOOT = { from: 9, near: 4 };
 /**
@@ -435,7 +436,7 @@ const BOSS = {
   phaseSpeed: 1.15,
   slam: { r: 5, warn: 0.65, dmg: 18, open: 2.4 },
   /** Leap: onto a player; the circle shows where. Volley: a fan of bolts, wider each phase. Orbs: one slow orb after each player. */
-  leap: { r: 3.4, warn: 0.7, dmg: 17, open: 0.8 },
+  leap: { r: 3.4, warn: 1.0, dmg: 17, open: 0.8 },
   volley: { n: [5, 7, 9], spread: 0.22, warn: 0.6, dmg: 11 },
   orbs: { warn: 0.6, dmg: 12 },
   sweep: { r: 6, half: Math.PI / 2, warn: 0.5, dmg: 15 },
@@ -2267,7 +2268,8 @@ export class World {
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);
     by.stats.dmg += dmg;
-    this.events.push({ k: "dmg", e: e.id, n: dmg, c: crit ? 1 : tint, x: round2(e.x), y: round2(e.y) });
+    // `w`: what struck, for the sound of it (not for burns, poisons and bleeds ticking): the class, or its weapon style.
+    this.events.push({ k: "dmg", e: e.id, n: dmg, c: crit ? 1 : tint, x: round2(e.x), y: round2(e.y), w: dot ? undefined : CLASS_IDS.indexOf(by.cls), big: heavy ? 1 : undefined });
     if (basic && by.powers.has("knock")) this.push(e, by.x, by.y, POWER.knock);
     if (snap) {
       e.st.shockUntil = 0;
@@ -3356,7 +3358,8 @@ export class World {
       } else if (def.ai === "jump") {
         // Jumps onto where its target stands.
         if (dist <= LEAP.from && dist > 1.5 && canAttack && clearLine(this.floor, this.shut, e.x, e.y, t.x, t.y)) {
-          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: LEAP.r * (e.champion ? 1.4 : e.elite ? 1.2 : 1), ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, leap: true }));
+          this.wind(e, this.newTelegraph({ shape: "circle", x: t.x, y: t.y, r: LEAP.r * (e.champion ? 1.4 : e.elite ? 1.2 : 1), ...this.ailOf(e), dur: Math.max(LEAP.warn, this.warnOf(e)), dmg: this.scaleDmg(def.dmg), src: e.id, room, leap: true }));
+          this.events.push({ k: "jump", e: e.id, x: round2(t.x), y: round2(t.y), d: Math.max(LEAP.warn, this.warnOf(e)) });
         } else if (dist > 1.0) this.walk(e, ...this.steer(e, t.x, t.y));
       } else if (def.ai === "shoot" || def.ai === "orb" || def.ai === "laser") {
         // Keeps its distance and shoots when it has a clear line.
@@ -3594,6 +3597,7 @@ export class World {
       const s = BOSS.leap; busy = s.warn + s.open;
       const prey = pick(this.rng, inPlay);
       this.wind(e, this.newTelegraph({ shape: "circle", x: prey.x, y: prey.y, r: s.r, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, leap: true, open: s.open }));
+      this.events.push({ k: "jump", e: e.id, x: round2(prey.x), y: round2(prey.y), d: s.warn });
     } else if (part === "volley") {
       const s = BOSS.volley; busy = s.warn;
       this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: 4, half: (s.n[b.phase - 1] * s.spread) / 2, dur: s.warn, dmg: this.scaleDmg(s.dmg), src, room, aim: true, fire: { n: s.n[b.phase - 1], spread: s.spread, kind: "bolt" } }));
@@ -3964,6 +3968,47 @@ export class World {
     }
   }
 
+  /** Has the developer console been used on this run? */
+  devUsed = false;
+  /**
+   * The developer console: jump to a floor, put down a chest, and the like. For testing. Anyone in the room may use it;
+   * the run is marked so.
+   */
+  dev(id: string, cmd: string, arg: string) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.devUsed = true;
+    const say = (text: string) => void this.tell(id, { k: "shop", ok: 1, text });
+    if (cmd === "floor") {
+      const n = Math.floor(+arg);
+      if (!(n >= 1 && n <= this.lastFloor)) return;
+      this.floorNo = n; this.elevatorHeld = 0;
+      this.quest = null; this.questChosen = false; this.escort = null;
+      this.floor = this.open ? openAsFloor(this.seed, n) : makeFloor(this.seed, n);
+      this.loadFloor([]);
+      let slot = 0;
+      for (const o of this.players.values()) { if (o.state !== "alive") { o.state = "alive"; o.fell = false; } o.hp = o.maxHp; o.downs = 0; o.gotChest = false; o.gotBossChest = false; o.chan = null; o.cursed = false; o.shrineUsed = false; o.gotSecret = false; o.gotHidden = false; this.place(o, slot++); this.restock(o); }
+      this.dirty = true;
+    } else if (cmd === "chest") {
+      const kinds: RewardKind[] = ["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"];
+      if (!kinds.includes(arg as RewardKind)) return;
+      const chest = { id: this.nextId++, room: Math.max(0, roomAt(this.floor, p.x, p.y)), x: p.x + 1.2, y: p.y, kind: arg as RewardKind, opened: [] as string[] };
+      this.chests.push(chest);
+      this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
+    } else if (cmd === "gold") { p.gold += 500; }
+    else if (cmd === "level") { this.gainXp(Math.max(1, xpNeed(this.partyLevel) - this.xp)); }
+    else if (cmd === "heal") { for (const o of this.players.values()) if (o.state === "alive") { o.hp = o.maxHp; o.mana = this.manaOf(o); } }
+    else if (cmd === "kill") { for (const e of [...this.enemies]) if (!e.asleep && !this.isProp(e) && Math.hypot(e.x - p.x, e.y - p.y) <= 14) this.killEnemy(e, p); }
+    else if (cmd === "gate") { const g = this.floor.open?.gate ?? this.floor.elevator; this.liftFound = true; this.events.push({ k: "lift" }); this.teleport(p, g.x, g.y); }
+    else if (cmd === "goal") { if (this.goal) this.goal.spots.forEach((_, i) => this.goalDone(i)); }
+    else if (cmd === "at") { this.devGo(arg); }
+    else if (cmd === "spawn") {
+      if (!(arg in ENEMIES) || ENEMIES[arg as EnemyType].prop) return;
+      const e = this.spawnEnemy(arg as EnemyType, p.x + 4, p.y, Math.max(0, roomAt(this.floor, p.x, p.y)));
+      e.pack = -200;
+    } else return say("Unknown command.");
+  }
+
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
     const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "quest" ? f.quest : null;
@@ -4126,7 +4171,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),

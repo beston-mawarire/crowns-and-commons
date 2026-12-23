@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { KNACK, OPEN, World, TICK } from "../src/tower/sim";
+import { KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -540,5 +540,30 @@ describe("playing on an open floor", () => {
       }
     }
     expect([...kinds].sort()).toEqual(["stampede", "volatile"]);
+  });
+
+  it("a jump is never quicker than its least warning, elite or not; the developer console jumps floors, puts down chests and marks the run", () => {
+    const t = climb(4, 2);
+    t.p.hp = t.p.maxHp = 1e6;
+    t.any.enemies.splice(0);
+    const e = t.any.spawnEnemy("leaper", t.p.x + 5, t.p.y, 0, ["swift"]);
+    e.ready = 0; e.state = "chase";
+    t.step(3);
+    const ring = t.any.telegraphs.find((x: any) => x.leap);
+    expect(ring.dur).toBeGreaterThanOrEqual(LEAP.warn);
+    expect(t.any.events.some((ev: any) => ev.k === "jump" && ev.e === e.id)).toBe(true);
+    expect(t.w.devUsed).toBe(false);
+    t.w.dev("p0", "floor", "7");
+    expect(t.w.floorNo).toBe(7); expect(t.w.floor.open!.theme).toBe("palace"); expect(t.w.devUsed).toBe(true);
+    expect(Math.hypot(t.p.x - t.w.floor.spawn.x, t.p.y - t.w.floor.spawn.y)).toBeLessThan(2);
+    t.w.dev("p0", "chest", "arms");
+    expect(t.any.chests.at(-1).kind).toBe("arms");
+    const gold = t.p.gold, lv = t.w.partyLevel;
+    t.w.dev("p0", "gold", ""); t.w.dev("p0", "level", "");
+    expect(t.p.gold).toBe(gold + 500); expect(t.w.partyLevel).toBe(lv + 1);
+    t.w.dev("p0", "goal", "");
+    expect(t.w.goalMet).toBe(true);
+    t.w.dev("p0", "floor", "99");
+    expect(t.w.floorNo).toBe(7);
   });
 });

@@ -165,6 +165,20 @@ carpet. Not checked on screen: an event won to its chest, any quest played to it
 - **Critical hits** have a sound made in the browser: a thump, a crack and a burst of noise.
 - **Still without a form on open maps:** forks and hidden rooms. **Still not done:** deleting the old tower's code.
 
+## Developer console and polish (23 December 2026, late)
+
+- **Developer console:** the ` key. Jump to a floor or the first floor of a level, put down any kind of chest, call up
+  any enemy or boss body, go to a place on the floor (gate, goal, shop, shrine, slot machine, vault, event, quest), and
+  buttons for +500 gold, a level, healing everyone, killing what is near, finishing the goal and going to the lift.
+  Sent as `devcmd`, handled by `World.dev`. It works on the live game for anyone in a room; a run it was used on shows
+  "(dev)" beside its floor number.
+- **Jumps:** a jump's warning is never under 0.95 s (`LEAP.warn`), elite or not; the boss's is 1 s. The jumper crouches,
+  then is drawn in the air for the last 0.4 s, flying to its circle.
+- **Hit sounds** are made in the browser, one for each class's weapon (blade, staff, arrow, spell); heavy blows sit
+  lower. The recorded hit sound is no longer used for hits.
+- The objectives list is dark with white text; the tower is a little less dim and the players' light fainter; a vault's
+  braziers and an event's stones stay after it is done.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six
