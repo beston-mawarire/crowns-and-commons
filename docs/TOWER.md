@@ -693,3 +693,8 @@ Every new run is now the rebuilt tower: three levels of three floors on open map
 Prices, gold and gear levels follow `World.tier`. Twists, quests, forks, hidden rooms and challenge rooms are out of
 play until step 5 of `docs/OPEN_MAPS.md`; their code is kept for that step. Everything in this file written before
 23 December about rooms, doors and fifteen floors describes the old tower.
+
+## Open maps, step 5: events, quests, looks (23 December 2026)
+
+Challenge stones and circles to hold, quest givers on open floors, rock walls in the caves and a carpet in the palace.
+Details and what is still missing: `docs/OPEN_MAPS.md`, "Step 5, as built".

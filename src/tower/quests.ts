@@ -52,6 +52,8 @@ export interface QuestView {
   alive: boolean;
   /** A fetch quest: where the lost thing lies, and in which room. */
   fx?: number; fy?: number; froom?: number;
+  /** On an open floor: the pack the strongbox lies with. */
+  fpack?: number;
 }
 
 /** What the party carries from floor to floor for its quests. */

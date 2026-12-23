@@ -477,7 +477,7 @@ const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 /** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
 export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
 /** How far the special places of a floor keep from the way in, the way out and each other. */
-export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5 };
+export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6 };
 /** Is this the last floor of its level, where the boss waits? */
 export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
 
@@ -605,6 +605,10 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
   // A champion's vault, out of the way: the free place farthest from everything else.
   const vaultAt = !bossFloor && r() < PLACES.vault ? take(farthest()) : null;
+  const eventAt = !bossFloor && r() < PLACES.event ? take(any()) : null;
+  const eventKind = r() < 0.5 ? "challenge" as const : "hold" as const;
+  // Someone with a quest, on some floors from the second up. Not on a boss's floor.
+  const quest = !bossFloor && floorNo > 1 && r() < PLACES.quest ? take(any()) : null;
   const shrine = r() < PLACES.shrine ? take(any()) : null;
   const slots = r() < PLACES.slots ? take(any()) : null;
   if (shop?.kind === "entrance") {
@@ -635,7 +639,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
-    spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest: null, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null },
+    spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

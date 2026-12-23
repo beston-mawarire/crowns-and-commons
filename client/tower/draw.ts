@@ -204,11 +204,44 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
   g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = "source-over";
 
+  const theme = f.open?.theme;
+  if (theme === "palace") {
+    // A red carpet with a gold edge runs along the shortest way through the halls.
+    const carpet = new Uint8Array(MAP_W * MAP_H);
+    for (const i of f.open!.path) {
+      const cx = i % MAP_W, cy = Math.floor(i / MAP_W);
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (isFloor(cx + ox, cy + oy) && f.region[cx + ox + (cy + oy) * MAP_W] === 0) carpet[cx + ox + (cy + oy) * MAP_W] = 1;
+    }
+    const on = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && carpet[x + y * MAP_W] === 1;
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+      if (!on(x, y)) continue;
+      g.fillStyle = hash(x, y, 9) < 0.5 ? "#8a2634" : "#93293a"; g.fillRect(x * T, y * T, T, T);
+      g.fillStyle = "#e0b24a";
+      if (!on(x, y - 1)) g.fillRect(x * T, y * T + 1, T, 2);
+      if (!on(x, y + 1)) g.fillRect(x * T, y * T + T - 3, T, 2);
+      if (!on(x - 1, y)) g.fillRect(x * T + 1, y * T, 2, T);
+      if (!on(x + 1, y)) g.fillRect(x * T + T - 3, y * T, 2, T);
+    }
+  }
+  /** A cave's wall: rough rock in place of brick, with a lit rim along its top. */
+  const rock = (x: number, y: number) => {
+    g.fillStyle = "#5a493d"; g.fillRect(x * T, y * T, T, T);
+    for (let k = 0; k < 4; k++) {
+      const h = hash(x * 7 + k, y * 13 + k, 21), h2 = hash(x * 3 + k, y * 5 + k, 22);
+      g.fillStyle = k % 2 ? "#4a3b32" : "#6b574a";
+      g.fillRect(x * T + Math.floor(h * 12), y * T + 3 + Math.floor(h2 * 10), 2 + Math.floor(h2 * 3), 2);
+    }
+    g.fillStyle = "#8d7462"; g.fillRect(x * T, y * T, T, 2);
+    g.fillStyle = "#3a2d27"; g.fillRect(x * T, y * T + T - 2, T, 2);
+  };
   const BANNERS = ["wall_banner_red", "wall_banner_blue", "wall_banner_green", "wall_banner_yellow"];
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
     if (isFace(x, y)) {
       const room = f.region[x + (y + 1) * MAP_W];
       // Banners hang along the top wall of every room.
+      if (theme === "cave") { rock(x, y); g.fillStyle = "#6b574a"; g.fillRect(x * T, y * T - 5, T, 5); g.fillStyle = "#2b211d"; g.fillRect(x * T, y * T - 6, T, 1); continue; }
+      // Banners hang at even steps along a palace's walls.
+      if (theme === "palace" && x % 6 === 2 && isFace(x - 1, y) && isFace(x + 1, y)) { tile(BANNERS[Math.floor(x / 6 + y) % 4], x, y); tile("wall_top_mid", x, y - 1); continue; }
       const banner = !f.open && room >= 0 && room < f.rooms.length && (x - f.rooms[room].x) % 4 === 2 && !f.pillars.some((p) => (x === p.x || x === p.x + 1) && y === p.y + 1);
       tile(banner ? BANNERS[(room + Math.floor((x - f.rooms[room].x) / 4)) % 4] : hash(x, y, 3) < 0.06 ? "wall_hole_1" : "wall_mid", x, y);
       if (!pillarAt(x, y)) tile("wall_top_mid", x, y - 1);
@@ -231,7 +264,7 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
     if (isFloor(x, y)) {
       // The wall below a floor shows only its cap.
-      if (at(x, y + 1) && !pillarAt(x, y + 1)) tile("wall_top_mid", x, y);
+      if (at(x, y + 1) && !pillarAt(x, y + 1)) { if (theme === "cave") { g.fillStyle = "#6b574a"; g.fillRect(x * T, y * T + T - 5, T, 5); g.fillStyle = "#2b211d"; g.fillRect(x * T, y * T + T - 6, T, 1); } else tile("wall_top_mid", x, y); }
       continue;
     }
     if (isFace(x, y) || pillarAt(x, y)) continue;

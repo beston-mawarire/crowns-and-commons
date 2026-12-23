@@ -592,6 +592,8 @@ interface Enemy {
   champion?: boolean;
   /** On an open floor: the goal place this captain or seal guard belongs to. */
   mark?: number;
+  /** On an open floor: called up by the floor's event. */
+  ev?: boolean;
   /** Experience the party gets when it dies. */
   xp?: number;
   /** Mark of Mercy: until when hitting this enemy heals the hitter. */
@@ -630,6 +632,8 @@ interface Telegraph {
   champion?: boolean;
   /** On an open floor: the goal place this captain or seal guard belongs to. */
   mark?: number;
+  /** On an open floor: called up by the floor's event. */
+  ev?: boolean;
   runner?: "bounty" | "thief";
   /** The enemy that steps out carries no gold. */
   poor?: boolean;
@@ -710,6 +714,12 @@ export const OPEN = {
   find: 12,
   /** The floor's goal: how near to stand to pull a lever or break a seal, the gold each player gets for finishing it (plus this much a floor), and how many enemies guard a seal (times the usual share for the party's size). */
   goal: { reach: 2.2, gold: 20, goldPerFloor: 8, ambush: 6 },
+  /**
+   * Events on the map. A challenge stone: `waves` waves of `wave` enemies (times the usual share for the party's size),
+   * each led by an elite, for a rich chest. A circle to hold: stand inside its `r` for `hold` seconds in all while
+   * `every` seconds bring `gang` more enemies, for a mystery chest.
+   */
+  event: { waves: 3, wave: 5, r: 3.5, hold: 20, every: 5, gang: 3 },
 };
 /** What must be done on an open floor before its lift works: by the kind of map. */
 export const GOAL_KIND = { cave: "hunt", maze: "levers", palace: "seals" } as const;
@@ -724,6 +734,7 @@ export interface Save {
   /** Which of the floor's three goal places are done, and whether the way out has been found. */
   goalDone?: number[];
   liftFound?: boolean;
+  eventDone?: boolean;
   /** The champion of this floor's vault is dead. */
   vaultDone?: boolean;
   seed: number;
@@ -821,6 +832,8 @@ export class World {
   packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean }[] = [];
   /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
   goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
+  /** This open floor's event: 0 waiting, 1 under way, 2 done. `wave` counts a challenge's waves; `held` the seconds a circle has been held. */
+  event: { kind: "challenge" | "hold"; x: number; y: number; state: 0 | 1 | 2; wave: number; held: number; next: number } | null = null;
   /** Has anyone found the way out of this open floor? */
   liftFound = false;
   /** The champion of this floor's vault is dead (so a reload does not bring it back). */
@@ -1246,7 +1259,7 @@ export class World {
     const f = this.floor;
     if (!p || p.state !== "alive") return;
     const near = (o: { x: number; y: number } | null) => !!o && Math.hypot(p.x - o.x, p.y - o.y) <= 1.8;
-    if (this.goalUse(p)) return;
+    if (this.goalUse(p) || this.eventUse(p)) return;
     // Gear a friend put down: take it, and leave what you wore in that slot in its place.
     const drop = this.drops.find((d) => Math.hypot(p.x - d.x, p.y - d.y) <= DROP_REACH);
     if (drop && !this.locked.size) {
@@ -2187,8 +2200,13 @@ export class World {
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
     if (e.mark !== undefined) this.goalKill(e);
+    if (e.ev) this.eventKill(e);
     // On an open floor a pack wiped out counts as a fight won, for enchantments that last a number of fights.
-    if (this.open && e.pack !== undefined && !this.enemies.some((o) => o !== e && o.pack === e.pack)) this.wearBlessings();
+    if (this.open && e.pack !== undefined && !this.enemies.some((o) => o !== e && o.pack === e.pack)) {
+      this.wearBlessings();
+      // The one you are escorting catches their breath.
+      if (this.escort) this.escort.hp = Math.min(this.escort.maxHp, this.escort.hp + QUEST.escort.mend);
+    }
     if (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault) { this.vaultDone = true; this.dirty = true; this.events.push({ k: "vault" }); }
     if (e.loot) { const chest = { id: this.nextId++, room: e.room, x: e.x, y: e.y, kind: e.loot, opened: [] as string[] }; this.chests.push(chest); this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: e.loot }); }
     // The hunter's tusks come from elites and champions.
@@ -2352,6 +2370,7 @@ export class World {
     if (Math.round(this.time / TICK) % 5 === 0) this.fields.clear();
     for (const t of [...this.timers]) if (this.time >= t.at) { this.timers.splice(this.timers.indexOf(t), 1); t.run(); }
     if (this.open && Math.round(this.time / TICK) % 5 === 0) { this.meetPacks(); this.findLift(); }
+    if (this.event?.state === 1) this.stepEvent();
     this.stepPlayers();
     this.stepRooms();
     this.stepEnemies();
@@ -2777,24 +2796,25 @@ export class World {
     this.questChosen = true;
     if (!f.quest) return;
     const r = rng32(mix(this.seed, 7474, this.floorNo));
-    const inLevel = ((this.floorNo - 1) % 5) + 1;
+    const perLevel = this.open ? FLOORS_PER_LEVEL : 5;
+    const inLevel = ((this.floorNo - 1) % perLevel) + 1;
     let kind: QuestKind;
     if (this.run.hunter === 1) kind = "hunterBack";
-    else if (this.run.adv && !this.run.advDone && this.level > Math.floor((this.run.adv - 1) / 5) + 1) kind = "advBack";
+    else if (this.run.adv && !this.run.advDone && this.level > Math.floor((this.run.adv - 1) / perLevel) + 1) kind = "advBack";
     else {
       const options: QuestKind[] = ["potions"];
       // An escort has to reach a lift, so not on a boss's floor.
-      if (inLevel < 5) options.push("escort");
+      if (inLevel < perLevel) options.push("escort");
       if (this.level < 3 && !this.run.adv) options.push("adventurer");
-      if (this.run.hunter === 0 && this.floorNo <= LAST_FLOOR - 2) options.push("hunter");
-      if (!this.run.faith && !this.run.faithDone && this.floorNo <= LAST_FLOOR - QUEST.faith.floors && [...this.players.values()].some((p) => p.cls === "monk")) options.push("faith");
+      if (this.run.hunter === 0 && this.floorNo <= this.lastFloor - 2) options.push("hunter");
+      if (!this.run.faith && !this.run.faithDone && this.floorNo <= this.lastFloor - QUEST.faith.floors && [...this.players.values()].some((p) => p.cls === "monk")) options.push("faith");
       // A lost strongbox needs a fight room to be lost in; the class trials need their class and one trial at a time.
       const fights = f.rooms.filter((x) => x.kind === "combat");
-      if (fights.length >= 2) options.push("fetch");
+      if (fights.length >= 2 || this.fetchPack()) options.push("fetch");
       const has = (cls: ClassId) => [...this.players.values()].some((p) => p.cls === cls);
-      const open = (k: TrialKind) => !this.run.trial && !this.run.trials.includes(k) && this.floorNo <= LAST_FLOOR - 2;
+      const open = (k: TrialKind) => !this.run.trial && !this.run.trials.includes(k) && this.floorNo <= this.lastFloor - 2;
       if (has("crusader") && open("oath")) options.push("oath");
-      if (has("ranger") && open("wager") && inLevel < 4) options.push("wager");
+      if (has("ranger") && open("wager") && inLevel < perLevel - 1) options.push("wager");
       if (has("wizard") && open("alchemy")) options.push("alchemy");
       const fresh = options.filter((k) => k !== this.run.last);
       kind = pick(r, fresh.length ? fresh : options);
@@ -2803,15 +2823,25 @@ export class World {
     this.quest = {
       kind, x: f.quest.x, y: f.quest.y - 1, room: f.quest.room, story: int(r, 0, 2), accepted: false, done: false, failed: false, given: 0,
       need: kind === "potions" ? QUEST.potions.base + QUEST.potions.perPlayer * this.partySize : kind === "adventurer" ? 3 : 0,
-      cost: QUEST.adventurer.cost + QUEST.adventurer.costPerFloor * this.floorNo,
+      cost: QUEST.adventurer.cost + QUEST.adventurer.costPerFloor * this.tier,
       alive: r() < QUEST.adventurer.luck,
     };
-    if (kind === "fetch") {
+    const far = this.fetchPack();
+    // On an open floor the strongbox lies with a pack far from the way in.
+    if (kind === "fetch" && far) Object.assign(this.quest, { fx: far.x + 1.5, fy: far.y, fpack: far.id });
+    else if (kind === "fetch") {
       // The strongbox lies in the deepest fight room.
       const deep = f.rooms.filter((x) => x.kind === "combat").sort((a, b) => b.depth - a.depth || b.id - a.id)[0];
       Object.assign(this.quest, { fx: deep.focus.x + 1.5, fy: deep.focus.y, froom: deep.id });
     }
     this.events.push(this.questEvent());
+  }
+
+  /** On an open floor: the pack the lost strongbox lies with. An ordinary pack, the farthest from the way in. */
+  private fetchPack() {
+    if (!this.floor.open) return null;
+    const s = this.floor.spawn;
+    return [...this.packs].filter((p) => p.mark === undefined && !p.vault).sort((a, b) => Math.hypot(b.x - s.x, b.y - s.y) - Math.hypot(a.x - s.x, a.y - s.y) || a.id - b.id)[0] ?? null;
   }
 
   /** A player does the one thing the quest giver is asking for: gives a potion, pays, accepts, or collects. */
@@ -2846,12 +2876,12 @@ export class World {
       q.done = true; this.run.hunter = 2;
       // A Ranger is paid in a Legendary bow; everyone else in gold.
       for (const o of everyone) {
-        if (o.cls === "ranger") { const bow = makeItem(this.rng, "ranger", "weapon", 3, this.floorNo); this.announce(o, [{ kind: "gear", item: bow }]); o.pending.push({ id: this.nextId++, what: "gear", cards: [{ kind: "gear", item: bow }], gold: 0, chest: -7, all: true }); this.tell(o.id, { k: "pending", list: o.pending, fresh: 1 }); }
-        else o.gold += QUEST.hunter.gold + QUEST.hunter.goldPerFloor * this.floorNo;
+        if (o.cls === "ranger") { const bow = makeItem(this.rng, "ranger", "weapon", 3, this.tier); this.announce(o, [{ kind: "gear", item: bow }]); o.pending.push({ id: this.nextId++, what: "gear", cards: [{ kind: "gear", item: bow }], gold: 0, chest: -7, all: true }); this.tell(o.id, { k: "pending", list: o.pending, fresh: 1 }); }
+        else o.gold += QUEST.hunter.gold + QUEST.hunter.goldPerFloor * this.tier;
       }
     } else if (q.kind === "fetch") {
       if (!q.accepted) q.accepted = true;
-      else if (q.given) { q.done = true; for (const o of everyone) o.gold += QUEST.fetch.gold + QUEST.fetch.goldPerFloor * this.floorNo; gear(2); }
+      else if (q.given) { q.done = true; for (const o of everyone) o.gold += QUEST.fetch.gold + QUEST.fetch.goldPerFloor * this.tier; gear(2); }
       else return;
     } else if (q.kind === "oath" || q.kind === "wager" || q.kind === "alchemy") {
       const cls = ({ oath: "crusader", wager: "ranger", alchemy: "wizard" } as const)[q.kind];
@@ -2886,7 +2916,10 @@ export class World {
   /** The lost strongbox is picked up by walking over it, once its room has been cleared. */
   private stepFetch() {
     const q = this.quest;
-    if (!q || q.kind !== "fetch" || !q.accepted || q.given || q.done || q.froom === undefined || this.roomState[q.froom] !== 2) return;
+    if (!q || q.kind !== "fetch" || !q.accepted || q.given || q.done) return;
+    // In a room: once the room is cleared. With a pack: once the pack has been met and none of it is left.
+    if (q.fpack !== undefined) { if (!this.packs[q.fpack]?.met || this.enemies.some((e) => e.pack === q.fpack)) return; }
+    else if (q.froom === undefined || this.roomState[q.froom] !== 2) return;
     for (const p of this.players.values()) if (p.state === "alive" && Math.hypot(p.x - q.fx!, p.y - q.fy!) <= QUEST.fetch.reach) { q.given = 1; this.events.push({ k: "fetched", by: p.name }); this.events.push(this.questEvent()); this.dirty = true; return; }
   }
 
@@ -2927,8 +2960,8 @@ export class World {
     }
     if (!this.locked.size && Math.hypot(esc.x - lift.x, esc.y - lift.y) <= E.lift && unsearched === 0) {
       q.done = true;
-      for (const o of this.players.values()) { if (o.state === "ghost") continue; o.gold += E.gold + E.goldPerFloor * this.floorNo; this.grant(o, "gear", 2, -7, undefined, 1); }
-      this.events.push({ k: "escsafe", gold: E.gold + E.goldPerFloor * this.floorNo });
+      for (const o of this.players.values()) { if (o.state === "ghost") continue; o.gold += E.gold + E.goldPerFloor * this.tier; this.grant(o, "gear", 2, -7, undefined, 1); }
+      this.events.push({ k: "escsafe", gold: E.gold + E.goldPerFloor * this.tier });
       this.events.push(this.questEvent());
       this.dirty = true;
     }
@@ -3269,7 +3302,7 @@ export class World {
   /** A slime in a ward room goes for the crystal and gnaws it. False once the crystal is gone: then it hunts players. */
   private gnaw(e: Enemy): boolean {
     const esc = this.escort;
-    if (esc && esc.room === e.room && esc.hp > 0 && this.mods[e.room] !== "ward") {
+    if (esc && esc.hp > 0 && this.mods[e.room] !== "ward" && (esc.room === e.room || (this.open && esc.room < 0 && Math.hypot(esc.x - e.x, esc.y - e.y) <= OPEN.chase))) {
       e.face = Math.atan2(esc.y - e.y, esc.x - e.x);
       if (Math.hypot(esc.x - e.x, esc.y - e.y) > QUEST.escort.reach) this.walk(e, ...this.steer(e, esc.x, esc.y));
       else if (this.time >= e.touchAt) {
@@ -3683,7 +3716,8 @@ export class World {
     const kind = GOAL_KIND[f.open.theme];
     this.goal = f.open.goals.length ? { kind, spots: f.open.goals.map((g) => ({ x: g.x, y: g.y, state: 0 })) } : null;
     this.liftFound = false; this.vaultDone = false;
-    const quiet = [f.shop, f.shrine, f.slots, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0 } : null;
+    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
       && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x, p.y - y) >= OPEN.apart);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
@@ -3720,6 +3754,8 @@ export class World {
         for (let i = 0; i < 8; i++) { const tx = pack.x + (this.rng() - 0.5) * 6, ty = pack.y + (this.rng() - 0.5) * 6; if (!touches(f, this.shut, tx, ty, 0.5) && clearLine(f, this.shut, pack.x, pack.y, tx, ty)) { x = tx; y = ty; break; } }
         const e = this.spawnEnemy(type, x, y, 0, elite);
         e.pack = pack.id; e.idle = true; e.state = "chase";
+        // Some of those that hurt by touch go for the one you are escorting.
+        if (this.escort && ENEMIES[type].touch && this.rng() < QUEST.escort.share) e.sieger = true;
         made.push(e);
         return e;
       };
@@ -3741,9 +3777,70 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
+  }
+
+  // ---- the floor's event
+
+  private eventEvent() { const v = this.event; return v ? { k: "event", kind: v.kind, st: v.state, wave: v.wave, held: Math.floor(v.held) } : { k: "event", kind: "", st: 0, wave: 0, held: 0 }; }
+
+  /** Enemies for the event step out around its place, already hunting. */
+  private eventGang(n: number, elite: boolean) {
+    const v = this.event!, F = this.foes;
+    for (let k = 0; k < n; k++) {
+      let x = v.x, y = v.y;
+      for (let t = 0; t < 10; t++) { const a = this.rng() * 6.283, d = 4 + this.rng() * 3, tx = v.x + Math.cos(a) * d, ty = v.y + Math.sin(a) * d; if (!touches(this.floor, this.shut, tx, ty, 0.6) && clearLine(this.floor, this.shut, v.x, v.y, tx, ty)) { x = tx; y = ty; break; } }
+      const roll = this.rng(), lead = elite && k === 0;
+      const e = this.spawnEnemy(lead ? (roll < 0.5 ? F.charge : F.lunge) : roll < 0.4 ? F.lunge : roll < 0.6 ? F.charge : roll < 0.8 ? F.cast : F.big, x, y, 0, lead ? [ELITE_TRAITS[int(this.rng, 0, ELITE_TRAITS.length - 1)]] : undefined);
+      e.ev = true; e.pack = -100; e.xp = OPEN.xp / n; e.state = "rest"; e.until = this.time + 0.9;
+    }
+  }
+
+  /** Start the floor's event with the use key. True if there was one to start. */
+  private eventUse(p: Player): boolean {
+    const v = this.event;
+    if (!v || v.state !== 0 || Math.hypot(v.x - p.x, v.y - p.y) > OPEN.goal.reach + (v.kind === "hold" ? OPEN.event.r : 0)) return false;
+    v.state = 1; v.wave = 1; v.held = 0; v.next = this.time + OPEN.event.every;
+    const share = COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1];
+    this.eventGang(Math.max(3, Math.round((v.kind === "challenge" ? OPEN.event.wave : OPEN.event.gang) * share)), v.kind === "challenge");
+    this.events.push(this.eventEvent());
+    return true;
+  }
+
+  private eventWon() {
+    const v = this.event!;
+    v.state = 2;
+    const chest = { id: this.nextId++, room: 0, x: v.x, y: v.y + 1.2, kind: (v.kind === "challenge" ? "gear" : "mystery") as RewardKind, opened: [] as string[], best: v.kind === "challenge" ? (2 as Rarity) : undefined, rich: v.kind === "challenge" };
+    this.chests.push(chest);
+    this.events.push({ k: "chest", id: chest.id, x: round2(chest.x), y: round2(chest.y), kd: chest.kind });
+    this.events.push(this.eventEvent());
+    this.dirty = true;
+  }
+
+  /** One of a challenge's enemies has died: the next wave when the last of a wave falls, the chest after the last wave. */
+  private eventKill(e: Enemy) {
+    const v = this.event;
+    if (!v || v.state !== 1 || v.kind !== "challenge" || this.enemies.some((o) => o !== e && o.ev)) return;
+    if (v.wave >= OPEN.event.waves) return this.eventWon();
+    v.wave++;
+    this.eventGang(Math.max(3, Math.round(OPEN.event.wave * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), true);
+    this.events.push(this.eventEvent());
+  }
+
+  /** A circle being held: the clock runs while a living player stands in it, and more enemies keep coming. */
+  private stepEvent() {
+    const v = this.event!;
+    if (v.kind !== "hold") return;
+    const before = Math.floor(v.held);
+    if ([...this.players.values()].some((p) => p.state === "alive" && Math.hypot(p.x - v.x, p.y - v.y) <= OPEN.event.r)) v.held += TICK;
+    if (v.held >= OPEN.event.hold) return this.eventWon();
+    if (Math.floor(v.held) !== before) this.events.push(this.eventEvent());
+    if (this.time >= v.next && this.enemies.filter((o) => o.ev).length < 14) {
+      v.next = this.time + OPEN.event.every;
+      this.eventGang(Math.max(2, Math.round(OPEN.event.gang * COUNT_BY_PLAYERS[Math.max(1, this.partySize) - 1])), false);
+    }
   }
 
   /** Is the floor's goal done (always, where there is none)? */
@@ -3823,7 +3920,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, tier: this.tier, vd: this.vaultDone ? 1 : 0, goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -3887,7 +3984,7 @@ export class World {
   save(): Save {
     return {
       open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
-      goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined, vaultDone: this.vaultDone || undefined,
+      goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined, vaultDone: this.vaultDone || undefined, eventDone: this.event?.state === 2 || undefined,
       seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
@@ -3907,6 +4004,7 @@ export class World {
     // A captain not yet killed is waiting again.
     for (const p of w.packs) if (s.packsMet?.includes(p.id) && (p.mark === undefined || w.goal?.spots[p.mark]?.state === 2) && !p.vault) p.met = true;
     w.vaultDone = !!s.vaultDone;
+    if (w.event && s.eventDone) w.event.state = 2;
     for (const p of w.packs) if (p.vault && w.vaultDone) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
     w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0;

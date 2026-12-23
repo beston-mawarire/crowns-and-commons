@@ -34,7 +34,7 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
 4. **The labyrinth and the palace in play; the tower becomes nine floors.** Switched 23 December 2026; the old floors' code is not deleted yet (see "Step 4, as built"). Every per-floor number is moved from fifteen
    floors to nine (enemy strength, gear strength, rarity, experience for twelve level-ups, shops, par). The old floors and
    everything that only they used are deleted.
-5. **Events, quests and looks.** Twists as events, the escort and fetch quests on open maps, cave walls and palace carpets
+5. **Events, quests and looks.** Done 23 December 2026 in part (see "Step 5, as built"). Twists as events, the escort and fetch quests on open maps, cave walls and palace carpets
    drawn properly, roads and landmarks.
 
 ## Step 2, as built
@@ -108,6 +108,26 @@ screen: a whole floor played to its lift, the hall after the boss dies, four pla
 
 Checked: 247 tests; in a browser: a default run starts on "Floor 1 of 9" open maps, fog, a vault. Not checked: a whole
 run played from floor 1 to the last boss; whether gold, gear and levels come at a good pace over nine floors.
+
+## Step 5, as built
+
+- **Events** (`OPEN.event`, `World.event`): on 65% of floors without a boss, one event at a place on the map, started
+  with F and marked with a gold star once seen. A **challenge stone**: three waves of five (more with more players),
+  each led by an elite; the last enemy of the last wave leaves a rich gear chest (two or three pieces, Rare or better).
+  A **circle to hold**: stand in it for 20 seconds in all; three more enemies every 5 seconds; then a mystery chest.
+- **Quests**: someone with a quest stands on 60% of floors from the second up, never on a boss floor. All the old
+  quests are offered. Changed for open maps: the **escort** only has to reach the lift alive (some pack enemies go for
+  them; a wiped-out pack mends them a little); the **strongbox** lies with the ordinary pack farthest from the way in
+  and can be picked up once that pack is dead; trials and the hunter go by nine floors.
+- **Looks**: cave walls are rough rock; a palace has a red carpet with a gold edge along its shortest route and banners
+  along its walls. The labyrinth keeps the brick.
+- **Not built:** the other old twists (darkness, the burning ring, the crystal to guard, volatile, stampede, nest,
+  swarm, cursed, jackpot and the rest), forks, hidden rooms and the small floor chest have no form on open maps.
+- **Not done: deleting the old tower's code.** `makeFloor`, room fights and twists are still there with about 200
+  tests that run on them. It is its own job: those tests have to be rewritten for open floors or dropped one by one.
+
+Checked: 250 tests; in a browser: a challenge stone started, a circle being held, a quest giver, cave walls, the palace
+carpet. Not checked on screen: an event won to its chest, any quest played to its end, an escort under attack.
 
 ## The makers, in short
 

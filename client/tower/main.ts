@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -118,6 +118,8 @@ const S = {
   /** What the floor is worth (see World.tier): prices go by it. Whether this floor's vault champion is dead. */
   tier: 1,
   vaultDone: false,
+  /** This floor's event: its kind, 0 waiting / 1 under way / 2 done, the challenge's wave, the seconds a circle has been held. */
+  event: { kind: "", st: 0, wave: 0, held: 0 },
   code: "",
   ws: null as WebSocket | null,
   me: "",
@@ -375,7 +377,7 @@ function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
-  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd;
+  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.event = m.event ?? { kind: "", st: 0, wave: 0, held: 0 };
   fog = S.floor.open ? newFog() : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
   // The first floor of each level says where you are.
@@ -484,7 +486,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
-      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? "They follow you now. Search every room, then the lift." : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? (S.floor?.open ? "They follow you now. Bring them to the lift alive." : "They follow you now. Search every room, then the lift.") : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
     else if (ev.k === "ail") {
       const word = { stun: "Stunned!", root: "Rooted!", silence: "Silenced!", bleed: "Bleeding!" }[ev.a as string] ?? "";
       const row = S.snaps.at(-1)?.p.get(ev.id), at = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : null;
@@ -509,6 +511,12 @@ function onSnapshot(m: any) {
       const done = ev.st.filter((x: number) => x === 2).length;
       if (done > before) { sfx("loot", 0.8, done === ev.st.length ? 1.4 : 1.1); if (done === ev.st.length) { banner("The lift is open"); toast(S.liftFound ? "The lift is open. Press T to teleport to it." : "The lift is open. Find the way out."); } else toast(goalLine()); }
       else if (ev.st.includes(1)) toast("The seal's guards are here!");
+    } else if (ev.k === "event") {
+      const was = S.event;
+      S.event = { kind: ev.kind, st: ev.st, wave: ev.wave, held: ev.held };
+      if (ev.st === 1 && ev.kind === "challenge" && ev.wave !== was.wave) { banner(`Wave ${ev.wave} of ${OPEN.event.waves}`); sfx("door", 0.7); }
+      else if (ev.st === 1 && was.st === 0) { banner("Hold the circle"); sfx("door", 0.7); }
+      else if (ev.st === 2 && was.st !== 2) { banner(ev.kind === "challenge" ? "Challenge won" : "The circle is held"); }
     } else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
     else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
     else if (ev.k === "recall") {
@@ -910,6 +918,8 @@ const GUIDE: [string, string][] = [
   ["The forge", "An orange chest. It makes one piece you already wear better."],
   ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
+  ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest."],
+  ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
   ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
   ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
   ["The map and the fog", "Ground nobody has been near is dark. The corner map shows what is around you; hold Tab for the whole floor."],
@@ -1925,6 +1935,30 @@ function drawGoals(f: Floor, now: number) {
       label("Champion's vault", x, y - px * 3, "#ff8a7a", 0.8);
     }
   }
+  const site = f.open.event;
+  if (site && S.event.st !== 2) {
+    const [x, y] = toScreen(site.x, site.y);
+    if (x > -px * 6 && y > -px * 6 && x < canvas.width + px * 6 && y < canvas.height + px * 6) {
+      if (site.kind === "hold") {
+        // A circle on the floor; it fills as it is held.
+        const part = S.event.st === 1 ? S.event.held / OPEN.event.hold : 0;
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
+        ctx.beginPath(); ctx.arc(0, 0, OPEN.event.r * px, 0, 7); ctx.fillStyle = "rgba(242, 179, 61, 0.12)"; ctx.fill();
+        ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2b33d"; ctx.setLineDash([scale * 6, scale * 4]); ctx.lineDashOffset = -now / 70; ctx.stroke(); ctx.setLineDash([]);
+        if (part > 0) { ctx.beginPath(); ctx.arc(0, 0, OPEN.event.r * px, -Math.PI / 2, -Math.PI / 2 + part * 2 * Math.PI); ctx.lineWidth = scale * 4; ctx.strokeStyle = "#fff6d6"; ctx.stroke(); }
+        ctx.restore();
+        label(S.event.st === 1 ? `Hold: ${Math.max(0, OPEN.event.hold - S.event.held)}` : "Hold the circle", x, y - px * 1.2, "#f2b33d", 0.9);
+      } else {
+        // A standing stone with a red gem.
+        ctx.beginPath(); ctx.ellipse(x, y + px * 0.3, px * 0.9, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
+        ctx.fillStyle = "#8f7566"; ctx.strokeStyle = "#2b1d3a"; ctx.lineWidth = scale;
+        ctx.beginPath(); ctx.moveTo(x - px * 0.6, y + px * 0.3); ctx.lineTo(x - px * 0.4, y - px * 1.9); ctx.lineTo(x, y - px * 2.4); ctx.lineTo(x + px * 0.4, y - px * 1.9); ctx.lineTo(x + px * 0.6, y + px * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y - px * 1.4, px * 0.24, 0, 7); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.stroke();
+        glow(site.x, site.y - 1.4, 1.6, "#ff5a4a", 0.35 + 0.15 * Math.sin(now / 280));
+        label(S.event.st === 1 ? `Wave ${S.event.wave} of ${OPEN.event.waves}` : "Challenge stone", x, y - px * 3, "#ff8a7a", 0.8);
+      }
+    }
+  }
   if (S.goal.kind === "hunt") return;
   f.open.goals.forEach((g, i) => {
     const [x, y] = toScreen(g.x, g.y), st = S.goal.st[i] ?? 0;
@@ -2212,7 +2246,7 @@ function drawProps(f: Floor, now: number) {
     if (!q.done && !(q.kind === "hunter" && q.accepted) && !(q.kind === "faith" && (S.questRun.faith || S.questRun.faithDone)) && !((q.kind === "oath" || q.kind === "wager" || q.kind === "alchemy" || q.kind === "fetch") && q.accepted && !q.given)) label("!", qx, qy - px * 2.7 + Math.sin(now / 250) * scale * 2, "#f2b33d", 1.6);
   }
   // A lost strongbox, once its room is cleared and until someone picks it up.
-  if (q?.kind === "fetch" && q.accepted && !q.given && !q.done && q.froom !== undefined && S.rooms[q.froom] === 2) {
+  if (q?.kind === "fetch" && q.accepted && !q.given && !q.done && (q.fpack !== undefined || (q.froom !== undefined && S.rooms[q.froom] === 2))) {
     const [bx, by] = toScreen(q.fx!, q.fy!), bob = Math.sin(now / 300) * scale * 1.5;
     shadow(bx, by + px * 0.3, px * 0.35);
     ctx.fillStyle = "#2b1d3a"; ctx.fillRect(bx - 5 * scale, by - 4 * scale + bob, 10 * scale, 8 * scale);
@@ -2832,6 +2866,8 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (S.liftFound) mark(f.open!.gate.x, f.open!.gate.y, "▲", liftOpen() ? "#7fd6ff" : "#f2b33d");
   f.open!.goals.forEach((g, i) => { if (S.goal.st[i] !== 2) mark(g.x, g.y, "!", S.goal.st[i] === 1 ? "#ff5a4a" : "#ff9d3c"); });
   if (f.open!.vault && !S.vaultDone && known(f.open!.vault.x, f.open!.vault.y)) mark(f.open!.vault.x, f.open!.vault.y, "☠", "#d94b3d");
+  if (f.open!.event && S.event.st !== 2 && known(f.open!.event.x, f.open!.event.y)) mark(f.open!.event.x, f.open!.event.y, "★", "#f2b33d");
+  if (f.quest && S.quest && !S.quest.done && !S.quest.failed && known(f.quest.x, f.quest.y)) mark(f.quest.x, f.quest.y, "?", "#4faa55");
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
@@ -3038,6 +3074,8 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (near(f.bossChest) && !you.bchest && S.rooms[f.bossChest!.room] !== 3) text = "Press F to open your boss chest";
   else if (S.pending.length && !fighting() && (near(f.bossChest) || near(f.chest) || near(f.hidden))) text = "Press F to see your reward";
   else if (near(f.elevator, 2.2) && !fighting()) text = S.floorNo === S.lastFloor ? "The top of the keep. Stand here to finish the run." : players.some((q) => q.row[6] === 2) ? `The lift brings back the fallen for ${S.reviveCost} gold each, from the party's purses` : players.length > 1 ? "The lift leaves when everyone is on it" : "Going up…";
+  const site = f.open?.event;
+  if (site && S.event.st === 0 && Math.hypot(site.x - S.x, site.y - S.y) <= 2.2 + (site.kind === "hold" ? OPEN.event.r : 0) && !text) text = site.kind === "challenge" ? "Press F to start the challenge: three waves for a rich chest" : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
   const spot = nearGoal();
   if (spot >= 0 && (!text || text.startsWith("Press F to see"))) text = S.goal.kind === "levers" ? "Press F to pull the lever" : "Press F to break the seal. Its guards will come.";
   if (f.open && near(f.elevator, 2.4) && !liftOpen()) text = f.boss ? "The lift wakes when the boss is dead." : `The lift is shut. ${goalLine()}`;

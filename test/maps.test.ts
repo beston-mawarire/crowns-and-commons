@@ -310,4 +310,85 @@ describe("playing on an open floor", () => {
     // Never on a boss floor.
     for (let seed = 1; seed <= 6; seed++) expect(climb(seed, 3).w.floor.open!.vault).toBe(null);
   });
+
+  it("a challenge stone calls three waves, each led by an elite, and pays a rich chest; holding a circle pays a mystery chest", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40 && seen.size < 2; seed++) {
+      const t = climb(seed, 2), v = t.w.event;
+      if (!v || seen.has(v.kind)) continue;
+      seen.add(v.kind);
+      t.p.hp = t.p.maxHp = 1e6;
+      t.p.x = v.x + 1; t.p.y = v.y;
+      t.w.act("p0");
+      expect(v.state).toBe(1);
+      const gang = () => t.w.enemies.filter((e: any) => e.ev);
+      if (v.kind === "challenge") {
+        for (let wave = 1; wave <= OPEN.event.waves; wave++) {
+          expect(v.wave).toBe(wave);
+          expect(gang().filter((e: any) => e.elite).length).toBe(1);
+          for (const e of gang()) t.any.killEnemy(e, t.p);
+        }
+        expect(v.state).toBe(2);
+        expect(t.any.chests.at(-1)).toMatchObject({ kind: "gear", rich: true, best: 2 });
+      } else {
+        t.p.x = v.x; t.p.y = v.y;
+        t.step(Math.ceil(OPEN.event.hold / TICK / 2));
+        expect(v.state).toBe(1);
+        expect(gang().length).toBeGreaterThan(3);
+        // Out of the circle the clock stops.
+        const held = v.held;
+        t.p.x = v.x + OPEN.event.r + 3; t.step(40);
+        expect(v.held).toBe(held);
+        t.p.x = v.x;
+        t.step(Math.ceil(OPEN.event.hold / TICK / 2) + 5);
+        expect(v.state).toBe(2);
+        expect(t.any.chests.at(-1).kind).toBe("mystery");
+      }
+      expect(World.load(JSON.parse(JSON.stringify(t.w.save()))).event!.state).toBe(2);
+    }
+    expect([...seen].sort()).toEqual(["challenge", "hold"]);
+  });
+
+  it("quests are given on open floors: never on a boss floor, and a strongbox lies with a far pack until that pack is dead", () => {
+    let givers = 0, fetched = false;
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(climb(seed, 3).w.floor.quest).toBe(null);
+      const t = climb(seed, 2);
+      if (!t.w.floor.quest) continue;
+      givers++;
+      const q = t.w.quest!;
+      expect(q).toBeTruthy();
+      expect(t.w.floor.solid[Math.floor(q.x) + Math.floor(q.y) * MAP_W]).toBe(0);
+      if (q.kind !== "fetch" || fetched) continue;
+      fetched = true;
+      t.p.hp = t.p.maxHp = 1e6;
+      t.p.x = q.x; t.p.y = q.y; t.w.questAct("p0");
+      expect(q.accepted).toBe(true);
+      const pack = t.w.packs[q.fpack!];
+      t.p.x = q.fx!; t.p.y = q.fy!; t.step(8);
+      expect(q.given).toBe(0);
+      for (const e of t.w.enemies.filter((e: any) => e.pack === pack.id)) t.any.killEnemy(e, t.p);
+      t.step(3);
+      expect(q.given).toBe(1);
+    }
+    expect(givers).toBeGreaterThan(10);
+    expect(fetched).toBe(true);
+  });
+
+  it("someone you escort on an open floor is paid for at the lift", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const t = climb(seed, 2), q = t.w.quest;
+      if (!q || q.kind !== "escort") continue;
+      t.p.hp = t.p.maxHp = 1e6;
+      t.p.x = q.x; t.p.y = q.y; t.w.questAct("p0");
+      expect(t.w.escort).toBeTruthy();
+      const lift = t.w.floor.elevator;
+      t.p.x = lift.x + 3; t.p.y = lift.y; t.step(40);
+      for (const e of [...t.w.enemies]) t.any.killEnemy(e, t.p);
+      t.p.x = lift.x + 3; t.step(60);
+      expect(q.done).toBe(true);
+      return;
+    }
+    throw new Error("no escort quest in 200 seeds");
+  });
 });

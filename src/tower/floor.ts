@@ -97,6 +97,8 @@ export interface Floor {
     gate: { x: number; y: number };
     /** A champion's vault: a champion and its pack guard a champion's chest. On some floors without a boss. */
     vault: { x: number; y: number } | null;
+    /** An event on the map, started with the use key: a challenge stone (three waves) or a circle to hold. On some floors without a boss. */
+    event: { x: number; y: number; kind: "challenge" | "hold" } | null;
   };
 }
 
