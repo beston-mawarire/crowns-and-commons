@@ -115,6 +115,9 @@ const S = {
   liftFound: false,
   /** Choosing a level-up (opened with L) and not a chest's reward. */
   pickLevel: false,
+  /** What the floor is worth (see World.tier): prices go by it. Whether this floor's vault champion is dead. */
+  tier: 1,
+  vaultDone: false,
   code: "",
   ws: null as WebSocket | null,
   me: "",
@@ -372,7 +375,8 @@ function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
-  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf;
+  S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd;
+  fog = S.floor.open ? newFog() : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
   // The first floor of each level says where you are.
   if ((m.no - 1) % 5 === 0 && Date.now() - (S.levelShown.get(m.no) ?? 0) > 60000) { S.levelShown.set(m.no, Date.now()); setTimeout(() => banner(`Level ${m.lvl ?? 1}: ${LEVEL_NAMES[(m.lvl ?? 1) - 1]}`), m.no === 1 ? 300 : 900); }
@@ -505,7 +509,8 @@ function onSnapshot(m: any) {
       const done = ev.st.filter((x: number) => x === 2).length;
       if (done > before) { sfx("loot", 0.8, done === ev.st.length ? 1.4 : 1.1); if (done === ev.st.length) { banner("The lift is open"); toast(S.liftFound ? "The lift is open. Press T to teleport to it." : "The lift is open. Find the way out."); } else toast(goalLine()); }
       else if (ev.st.includes(1)) toast("The seal's guards are here!");
-    } else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
+    } else if (ev.k === "vault") { S.vaultDone = true; toast("The vault's champion is dead. Its chest is yours."); }
+    else if (ev.k === "lift") { S.liftFound = true; sfx("page", 0.8); toast("The way out is found. Press T to teleport to it when no enemy is after you."); }
     else if (ev.k === "recall") {
       const t0 = performance.now();
       for (const [x, y] of [[ev.x, ev.y], [ev.tx, ev.ty]]) { S.fx.push({ kind: "ring", x, y, t0, life: 500, r: 1.6, colour: "#7fd6ff" }); emit(SPARK, x, y, 14, "#bfeaff", { z: 0.6, up: 2.5, life: 0.6, speed: 2.5 }); }
@@ -881,7 +886,7 @@ const HOW: Record<AbilityId, [string, string]> = {
 
 /** The second help page: what the things you find are for. */
 const GUIDE: [string, string][] = [
-  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Pink, and shining: the armoury, a choice of three weapons that each change your basic attack. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
+  ["Chests", "Pack leaders, champions and bosses leave chests. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Pink, and shining: the armoury, a choice of three weapons that each change your basic attack. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
   ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
   ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
@@ -893,22 +898,21 @@ const GUIDE: [string, string][] = [
   ["Armour", "Armour makes every enemy hit do a little less. Each class has a little of its own, but most of it comes from what you wear. Body armour gives armour by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds a good deal more, so a Crusader is as tough as his gear. Your gear window (I) shows your armour and how much it stops."],
   ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
   ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
-  ["Shops", "The first shop sells potions, secret keys and chaos orbs. The peddler on floor 3 also sells gear, a Phoenix Feather and a herald key."],
+  ["Shops", "The gatekeeper by the way in on floor 1 sells potions, secret keys and chaos orbs. Every floor after has a peddler somewhere along the way, who also sells gear, a Phoenix Feather and a herald key. A $ on the map once you have seen them."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
   ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
-  ["Quests", "A green ! on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants help searching: clear every fight room on the floor with them alive, then lead them to the lift, and keep enemies off them. A solo adventurer wants gold for gear and may repay you on a higher level, or may not. A hunter wants tusks from elites. An old monk sets a test for parties with a Monk: no health potions for two floors. A merchant wants a strongbox found in the deepest room and brought back. Each other class has a trial of its own: a Knight-Captain's oath for Crusaders (nobody goes down), an Old Fletcher's wager for Rangers (beat par on the next floor) and an Alchemist's errand for Wizards (set off five barrels). Win a trial and that class is stronger for the rest of the climb."],
   ["Boss mechanics", "Every third boss attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out."],
-  ["Challenge Room", "A side room you do not have to enter. Three waves, each led by an elite. Win for a rich chest: two or three pieces, Rare or better."],
-  ["Hidden rooms", "Some floors hide a room. Look for a short dead-end passage that ends in a cracked wall. Press F at the wall to break it. The chest inside has gold and two pieces of Rare gear or better."],
   ["Par time and seeds", "Each floor has a par time, shown under the floor number. Finish under it and everyone gets gold. Every tower has a seed, shown in the menu. Type a seed in the lobby to climb the same tower again."],
   ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
   ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
   ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
   ["The forge", "An orange chest. It makes one piece you already wear better."],
-  ["The tower", "Three levels of five floors: the Goblin Keep, the Restless Crypt and the Ember Crown. Each has its own enemies and a boss on its fifth floor. New kinds of Legendary turn up on each level."],
+  ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
+  ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
+  ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
   ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
-  ["Doors and the map", "A door's badge shows the chest behind it. A red spark means the fight has a twist; its name shows when the doors shut. Two doors side by side with different chests are a fork: take one and the other seals."],
+  ["The map and the fog", "Ground nobody has been near is dark. The corner map shows what is around you; hold Tab for the whole floor."],
   ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
   ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
 ];
@@ -1820,6 +1824,7 @@ function draw(now: number, dt: number) {
     g.addColorStop(0, "rgba(20, 12, 30, 0)"); g.addColorStop(1, "rgba(20, 12, 30, 0.96)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
+  drawFog(players);
   const wash = 1 - (now - S.flash.t0) / 280;
   if (wash > 0) { ctx.globalAlpha = 0.3 * wash; ctx.fillStyle = S.flash.colour; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
@@ -1906,8 +1911,21 @@ function nearGoal(): number {
 
 /** The levers and seals of an open floor's goal. */
 function drawGoals(f: Floor, now: number) {
-  if (!f.open || S.goal.kind === "hunt") return;
+  if (!f.open) return;
   const px = tilePx();
+  const v = f.open.vault;
+  if (v && !S.vaultDone) {
+    // A champion's vault: a ring of red runes where the champion waits.
+    const [x, y] = toScreen(v.x, v.y);
+    if (x > -px * 4 && y > -px * 4 && x < canvas.width + px * 4 && y < canvas.height + px * 4) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.55);
+      ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(217, 75, 61, 0.8)"; ctx.setLineDash([scale * 6, scale * 5]); ctx.lineDashOffset = now / 90;
+      ctx.beginPath(); ctx.arc(0, 0, px * 2.6, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+      label("Champion's vault", x, y - px * 3, "#ff8a7a", 0.8);
+    }
+  }
+  if (S.goal.kind === "hunt") return;
   f.open.goals.forEach((g, i) => {
     const [x, y] = toScreen(g.x, g.y), st = S.goal.st[i] ?? 0;
     if (x < -px * 4 || y < -px * 4 || x > canvas.width + px * 4 || y > canvas.height + px * 4) return;
@@ -2728,6 +2746,35 @@ function drawFx(now: number) {
 }
 
 /** The map: rooms you have seen, a question mark for the next ones, a dot for each player. */
+// Fog on an open floor: ground nobody has been near is dark. The fog is a small picture, one dot for every two tiles,
+// with holes rubbed in it around each living player; drawn stretched over the floor, its edges come out soft.
+const FOG_CELL = 2, FOG_SEE = 13;
+let fog: HTMLCanvasElement | null = null;
+function newFog(): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = MAP_W / FOG_CELL; c.height = MAP_H / FOG_CELL;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#1a1024"; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function drawFog(players: Drawn[]) {
+  if (!fog) return;
+  const g = fog.getContext("2d")!;
+  g.globalCompositeOperation = "destination-out";
+  for (const p of players) {
+    if (p.row[6] === 2) continue;
+    const x = p.x / FOG_CELL, y = p.y / FOG_CELL, r = FOG_SEE / FOG_CELL;
+    const hole = g.createRadialGradient(x, y, r * 0.6, x, y, r);
+    hole.addColorStop(0, "rgba(0, 0, 0, 1)"); hole.addColorStop(1, "rgba(0, 0, 0, 0)");
+    g.fillStyle = hole; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = "source-over";
+  const [x0, y0] = toScreen(0, 0), [x1, y1] = toScreen(MAP_W, MAP_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(fog, x0, y0, x1 - x0, y1 - y0);
+  ctx.imageSmoothingEnabled = false;
+}
+
 // The map of an open floor: drawn in as the party walks it. The floor is cut into squares of eight tiles; a square is
 // on the map once any player has been within reach of it.
 const CHART_CELL = 8, CHART_SEE = 17;
@@ -2784,6 +2831,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   // The way out once found; the floor's goal from the start, so the party knows where to head; shops and the like once seen.
   if (S.liftFound) mark(f.open!.gate.x, f.open!.gate.y, "▲", liftOpen() ? "#7fd6ff" : "#f2b33d");
   f.open!.goals.forEach((g, i) => { if (S.goal.st[i] !== 2) mark(g.x, g.y, "!", S.goal.st[i] === 1 ? "#ff5a4a" : "#ff9d3c"); });
+  if (f.open!.vault && !S.vaultDone && known(f.open!.vault.x, f.open!.vault.y)) mark(f.open!.vault.x, f.open!.vault.y, "☠", "#d94b3d");
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
@@ -2983,7 +3031,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
   else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
-  else if (nearSlots()) text = `Press F to spin for ${slotPrice(S.floorNo)} gold`;
+  else if (nearSlots()) text = `Press F to spin for ${slotPrice(S.tier)} gold`;
   else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";
   else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
@@ -3019,9 +3067,8 @@ function start() {
     if (!nameInput.value.trim()) return void nameInput.focus();
     if (/^[A-Z0-9]{5}$/.test(code)) location.href = `/tower/?room=${code}`;
   };
-  $("#start").onclick = () => { unlockSound(); send({ t: "start", seed: seedOf($<HTMLInputElement>("#seed").value), maps: $<HTMLInputElement>("#openmaps").checked ? 1 : 0 }); };
-  $<HTMLInputElement>("#openmaps").checked = store.get("tower:open") === "1";
-  $<HTMLInputElement>("#openmaps").onchange = (e) => store.set("tower:open", (e.target as HTMLInputElement).checked ? "1" : "0");
+  $("#start").onclick = () => { unlockSound(); send({ t: "start", seed: seedOf($<HTMLInputElement>("#seed").value) }); };
+
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };

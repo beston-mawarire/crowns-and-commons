@@ -686,3 +686,10 @@ unchanged. Rules and numbers are in `docs/OPEN_MAPS.md` under "Step 2, as built"
 Open floors now have a goal that opens the lift (captains, levers or seals), a boss hall on floors 3, 6 and 9, a shop on
 every floor, shrines and slot machines, a gate over the lift and a teleport to it (T). In both games a level-up no
 longer opens by itself: press L. The line "Alone, you hit harder..." is gone. Details: `docs/OPEN_MAPS.md`, "Step 3, as built".
+
+## The tower is nine open floors (23 December 2026)
+
+Every new run is now the rebuilt tower: three levels of three floors on open maps, with fog and champions' vaults.
+Prices, gold and gear levels follow `World.tier`. Twists, quests, forks, hidden rooms and challenge rooms are out of
+play until step 5 of `docs/OPEN_MAPS.md`; their code is kept for that step. Everything in this file written before
+23 December about rooms, doors and fifteen floors describes the old tower.

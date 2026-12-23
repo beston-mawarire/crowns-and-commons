@@ -95,6 +95,8 @@ export interface Floor {
     goals: { x: number; y: number }[];
     /** Where a player who teleports to the way out arrives: the lift, or the door of the boss's hall. */
     gate: { x: number; y: number };
+    /** A champion's vault: a champion and its pack guard a champion's chest. On some floors without a boss. */
+    vault: { x: number; y: number } | null;
   };
 }
 

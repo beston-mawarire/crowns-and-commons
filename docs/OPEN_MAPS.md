@@ -31,7 +31,7 @@ backtracking; Path of Exile players rate maze maps with long dead ends lowest; M
    player instead of per room, and sending each browser only what is near it. Caves playable as a test floor.
 3. **Goals, places and bosses.** Done 23 December 2026 (see "Step 3, as built" below), but for champions' vaults and fog. The floor's goal and way out; shop, shrine, slot machine, chests and champions' vaults as
    places; the boss arena on the third floor of a level; fog and the map.
-4. **The labyrinth and the palace in play; the tower becomes nine floors.** Every per-floor number is moved from fifteen
+4. **The labyrinth and the palace in play; the tower becomes nine floors.** Switched 23 December 2026; the old floors' code is not deleted yet (see "Step 4, as built"). Every per-floor number is moved from fifteen
    floors to nine (enemy strength, gear strength, rarity, experience for twelve level-ups, shops, par). The old floors and
    everything that only they used are deleted.
 5. **Events, quests and looks.** Twists as events, the escort and fetch quests on open maps, cave walls and palace carpets
@@ -85,6 +85,29 @@ still starts floor 1 of 15. Not checked: four players at once, floors 4 to 9 on 
 Checked: 245 tests (goal on every floor of 12 seeds, hall closed but for its door, everything reachable); in a browser:
 the gate, a lever pulled, a seal broken and its guards, walking into a boss hall and the boss appearing. Not checked on
 screen: a whole floor played to its lift, the hall after the boss dies, four players.
+
+## Step 4, as built
+
+- **Every new run is the nine-floor tower on open maps.** The lobby's test tick box is gone. (`tower-room.ts` starts
+  `World` with `open = true`; on a developer's machine the start option `old: 1` starts the fifteen-floor tower.)
+- **A run saved before the switch carries on as the old tower** until it ends: `Save.open` is not set on it.
+- **Per-floor numbers go by `World.tier`**: the floor of the old tower each open floor stands for (1, 3, 5, 6, 8, 10,
+  12, 13, 15). Shop stock and prices, slot machine price, chest gold, the level of gear, forge and armoury cards, the
+  gold for a floor under par, the price of a revive and what armour is worth all use it. Enemy health and damage already
+  used `depth`. The goal's gold uses `tier` too.
+- **Champions' vaults** (added with this step): on half the floors without a boss, at the free place farthest from
+  everything else. A champion and its pack; it leaves a champion's chest. Marked on the map once seen.
+- **Fog** (added with this step): ground no player has been within 13 tiles of is dark, in the game view as on the map.
+- **A wiped-out pack counts as a fight won** for shrine enchantments that last a number of fights.
+- **Not done: deleting the old floors.** `makeFloor`, room fights, twists, forks, hidden rooms and quests are still in the
+  code, with their tests. Step 5 turns twists and quests into things on open maps and reuses much of that code; what is
+  left unused after step 5 is deleted then. Until then the old tower can only be reached by a saved run or the
+  developer's option.
+- **Gone from play until step 5:** twists, quests (so no hunter, escort, faith, oath or wager), the fork, hidden rooms,
+  the small floor chest, challenge rooms. Secret keys now only open the secret chest behind a boss.
+
+Checked: 247 tests; in a browser: a default run starts on "Floor 1 of 9" open maps, fog, a vault. Not checked: a whole
+run played from floor 1 to the last boss; whether gold, gear and levels come at a good pace over nine floors.
 
 ## The makers, in short
 

@@ -282,4 +282,32 @@ describe("playing on an open floor", () => {
     t.any.killEnemy(e, t.p);
     expect(t.w.enemies.length).toBe(n - 1 + 2);
   });
+
+  it("the nine floors are worth what the old fifteen were: prices and gold go by the floor each stands for", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => climb(3, n).w.tier)).toEqual([1, 3, 5, 6, 8, 10, 12, 13, 15]);
+    expect(new World(3, 7, 0).tier).toBe(7);
+    expect(climb(3, 9).w.reviveCost).toBe(new World(3, 15, 0).reviveCost);
+  });
+
+  it("a champion's vault holds a champion that leaves a champion's chest, once", () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 12 && seen < 3; seed++) {
+      const t = climb(seed, 2), v = t.w.floor.open!.vault;
+      if (!v) continue;
+      seen++;
+      t.p.hp = t.p.maxHp = 1e6;
+      const pack = t.w.packs.find((a) => a.vault)!;
+      expect(pack.loot).toBe("champion");
+      expect(t.w.packs.filter((a) => a.loot).length).toBe(OPEN.leaders.length + 1);
+      t.p.x = v.x - 2; t.p.y = v.y; t.step(8);
+      const champ = t.w.enemies.find((e: any) => e.pack === pack.id && e.champion)!;
+      t.any.killEnemy(champ, t.p);
+      expect(t.any.chests.map((c: any) => c.kind)).toEqual(["champion"]);
+      const back = World.load(JSON.parse(JSON.stringify(t.w.save())));
+      expect(back.packs.find((a) => a.vault)!.met).toBe(true);
+    }
+    expect(seen).toBe(3);
+    // Never on a boss floor.
+    for (let seed = 1; seed <= 6; seed++) expect(climb(seed, 3).w.floor.open!.vault).toBe(null);
+  });
 });

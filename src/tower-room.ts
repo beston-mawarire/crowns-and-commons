@@ -203,9 +203,9 @@ export class TowerRoom extends DurableObject<Env> {
       d.result = undefined;
       // On a developer's machine only (DEV_TOOLS in .dev.vars), a run may start on a later floor.
       const dev = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1";
-      const firstFloor = dev && m.floor >= 1 && m.floor <= (m.maps ? 9 : LAST_FLOOR) ? Math.floor(m.floor) : 1;
+      const firstFloor = dev && m.floor >= 1 && m.floor <= (m.old ? LAST_FLOOR : 9) ? Math.floor(m.floor) : 1;
       // Anyone may name the tower's seed: the same seed builds the same floors, rooms and chests.
-      this.world = new World(m.seed > 0 && m.seed <= 0xffffffff ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0] || 1, firstFloor, Date.now(), !!m.maps);
+      this.world = new World(m.seed > 0 && m.seed <= 0xffffffff ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0] || 1, firstFloor, Date.now(), !(dev && m.old));
       // Developer's machine only: every fight room gets one modifier, for looking at it.
       if (dev && typeof m.mod === "string" && m.mod in MOD_NAME) this.world.mods = this.world.floor.rooms.map((r, i) => (r.kind === "combat" && this.world!.rewards[i] !== "champion" ? (m.mod as RoomMod) : ""));
       // Developer's machine only: every fight but a fork's is already won, for walking straight to a shrine or a fork.
