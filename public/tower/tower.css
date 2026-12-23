@@ -359,3 +359,7 @@ button.lootcard:hover .choose { background: #ffd062; }
 .slot.pop { animation: slotpop 0.26s ease-out; }
 @keyframes slotpop { 0% { transform: scale(1); filter: brightness(1); } 35% { transform: scale(1.16); filter: brightness(1.5); } 100% { transform: scale(1); filter: brightness(1); } }
 @media (prefers-reduced-motion: reduce) { #me.hit, .slot.pop { animation: none; } }
+
+/* A weapon's style on its card: what it does to your basic attack, set apart from a Legendary's power by its colour. */
+.lootcard .power.style, .power.style { border-color: var(--blue); background: #eaf2ff; }
+.power.style b { color: var(--blue); }

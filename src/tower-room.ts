@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ABILITY, CLASS_IDS, LAST_FLOOR, MAX_PLAYERS, TICK, World, type ClassId, type Save } from "./tower/sim";
 import { versionOf, type Env } from "./worker";
-import { LEGENDS, MOD_NAME, type RoomMod } from "./tower/loot";
+import { ARTS, LEGENDS, MOD_NAME, type ArtId, type RoomMod } from "./tower/loot";
 
 interface Seat { id: string; token: string; name: string; cls: ClassId }
 interface Stored { code: string; phase: "lobby" | "run" | "over"; seats: Seat[]; save?: Save; result?: unknown }
@@ -227,6 +227,12 @@ export class TowerRoom extends DurableObject<Env> {
       // Developer's machine only: start wearing the named Legendaries ("fan,grace").
       if (dev && typeof m.legend === "string") for (const p of this.world.players.values()) {
         for (const id of m.legend.split(",")) { const lg = LEGENDS.find((l) => l.id === id); if (lg) p.gear[lg.slot] = { slot: lg.slot, rarity: 3, name: lg.name, stats: [...(lg.stats ?? [])], legend: lg.id }; }
+        (this.world as unknown as { recalc(p: unknown): void }).recalc(p);
+      }
+      // Developer's machine only: start holding a weapon of the named style ("rapier").
+      if (dev && typeof m.art === "string" && m.art in ARTS) for (const p of this.world.players.values()) {
+        if (ARTS[m.art as ArtId].cls !== p.cls) continue;
+        p.gear.weapon = { slot: "weapon", rarity: 2, name: `Test, ${ARTS[m.art as ArtId].name}`, stats: [["basic", 10]], art: m.art as ArtId, look: ARTS[m.art as ArtId].look };
         (this.world as unknown as { recalc(p: unknown): void }).recalc(p);
       }
       if (dev && m.kit) for (const p of this.world.players.values()) { p.keys = 3; p.orbs = 3; p.heraldKeys = 1; }

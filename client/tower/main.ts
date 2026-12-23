@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -102,7 +102,7 @@ interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any
 interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string; /** 1: blood left by a Rupture. 2: embers left by a Cinderpop. */ v?: number }
 interface ShotAt { s: Shot; x: number; y: number }
-interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string }
+interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
 interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
@@ -439,7 +439,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
       const own = ev.o === S.me && !ev.c ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
-      if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range, tint: ev.o ? legendTint(ev.o) : "" });
+      if (own) own.id = ev.id; else S.shots.push({ id: ev.id, mine: false, kd: ev.kd, x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range, tint: ev.o ? legendTint(ev.o) : "", sz: ev.sz });
     } else if (ev.k === "pjx") {
       const i = S.shots.findIndex((s) => s.id === ev.id);
       if (i >= 0) {
@@ -461,7 +461,7 @@ function onSnapshot(m: any) {
         // A level gained in the fight is chosen once the fight is over.
         if (S.pending.some((x) => x.what === "level")) setTimeout(() => { if (!fighting() && !S.picking && S.pending.length) openPick(true); }, 900);
       }
-    } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast("A chest appears!"); }
+    } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast(ev.kd === "arms" ? "An armoury chest appears!" : "A chest appears!"); if (ev.kd === "arms") { const t0 = performance.now(); S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0, life: 700, r: 4, colour: CHEST_COLOUR.arms, n: 0.8 }); emit(EMBER, ev.x, ev.y, 20, "#ffb3d6", { speed: 2.5, up: 3, life: 1.2 }); sfx("bell", 0.5, 1.5); } }
     else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
     else if (ev.k === "arc") { S.fx.push({ kind: "arc", x: ev.pts[0][0], y: ev.pts[0][1], pts: ev.pts, t0: performance.now(), life: 180 }); }
     else if (ev.k === "pjv") { const sh = S.shots.find((x) => x.id === ev.id); if (sh) Object.assign(sh, { x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range }); }
@@ -721,11 +721,8 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "bash") { if (!mine) { S.swings.set(ev.id, now); bashFx(ev.x, ev.y, ev.ang, now, S.areas.get(ev.id) ?? 1); } }
     else if (ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
     else if (ev.a === "blink") { S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }); synth("blink", mine ? 0.45 : 0.25); }
-    else if (!mine && (ev.a === "swing" || ev.a === "staff")) {
-      S.swings.set(ev.id, now);
-      S.fx.push({ kind: "slash", x: ev.x, y: ev.y, t0: now, life: 160, a: ev.ang, half: 0.9, r: ev.a === "swing" ? 1.9 : 2.2, colour: legendTint(ev.id) });
-      sfx("swing", 0.3);
-    } else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
+    else if (!mine && (ev.a === "swing" || ev.a === "staff")) meleeFx(ev.id, ev.a, ev.x, ev.y, ev.ang, ev.v, now, !!((S.snaps.at(-1)?.p.get(ev.id)?.[7] ?? 0) & 2));
+    else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
     else if (!mine && (ev.a === "shot" || ev.a === "venom")) sfx("swing", 0.25, 1.5);
   } else if (ev.k === "roll") { if (ev.id !== S.me) { sfx("roll", 0.3); const [x, y] = where(ev.id); emit(DUST, x, y + 0.3, 5, "#d9cdb8", { z: 0.05 }); } }
   else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
@@ -861,10 +858,11 @@ const HOW: Record<AbilityId, [string, string]> = {
 
 /** The second help page: what the things you find are for. */
 const GUIDE: [string, string][] = [
-  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
+  ["Chests", "A chest may appear when a fight ends. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Pink, and shining: the armoury, a choice of three weapons that each change your basic attack. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
   ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
   ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
   ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
+  ["Weapon styles", "Some Rare weapons are a kind of their own, and make your basic attack in a different way: a Rapier lunges, a Greatsword sweeps wide, a Spear thrusts and shoves, a Fan Bow looses four arrows, a Glacier Staff throws one huge icicle that may freeze. The card says what it does. Each class has four. A pink armoury chest lets you choose one of three; one Rare weapon in four found elsewhere has a style too. Legendary weapons have powers of their own instead."],
   ["Reactions", "Some effects set each other off. Shatter: a heavy blow (Smite, the third staff hit, a Focus Shot, a powder barrel) on a frozen enemy breaks the ice, hits half as hard again and chills everything near. Short-Circuit: an icicle or a bleed on a shocked enemy snaps lightning to the enemies around it. Cinderpop and Rupture: knock back a burning or bleeding enemy (Shield Bash, the third staff hit, Cleansing Palm) and it leaves fire or blood on the floor where it stood."],
   ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
   ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
@@ -1103,13 +1101,15 @@ function itemCard(it: Item, compare: boolean) {
   for (const [k, v] of was) rows.push(`<li class="lost"><span>${esc(statLine(k as keyof Stats, v))}</span><i class="down">lost</i></li>`);
   const legends = [it.legend, it.legend2].map((id) => LEGENDS.find((l) => l.id === id)).filter((l) => !!l);
   const powers = legends.filter((l) => l!.text).map((l, i) => `<p class="power${i ? " second" : ""}">${esc(l!.text!)}</p>`).join("");
-  const oldPower = old ? [old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text).filter(Boolean).join(" ") : "";
+  // A weapon's style: what it does to your basic attack.
+  const style = it.art ? `<p class="power style"><b>${esc(ARTS[it.art].name)}.</b> ${esc(ARTS[it.art].text)}</p>` : "";
+  const oldPower = old ? [old.art ? `${ARTS[old.art].name} style.` : "", ...[old.legend, old.legend2].map((id) => LEGENDS.find((l) => l.id === id)?.text)].filter(Boolean).join(" ") : "";
   // A weapon shows its own picture; an offhand or armour shows its slot's.
   const hueOf = it.rarity >= 1 ? [0, 35, 80, 140, 190, 250, 300][styleOf(it) % 7] : 0;
   const art = it.look ? spriteHtml(it.look, 30).replace('style="', `style="filter:hue-rotate(${weaponStyle(lookOf(it)).hue}deg);`) : "";
   return `<header><span class="sloticon${art ? " art" : ""}"${art ? "" : ` style="--tint:hsl(${(210 + hueOf) % 360} 55% ${it.rarity >= 1 ? 52 : 60}%)"`}>${art || gearIcon(it)}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
-    <ul class="stats">${rows.join("")}</ul>${powers}
+    <ul class="stats">${rows.join("")}</ul>${style}${powers}
     ${legends[0] ? setBox(it, legends[0].tag) : ""}
     ${compare ? `<small class="old">${old ? `Replaces <b style="color:${RARITY_COLOUR[old.rarity]}">${esc(old.name)}</b>${oldPower ? `. You lose: ${esc(oldPower)}` : ""}` : "Nothing worn in this slot yet"}</small>` : ""}`;
 }
@@ -1184,6 +1184,7 @@ function sourceOf(r: Pending): [string, string] {
   if (r.title) return [r.title, "#8e4fd0"];
   if (r.what === "level") return ["Level up!", "#8e4fd0"];
   if (r.what === "forge") return ["The forge", CHEST_COLOUR.forge];
+  if (r.what === "arms") return ["The armoury", CHEST_COLOUR.arms];
   if (r.what === "sigil") return ["A Lesser Blessing", CHEST_COLOUR.sigil];
   if (r.chest === -7) return ["Quest reward", "#4faa55"];
   const kd = r.chest === -2 ? "boss" : r.chest === -5 || r.chest === -6 ? "secret" : S.chests.get(r.chest ?? 0)?.kd ?? "gear";
@@ -1205,7 +1206,7 @@ function renderPick() {
   if (!r) return openPick(false);
   const [title, colour] = sourceOf(r);
   const note = r.all ? (r.cards.length > 1 ? "All of it is yours. Wear a piece, keep it in your backpack, or scrap it for gold." : "It is yours. Wear it, keep it in your backpack, or scrap it for gold.")
-    : { gear: "Choose one. It replaces what you wear in that slot.", forge: "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
+    : { arms: "Choose one weapon. Each makes your basic attack in a different way. The weapon you hold goes to your backpack.", gear: "Choose one. It replaces what you wear in that slot.", forge: "Choose one piece you wear. The forge makes it better.", sigil: `Choose one. It lasts the whole run. You hold ${S.sigils.length} of ${SIGIL_MAX}.`, level: "Choose one. Each is small, and they add up for the whole run." }[r.what];
   // Cards deal in once for each reward, not again after every choice.
   const deal = S.dealt !== r.id ? " deal" : "";
   S.dealt = r.id;
@@ -1316,11 +1317,40 @@ function release(slot: number) {
 }
 
 /** Tell the server about a cast, with the moment of the fight this screen is showing. */
+/** The style of the weapon you hold, if it has one. */
+const myArt = () => { const id = artOf(S.cls, S.gear.weapon); return id ? ARTS[id] : null; };
+
+/**
+ * What a sword or staff attack looks like, for you and for everyone watching: the plain slash, or the weapon's own
+ * style. A Rapier's streak comes after its pause; the caller moves the lunging player.
+ */
+function meleeFx(id: string, k: string, x: number, y: number, ang: number, artId: ArtId | undefined, now: number, avatar = false) {
+  const art = artId ? ARTS[artId] : null, colour = legendTint(id), reach = k === "swing" ? 1.9 : 2.2;
+  S.swings.set(id, now);
+  if (art?.lunge && !avatar) {
+    const at = now + art.delay! * 1000;
+    S.fx.push({ kind: "streak", x, y, t0: at, life: 260, a: ang, r: art.lunge + 0.8, n: 0.9, colour: "235, 245, 255" }, { kind: "glow", x: x + Math.cos(ang) * 2, y: y + Math.sin(ang) * 2, t0: at, life: 220, r: 2.2, colour: colour || "#dff3ff", n: 0.5 });
+    setTimeout(() => { emit(DUST, x, y + 0.3, 6, "#d9cdb8", { dir: ang + Math.PI, spread: 1, speed: 3, z: 0.05 }); sfx("swing", 0.5, 1.7); }, art.delay! * 1000);
+    return;
+  }
+  if (artId === "spear") { S.fx.push({ kind: "streak", x, y, t0: now, life: 170, a: ang, r: reach * art!.reach!, n: 0.45, colour: "255, 246, 214" }); sfx("swing", 0.35, 1.5); return; }
+  const half = avatar ? 1.57 : art?.half ?? 0.9, r = reach * (art?.reach ?? 1);
+  S.fx.push({ kind: "slash", x, y, t0: now, life: artId === "greatsword" ? 240 : 160, a: ang, half, r, colour });
+  if (art?.gap) { S.fx.push({ kind: "slash", x, y, t0: now + art.gap * 1000, life: 160, a: ang + 0.25, half, r: r * 0.92, colour }); setTimeout(() => sfx("swing", 0.3, 1.25), art.gap * 1000); }
+  if (artId === "greatsword") { emit(DUST, x + Math.cos(ang) * 1.4, y + Math.sin(ang) * 1.4 + 0.3, 5, "#d9cdb8", { dir: ang, spread: 2.5, speed: 3, z: 0.05 }); jolt(2); }
+  sfx("swing", id === S.me ? 0.4 : 0.3, artId === "greatsword" ? 0.75 : artId === "sticks" || artId === "twinblades" ? 1.25 : 1);
+}
+
 function fire(k: AbilityId, ch = 0) {
   const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
   send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS, ch });
   // Arrows and spells leave at once on this screen; the server's copy starts as far along.
-  if (k in SHOT) S.shots.push({ id: 0, mine: true, kd: k, x: S.x + Math.cos(S.aim) * 0.4, y: S.y + Math.sin(S.aim) * 0.4, vx: Math.cos(S.aim) * SHOT[k].speed, vy: Math.sin(S.aim) * SHOT[k].speed, ms0: serverNow(), range: SHOT[k].range, tint: legendTint(S.me) });
+  if (k in SHOT) {
+    // A styled bow or wand: the one drawn here is the middle one (the server sends the others), as fast, far and big as the style makes it.
+    const art = k === kit()[0] ? myArt() : null, n = art?.n ?? 1, off = Math.floor((n - 1) / 2) - (n - 1) / 2;
+    const a = S.aim + (art?.angle ? off * art.angle : 0), slide = art?.side ? off * art.side : 0, speed = SHOT[k].speed * (art?.speed ?? 1);
+    S.shots.push({ id: 0, mine: true, kd: k, x: S.x - Math.sin(S.aim) * slide + Math.cos(a) * 0.4, y: S.y + Math.cos(S.aim) * slide + Math.sin(a) * 0.4, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, ms0: serverNow(), range: SHOT[k].range * (art?.range ?? 1), tint: legendTint(S.me), sz: art?.r });
+  }
 }
 
 function tryCast(k: AbilityId) {
@@ -1343,10 +1373,11 @@ function tryCast(k: AbilityId) {
   fire(k);
   if (k === "bash") { S.swingAt = now; bashFx(S.x, S.y, S.aim, now, S.areas.get(S.me) ?? 1); }
   else if (k === "swing" || k === "staff") {
-    S.swingAt = now;
-    const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0;
-    S.fx.push({ kind: "slash", x: S.x, y: S.y, t0: now, life: 160, a: S.aim, half: avatar ? 1.57 : 0.9, r: k === "swing" ? 1.9 : 2.2, colour: legendTint(S.me) });
-    sfx("swing", 0.4);
+    const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0, art = myArt(), aim = S.aim;
+    S.swingAt = now + (art?.lunge && !avatar ? art.delay! * 1000 : 0);
+    meleeFx(S.me, k, S.x, S.y, aim, artOf(S.cls, S.gear.weapon), now, avatar);
+    // A Rapier: after its pause, you go with the blade.
+    if (art?.lunge && !avatar) setTimeout(() => { if (alive()) startDash(Math.cos(aim), Math.sin(aim), art.lunge!, 0.16); }, art.delay! * 1000);
   } else if (k === "avatar") ultimateFx("avatar", S.x, S.y, now);
   else if (k === "eruption") {
     // Where the server will put it: at the cursor, no further than its reach.
@@ -1804,6 +1835,7 @@ function rewardIcon(kind: RewardKind | "", x: number, y: number, r: number, mod 
   const z = r / 9;
   const spark = (sx: number, sy: number, size: number) => { ctx.beginPath(); ctx.moveTo(sx, sy - size); ctx.lineTo(sx + size * 0.6, sy); ctx.lineTo(sx, sy + size); ctx.lineTo(sx - size * 0.6, sy); ctx.closePath(); ctx.fillStyle = "#d94b3d"; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.08); ctx.strokeStyle = "#3b2a4a"; ctx.stroke(); };
   if (kind === "gear") spriteTurned(ctx, "weapon_regular_sword", x - r * 0.35, y + r * 0.35, z * 0.75, Math.PI / 4, 0);
+  else if (kind === "arms") { spriteTurned(ctx, "weapon_duel_sword", x - r * 0.35, y + r * 0.35, z * 0.7, Math.PI / 4, 0); spriteTurned(ctx, "weapon_duel_sword", x + r * 0.35, y + r * 0.35, z * 0.7, -Math.PI / 4, 0); }
   else if (kind === "forge") spriteTurned(ctx, "weapon_hammer", x - r * 0.3, y + r * 0.4, z * 0.7, Math.PI / 5, 0);
   else if (kind === "boss" || kind === "champion") sprite(ctx, "skull", x, y + r * 0.7, z * 0.85);
   else if (kind === "sigil") {
@@ -2002,7 +2034,16 @@ function drawProps(f: Floor, now: number) {
     if (d.item.slot === "weapon") spriteTurned(ctx, d.item.look || "weapon_regular_sword", dx, dy + bob, scale, Math.PI / 5, 8);
     else sprite(ctx, d.item.slot === "offhand" ? "flask_big_blue" : "crate", dx, dy + px * 0.2 + bob, scale * (d.item.slot === "offhand" ? 0.9 : 0.8));
   }
-  for (const [id, c] of S.chests) chest(c.x, c.y, c.kd, S.opened.has(id) && !S.pending.some((x) => x.chest === id), c.kd === "champion" ? 1.5 : 1.3);
+  for (const [id, c] of S.chests) {
+    const open = S.opened.has(id) && !S.pending.some((x) => x.chest === id);
+    chest(c.x, c.y, c.kd, open, c.kd === "champion" || c.kd === "arms" ? 1.5 : 1.3);
+    // An armoury chest shines and sheds sparks until it is opened.
+    if (c.kd === "arms" && !open) {
+      glow(c.x, c.y - 0.2, 2.2, CHEST_COLOUR.arms, 0.4 + 0.12 * Math.sin(now / 260));
+      glow(c.x, c.y - 0.4, 0.9, "#ffffff", 0.3 + 0.1 * Math.sin(now / 130));
+      if (Math.random() < 0.14) emit(EMBER, c.x + (Math.random() - 0.5) * 1.1, c.y + 0.2, 1, Math.random() < 0.5 ? "#ffb3d6" : "#fff1c4", { z: 0.2, up: 2.2, life: 1.1, speed: 0.3 });
+    }
+  }
   if (f.bossChest && S.seen.has(f.bossChest.room)) {
     // The boss's chest: big, gold, and glowing until you have opened it.
     const [gx, gy] = toScreen(f.bossChest.x, f.bossChest.y);
@@ -2433,7 +2474,7 @@ function drawShot(at: ShotAt, sNow: number) {
     const an = Math.atan2(s.vy, s.vx);
     // It flies at about waist height: its shadow lies on the floor below it.
     if (s.kd !== "focus") shadow(sx, sy + px * 0.5, px * (s.kd === "wave" || s.kd === "shield" ? 0.42 : 0.2));
-    if (s.kd === "icicle") glow(at.x, at.y, 0.55, s.tint || "#a9e4ff", 0.35);
+    if (s.kd === "icicle" && !((s.sz ?? 1) > 1.2 && Math.hypot(s.vx, s.vy) < 10)) glow(at.x, at.y, 0.55 * (s.sz ?? 1), s.tint || "#a9e4ff", 0.35);
     else if (s.kd === "wave" || s.kd === "focus") glow(at.x, at.y, 1.1, s.tint || "#fff0aa", 0.45);
     // A shot from a Legendary weapon trails the weapon's colour and glows.
     if (s.tint && s.kd !== "shield") {
@@ -2454,8 +2495,15 @@ function drawShot(at: ShotAt, sNow: number) {
       ctx.beginPath(); ctx.arc(0, 0, px * 0.45, 0, 7); ctx.fillStyle = "#6fb6ff"; ctx.fill(); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#f4e9d0"; ctx.stroke();
       ctx.fillStyle = "#f2b33d"; ctx.fillRect(-scale, -px * 0.3, scale * 2, px * 0.6); ctx.fillRect(-px * 0.3, -scale, px * 0.6, scale * 2);
       ctx.restore();
+    } else if (s.kd === "icicle" && (s.sz ?? 1) > 1.2 && Math.hypot(s.vx, s.vy) < 10) {
+      // An Orb Staff's orb: a ball of frost rolling along, with a bright heart.
+      const r = px * 0.3 * s.sz!;
+      glow(at.x, at.y, 0.8 * s.sz!, s.tint || "#7fc8ff", 0.28);
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fillStyle = s.tint || "#a9e4ff"; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx + Math.cos(sNow / 90) * r * 0.35, sy + Math.sin(sNow / 90) * r * 0.35, r * 0.4, 0, 7); ctx.fillStyle = "#ffffff"; ctx.fill();
+      if (Math.random() < 0.3) emit(SHARD, at.x, at.y, 1, "#dff5ff", { speed: 1.5, z: 0.4, life: 0.4 });
     } else if (s.kd === "icicle") {
-      ctx.save(); ctx.translate(sx, sy); ctx.rotate(an);
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(an); ctx.scale(s.sz ?? 1, s.sz ?? 1);
       ctx.fillStyle = s.tint || "#a9e4ff"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.6;
       ctx.beginPath(); ctx.moveTo(px * 0.45, 0); ctx.lineTo(0, px * 0.16); ctx.lineTo(-px * 0.3, 0); ctx.lineTo(0, -px * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
@@ -2483,6 +2531,8 @@ function drawFx(now: number) {
   S.fx = S.fx.filter((e) => now - e.t0 < e.life);
   for (const e of S.fx) {
     const k = (now - e.t0) / e.life;
+    // Not yet: some effects are set down a moment ahead of time (a second slash, a lunge after its pause).
+    if (k < 0) continue;
     const [x, y] = toScreen(e.x, e.y);
     if (e.kind === "slash") {
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * (0.75 + 0.25 * k), e.a! - e.half!, e.a! + e.half!);

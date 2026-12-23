@@ -659,6 +659,8 @@ interface Projectile {
   freeze?: boolean; grow?: boolean; home?: boolean;
   /** One of several from a single basic attack: it gives no mana when it hits. */
   quiet?: boolean;
+  /** How many times its usual size it is, when a weapon's style makes it bigger: sent so that browsers draw it so. */
+  big?: number;
 }
 
 /** How many pieces of gear the backpack holds. */
@@ -1826,6 +1828,7 @@ export class World {
       if (a?.pierce) s.pierce = a.pierce >= 99 ? 99 : s.pierce + a.pierce;
       if (a?.freeze && this.rng() < a.freeze) s.freeze = true;
       if (s.cast !== s.id) s.quiet = true;
+      if (a?.r) s.big = a.r;
     };
     const n = a?.n ?? 1;
     // The middle one (or, of an even number, the one just left of the middle) is the one the player's own screen drew.
@@ -1848,7 +1851,7 @@ export class World {
 
   /** Put a projectile in the air and tell the browsers. `child` marks one the owner's browser did not draw for itself. */
   private launch(s: Projectile, lead = 0, child = 1) {
-    this.events.push({ k: "pj", id: s.id, o: s.owner, kd: s.kind, x: round2(s.x), y: round2(s.y), vx: round2(s.vx), vy: round2(s.vy), ms0: Math.round(this.nowMs - lead * 1000), range: round2(s.left), c: child });
+    this.events.push({ k: "pj", id: s.id, o: s.owner, kd: s.kind, x: round2(s.x), y: round2(s.y), vx: round2(s.vx), vy: round2(s.vy), ms0: Math.round(this.nowMs - lead * 1000), range: round2(s.left), c: child, sz: s.big });
     this.shots.push(s);
     if (lead > 0) this.flyShot(s, lead);
   }

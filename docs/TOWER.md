@@ -629,3 +629,39 @@ Checked in a browser: a blue slash for a Crusader and a teal icicle and arrow tr
 - Shots have shadows and are sorted from back to front with players, enemies, barrels and the fallen.
 
 **Checked.** 188 Tower Raid tests pass (5 new). In a browser: fights as Crusader and Wizard, each reaction's effect, barrels, a boss's fall; 60 frames a second held with 30 hits, 3 deaths and a barrel every 50 ms. Not checked: a real four-player fight, and the reactions triggered by play (their effects were shown from injected events; the rules are covered by tests).
+
+## Weapon styles and the armoury chest (23 December 2026)
+
+Beston asked for Rare weapons that change the basic attack, more of them across every class, and a chest of their own.
+
+**Weapon styles** (`ARTS` in `loot.ts`). A Rare weapon may be a kind of weapon that makes its wearer's basic attack in a different way. Four for each class, sixteen in all. `cd` multiplies the time between attacks and `dmg` each hit.
+
+| Class | Style | What the basic attack becomes | Time between attacks | Damage |
+|---|---|---|---|---|
+| Crusader | Rapier | After 0.2 s, a 3 m lunge toward the cursor that hits and shoves (1.5 m) everything in its path | x1.5 | x1.3 |
+| Crusader | Greatsword | A 200 degree sweep with a quarter more reach | x1.5 | x1.35 |
+| Crusader | Twin Blades | Two slashes, 0.14 s apart | x1 | x0.62 each |
+| Crusader | Windblade | A swing that also throws its slash 6 m, through enemies, for 70% of the swing | x1.15 | x0.8 |
+| Monk | Spear | A narrow thrust with 45% more reach; every hit shoves 1.2 m | x1.2 | x1.15 |
+| Monk | Whirling Staff | A full circle around the Monk, a little shorter | x1 | x0.8 |
+| Monk | Twin Sticks | Faster, lighter blows | x0.7 | x0.75 |
+| Monk | Maul | Every third blow is a slam 2.6 m around the Monk: 1.4 times that blow, shoves 1.5 m | x1.15 | x1 |
+| Ranger | Fan Bow | Four arrows in a fan | x1.7 | x0.5 each |
+| Ranger | Longbow | One heavy arrow: 40% faster and further, through one enemy | x1.9 | x2.1 |
+| Ranger | Repeater | Faster, lighter shots | x0.6 | x0.62 |
+| Ranger | Twin Bow | Two arrows side by side | x1.1 | x0.6 each |
+| Wizard | Forked Wand | Three icicles in a fan | x1.3 | x0.5 each |
+| Wizard | Glacier Staff | One icicle twice the size, a little slower in flight, 40% to freeze what it hits | x2.2 | x2.6 |
+| Wizard | Needle Wand | Faster, lighter icicles | x0.6 | x0.6 |
+| Wizard | Orb Staff | A slow orb that rolls through every enemy, chilling each | x1.5 | x0.85 |
+
+- Only weapons carry styles, not offhands. Legendary weapons have their powers instead and no style, so a styled Rare against a Legendary is a real choice. A style does nothing in the hands of another class.
+- Of several shots from one attack, only one gives mana when it hits.
+- The shoves of the Rapier, Spear and Maul are big enough to set off Cinderpop and Rupture; the Maul's slam counts as a heavy blow for Shatter.
+- Where they come from: the armoury chest (below), and one Rare weapon in four from any other chest or shop.
+
+**The armoury chest.** Pink, larger, glowing and shedding sparks. Choose one of three Rare weapons of your class, each a different style, or take gold. The weapon you held goes to your backpack. The tower's second floor always has one; later floors have one 35% of the time. It takes the place of that floor's Lesser Blessing or forge chest when there is one, so chests stay scarce (the share of fight rooms with a chest is still under 65%).
+
+**In the browser.** Each style has its own look: the Rapier's streak after its pause, the Greatsword's wide slow arc, a second slash, a thrown crescent, the Spear's line, the Whirling Staff's ring, a bigger icicle, a rolling orb. Your own first arrow or icicle is still drawn at once; the others of a fan come from the server a moment later. The card names the style in blue and says what it does. Help has a "Weapon styles" entry.
+
+**Checked.** 198 Tower Raid tests pass (10 new). In a browser: every style's attack, the armoury chest and its window. Not checked: styles in a real fight with friends; the Ranger and Wizard test characters died before their fights could be watched, so their styles were looked at firing in an empty room. All numbers are first guesses.
