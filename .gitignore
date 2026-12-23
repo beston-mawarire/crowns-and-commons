@@ -4,3 +4,4 @@ node_modules/
 *.log
 public/tower/app.js
 public/tower/app.js.map
+public/tower/maps.js

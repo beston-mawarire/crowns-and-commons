@@ -665,3 +665,12 @@ Beston asked for Rare weapons that change the basic attack, more of them across 
 **In the browser.** Each style has its own look: the Rapier's streak after its pause, the Greatsword's wide slow arc, a second slash, a thrown crescent, the Spear's line, the Whirling Staff's ring, a bigger icicle, a rolling orb. Your own first arrow or icicle is still drawn at once; the others of a fan come from the server a moment later. The card names the style in blue and says what it does. Help has a "Weapon styles" entry.
 
 **Checked.** 198 Tower Raid tests pass (10 new). In a browser: every style's attack, the armoury chest and its window. Not checked: styles in a real fight with friends; the Ranger and Wizard test characters died before their fights could be watched, so their styles were looked at firing in an empty room. All numbers are first guesses.
+
+## The rebuild on open maps begins (23 December 2026)
+
+Beston has redirected the tower: three levels of three floors, each floor one large open map with more than one way
+through (caves, a labyrinth, palace halls), in place of rooms joined by corridors. The plan, the decisions and the steps
+are in `docs/OPEN_MAPS.md`.
+
+Step 1 is in: `src/tower/maps.ts` makes the three kinds of map from a seed and checks each one; `test/maps.test.ts` holds
+seven rules for them; `/tower/maps.html` shows them. **The game itself is unchanged and still plays its fifteen floors.**

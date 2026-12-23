@@ -1,0 +1,76 @@
+# Tower Raid: the rebuild on open maps
+
+Started 23 December 2026 at Beston's direction: "do away with the soul knight style level design… 3 floors a level. The
+floor maps will now be large and open ended, and intertwining": caves on Level 1 (like a Diablo 4 dungeon or a Path of
+Exile cave map), a labyrinth on Level 2, palace halls on Level 3 (like Leoric's castle in Diablo 3).
+
+The live game keeps its fifteen room-by-room floors until the new tower can be played from bottom to top. Nothing is
+half-switched.
+
+## Decided
+
+| Question | Answer |
+|---|---|
+| Floors | Nine: 1 to 3 caves (the Goblin Keep), 4 to 6 labyrinth (the Restless Crypt), 7 to 9 palace (the Ember Crown). A boss ends floors 3, 6 and 9 |
+| Map size | 200 by 160 tiles, about twice the area of an old floor |
+| How maps are made | From the seed, by the same code on the server and in the browser (`src/tower/maps.ts`), with whole numbers only |
+| Fights | Packs of enemies stand about the map and wake when the party comes near. Doors no longer lock, except for a boss, a champion's vault and some events |
+| The way out | Each floor has one goal on the main route that opens it. Caves: kill three marked elites. Labyrinth: pull three levers. Palace: break three seals |
+| Twists | The old room twists become events at marked spots, off the main route, for a chest |
+| Shops, shrines, slot machine, quest giver | Places on the map, near the main route, never at the end of a long dead end |
+| Keeping the party together | Rally: out of a fight, travel to a friend. Everyone is pulled in when a boss fight starts. The way out waits for the party |
+| Finding the way | The map is revealed as you walk and shared by the party. After the goal is done, an arrow points to the way out |
+
+These follow the research report of 23 December 2026 (Diablo 4 moved its dungeon goals onto the main route to cut
+backtracking; Path of Exile players rate maze maps with long dead ends lowest; Minecraft Dungeons always shows an arrow).
+
+## Steps
+
+1. **Maps and a viewer.** Done 23 December 2026. Three makers, a checker, tests, and `/tower/maps.html` to look at them.
+2. **The engine on an open map.** Walking and walls, enemies that sleep until the party is near, path-finding around each
+   player instead of per room, and sending each browser only what is near it. Caves playable as a test floor.
+3. **Goals, places and bosses.** The floor's goal and way out; shop, shrine, slot machine, chests and champions' vaults as
+   places; the boss arena on the third floor of a level; fog and the map.
+4. **The labyrinth and the palace in play; the tower becomes nine floors.** Every per-floor number is moved from fifteen
+   floors to nine (enemy strength, gear strength, rarity, experience for twelve level-ups, shops, par). The old floors and
+   everything that only they used are deleted.
+5. **Events, quests and looks.** Twists as events, the escort and fetch quests on open maps, cave walls and palace carpets
+   drawn properly, roads and landmarks.
+
+## The makers, in short
+
+- **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six
+  more tunnels make ways round. Chambers are a few overlapping round hollows; tunnels are dug five wide by a digger that
+  heads for its goal two times in three. The walls are made ragged, then smoothed. Anything cut off is filled, and any gap
+  narrower than three tiles is opened. The way in is the chamber furthest west; the way out is the one furthest from it on foot.
+- **Labyrinth.** A maze of 24 by 19 squares, each a stretch of corridor five tiles wide with three tiles of wall between.
+  Rooms go in first: the way in at the west edge, a pillared hub in the middle, the way out at the east edge, and five to
+  seven more. The maze is dug round them. Three dead ends in four are joined to a neighbour, and up to eight walls are
+  knocked through where the walk round is long.
+- **Palace.** A pillared nave thirteen wide runs from the gate in the west to the throne room in the east. Four
+  cross-halls cut it and a walk runs round the outside. The six blocks between are split into rooms of eleven tiles or more
+  each way, with doorways three to five wide onto every hall or room beside them. Seven times in ten the south wing mirrors
+  the north.
+
+## The checks every map must pass
+
+The way out can be reached. The shortest route is 190 to 520 steps (150 to 400 in the palace, where the nave runs
+straight). It winds no more than 2.6 times the straight line. Floor is 16% to 64% of the map. Blocking the shortest route
+at a quarter, half or three quarters of the way still leaves a way through at one of them or more. No gap is narrower than
+three tiles. A map that fails is made again, up to eight times.
+
+Measured on 300 seeds of each kind: none failed.
+
+| Kind | Shortest route (least / middle / most) | Open floor | Routes that survive a block (0 / 1 / 2 / 3 of 3) | Time to make |
+|---|---|---|---|---|
+| Caves | 190 / 248 / 359 | 33% | 0 / 3 / 45 / 252 | 5 ms |
+| Labyrinth | 196 / 272 / 356 | 62% | 0 / 0 / 2 / 298 | 2 ms |
+| Palace | 160 / 160 / 160 | 49% | 0 / 0 / 0 / 300 | 1 ms |
+
+## Not yet known
+
+- Whether 200 by 160 is the right size. It is a guess until a floor can be played and timed.
+- The palace's shortest route is always the straight nave. The seals are meant to send the party into the wings; if that is
+  not enough the nave can be barred part way.
+- The labyrinth is 62% floor, more corridor than wall. It may want thicker walls or bigger rooms once it is seen in play.
+- How the walls will be drawn with the game's tile set. The viewer draws flat colours.

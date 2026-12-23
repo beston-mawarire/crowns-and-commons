@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tower Raid: the new maps</title>
+<link rel="stylesheet" href="/tower/tower.css">
+<style>
+  body { overflow: auto; background: #2b1d3a; color: #f4e9d0; font-family: "Baloo 2", sans-serif; margin: 0; }
+  main { max-width: 1380px; margin: 0 auto; padding: 20px 24px 40px; }
+  h1 { font-family: "Grenze Gotisch", serif; font-weight: 900; font-size: 44px; color: #f2b33d; margin: 0; text-shadow: 0 3px 0 #1c1226; }
+  .lede { margin: 2px 0 16px; max-width: 70ch; font-size: 17px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .tools .gap { margin-left: 14px; }
+  .tools input[type=number] { width: 120px; font: 700 18px "Baloo 2", sans-serif; padding: 8px 10px; border: 3px solid #3b2a4a; border-radius: 10px; background: #fffaf0; color: #3b2a4a; }
+  .tools label { font-size: 16px; display: inline-flex; gap: 6px; align-items: center; }
+  .view { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  #map { width: 100%; height: auto; image-rendering: pixelated; border: 4px solid #3b2a4a; border-radius: 12px; background: #1c1226; box-shadow: 0 6px 0 #1c1226; }
+  aside { background: #f4e9d0; color: #3b2a4a; border: 3px solid #3b2a4a; border-radius: 14px; padding: 14px 16px; box-shadow: 0 5px 0 #1c1226; }
+  aside h2 { font-family: "Grenze Gotisch", serif; font-size: 26px; margin: 0 0 8px; color: #d94b3d; }
+  dl { margin: 0; display: grid; grid-template-columns: 1fr; }
+  dt { font-size: 13px; font-weight: 700; opacity: 0.7; margin-top: 8px; }
+  dd { margin: 0; font-size: 16px; font-weight: 700; }
+  #verdict { margin: 12px 0 0; font-weight: 700; padding: 8px 10px; border-radius: 8px; }
+  #verdict.good { background: #dff3df; color: #256b2c; } #verdict.bad { background: #ffe0dc; color: #a12a1e; }
+  @media (max-width: 900px) { .view { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>The new maps</h1>
+  <p class="lede">The tower is being rebuilt as three levels of three floors. Each floor is one large map with more than one way through. Pick a kind and step through seeds. The game does not play on these yet.</p>
+  <div class="tools">
+    <button class="btn" data-theme="cave">Caves</button>
+    <button class="btn" data-theme="maze">Labyrinth</button>
+    <button class="btn" data-theme="palace">Palace halls</button>
+    <button class="btn gap" id="prev" aria-label="Previous seed">◀</button>
+    <input id="seed" type="number" min="1" aria-label="Seed">
+    <button class="btn" id="next" aria-label="Next seed">▶</button>
+    <button class="btn" id="any">Any seed</button>
+    <label class="gap"><input type="checkbox" id="road" checked> Shortest way</label>
+    <label><input type="checkbox" id="places" checked> Places</label>
+  </div>
+  <div class="view">
+    <canvas id="map" aria-label="The map"></canvas>
+    <aside><h2 id="title">Caves</h2><dl id="facts"></dl><p id="verdict"></p></aside>
+  </div>
+</main>
+<script type="module" src="/tower/maps.js"></script>
+</body>
+</html>
