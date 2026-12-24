@@ -13,7 +13,7 @@ import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, 
 import { openAsFloor, walkFrom, FLOORS_PER_LEVEL, OPEN_FLOORS } from "./maps";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
-import { type Card, type StatId, type Forges, type ReforgeId, REFORGES, reforgeCards, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
+import { voidWeapon, ROYAL, ROYAL_WINS, sellGold, type Card, type StatId, type Forges, type ReforgeId, REFORGES, reforgeCards, ARTS, artOf, armsCards, looksOf, makeItem, EASE_CAP, ELITE_TRAITS, BLESS_FIGHTS, BLESSINGS, CAPS, POWER, tagBonuses, lootCards, lootCount, vaultCards, CARRY, CHAOS, chaosItem, HERALD, SECRET_CHANCE, type ChaosId, forgeCards, gearCards, LEVEL_MAX, REELS, shrineOffers, SLOT_WINS, slotPrice, UP_STEP, UPS, XP, xpNeed, type BlessId, type Offer, type UpId, HOLD_ZONE, ringRadius, RUSH_PER_WAVE, spikePlates, SPIKES, WARD_SECS, LEGENDS, noStats, planFloor, scrapGold, shopStock, SIGIL_MAX, SIGILS, sigilCards, type EliteTrait, type Item, type Pending, type PowerId, type Rarity, type RewardKind, type RoomMod, type Slot, type Stats } from "./loot";
 
 /** Seconds per step of the simulation. */
 export const TICK = 0.05;
@@ -60,8 +60,8 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   staff: { name: "Quarterstaff", mana: 0, cd: 0.45, how: "press", text: "Three quick hits; the third knocks back. Each hit that lands gives 4 mana." },
   sanctuary: { name: "Sanctuary", mana: 40, cd: 10, how: "press", text: "A circle for 4 seconds that heals players inside for 20% and hurts enemies." },
   mend: { name: "Mend", mana: 45, cd: 12, how: "press", text: "Heals the player under your cursor, or you, for 40%." },
-  palm: { name: "Cleansing Palm", mana: 20, cd: 6, how: "press", leap: 4, text: "A dash. Cures poison, bleeds, stuns, roots, slows and silences on you and friends you reach, and knocks enemies back." },
-  resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Revives a fallen friend, once per level. With nobody to revive: heal to full and take half damage for 3 seconds." },
+  palm: { name: "Cleansing Palm", mana: 20, cd: 6, how: "press", leap: 4, text: "A dash. Cures poison, bleeds, stuns, roots, slows and silences on you and friends you reach, heals a little where you land, and knocks enemies back." },
+  resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Heals the whole party to full, wherever they are. Revives a fallen friend, once per level. With nobody to revive: take half damage for 3 seconds." },
   shot: { name: "Bow", mana: 0, cd: 0.5, how: "press", text: "An arrow. Each arrow that lands gives 4 mana." },
   venom: { name: "Venom Arrow", mana: 35, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
   backflip: { name: "Swift Dash", mana: 28, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, and your next 3 arrows hit harder." },
@@ -70,7 +70,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   icicle: { name: "Icicle", mana: 0, cd: 0.5, how: "press", text: "Chills. The fifth hit freezes. Each hit gives 4 mana." },
   flame: { name: "Flame Thrower", mana: 0, cd: 4, how: "hold", drain: 10, text: "Hold for a cone of fire. Enemies keep burning." },
   zap: { name: "Zip Zap", mana: 0, cd: 3, how: "hold", drain: 8, text: "Hold for a lightning beam that grows stronger. Shocked enemies take more damage from everyone." },
-  blink: { name: "Blink", mana: 25, cd: 7, how: "press", leap: 6, text: "Teleport toward your cursor." },
+  blink: { name: "Blink", mana: 25, cd: 7, how: "press", leap: 6, text: "Teleport toward your cursor. Heals you a little and speeds your mana for 4 seconds." },
   eruption: { name: "Eruption", mana: 65, cd: 40, how: "press", text: "A blast at your cursor, then lava for 4 seconds." },
   // The sixth ability of each class helps a friend: the player under your cursor, or yourself with nobody there.
   guard: { name: "Guardian's Blessing", mana: 30, cd: 16, how: "press", text: "The player under your cursor, or you, takes 40% less damage for 6 seconds." },
@@ -327,6 +327,10 @@ const SANCTUARY = { r: 3.5, pulses: 4, heal: 0.05, dmg: 0.5 };
 /** Mend: 40% of full health to a player within 8 m, picked within 2 m of the cursor. */
 const MEND = { heal: 0.4, reach: 8, pick: 2 };
 /** Cleansing Palm: the dash takes 0.2 s; at its end, friends within 1.5 m are cured and enemies within 1.8 m pushed 2 m. */
+/** Cleansing Palm heals the Monk and everyone within `r` of where the dash ends for this share of their health. */
+const PALM_HEAL = { share: 0.08, r: 2.5 };
+/** Blink heals the Wizard for `heal` of their health and gives `regen` more mana a second for `secs` seconds. */
+const BLINK_BOON = { heal: 0.08, regen: 6, secs: 4 };
 const PALM = { time: 0.2, cure: 1.5, hit: 1.8, push: 2, dmg: 0.5 };
 /** Resurrection: health given to a revived friend; Rebirth Light halves damage for 3 s. */
 const RESURRECT = { hp: 0.5, selfHp: 0.5, light: 3, lightTaken: 0.5 };
@@ -397,7 +401,7 @@ export const SERVICE_RISE = 0.5;
  * `price` plus `perTier` a tier. For `hold` of the price, paid now and taken off the price later, the merchant keeps a
  * piece for you: it is still there the next time you meet. Everything not held is new at each meeting.
  */
-export const MERCHANT = { n: 3, price: 520, perTier: 50, hold: 0.25, reach: 3, reroll: 60, rerollPerTier: 10, rerollRise: 0.5 };
+export const MERCHANT = { n: 3, price: 380, perTier: 35, hold: 0.25, reach: 3, reroll: 60, rerollPerTier: 10, rerollRise: 0.5 };
 /**
  * The Mystic. On every open floor. Sells the three upgrades that level-ups used to give (UPS: wider, quicker, longer),
  * 5% each, as often as you can pay. The price is `price` plus `perTier` a tier, and `rise` of that more for each one
@@ -493,14 +497,14 @@ export type EnemyType =
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
   | "barrel" | "frostbarrel"
-  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt";
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt" | "napper";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
-  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt", "napper",
 ];
 /**
  * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
@@ -608,6 +612,8 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   spitter: { hp: 30, speed: 2.7, r: 0.42, cost: 2, dmg: 9, warn: 0.65, rest: 2.2, ai: "spit" },
   /** The Haunt: comes out of the dark now and then. Very hard to kill, and it hits like a boss. */
   haunt: { hp: 1400, speed: 4.0, r: 0.9, cost: 0, dmg: 30, warn: 0, rest: 1.1, touch: true },
+  // The Voidnapper. It never strikes: it seizes one player and carries them off (HAP.napper, stepNapper).
+  napper: { hp: 260, speed: 5.4, r: 0.8, cost: 0, dmg: 0, warn: 0, rest: 1 },
   /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
   stalker: { hp: 950, speed: 3.5, r: 0.85, cost: 0, dmg: 8, warn: 0.8, rest: 1, touch: true, boss: true },
   frostbarrel: { hp: 1, speed: 0, r: 0.45, cost: 0, dmg: 0, warn: 0, rest: 0, prop: true },
@@ -727,7 +733,8 @@ const BOSS = {
 
 // ---------------------------------------------------------------- types
 
-export type PlayerState = "alive" | "downed" | "ghost";
+/** `void`: carried off by the Voidnapper to the void, a place apart, until they find the door back. Nothing on the floor can touch them. */
+export type PlayerState = "alive" | "downed" | "ghost" | "void";
 
 export interface Player {
   id: string;
@@ -840,6 +847,12 @@ export interface Player {
   forgeSwings: number;
   /** A Crusader's blessing, a Ranger's tonic and a Wizard's attunement on this player last until these times. */
   guardUntil: number; tonicUntil: number; attuneUntil: number;
+  /** The void weapon may open its next singularity at this time. */
+  voidAt?: number;
+  /** In the void: where the door back is, and where on the floor they were taken from. */
+  void?: { door: { x: number; y: number }; from: { x: number; y: number } } | null;
+  /** Blink's faster mana lasts until this time. */
+  blinkRegenUntil: number;
   /** The class's knack (see KNACK) lasts until this time; a Wizard's is spent by the next hit. */
   knackUntil: number;
   avengeUntil: number;
@@ -926,6 +939,8 @@ interface Enemy {
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
   mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
+  /** The Voidnapper: who it is after, whether it has them, since when, and which way it drags them. */
+  napper?: { target: string; held: boolean; t0: number; a: number };
   /** Experience the party gets when it dies. */
   xp?: number;
   /** Mark of Mercy: until when hitting this enemy heals the hitter. */
@@ -972,6 +987,8 @@ interface Telegraph {
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
   mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
+  /** The Voidnapper: who it is after, whether it has them, since when, and which way it drags them. */
+  napper?: { target: string; held: boolean; t0: number; a: number };
   runner?: "bounty" | "thief";
   /** The enemy that steps out carries no gold. */
   poor?: boolean;
@@ -1113,6 +1130,11 @@ export const HAP = {
   // A quake: on fewer floors and further apart than before; it goes on for `secs`, and every `every` seconds `rocks` rocks fall near each player.
   quake: { chance: 0.35, first: [90, 210], again: [200, 340], secs: 6, every: 0.75, rocks: 2, r: 1.5, warn: 1.25, dmg: 28, near: 1.6, spread: 6 },
   haunt: { chance: 0.08, after: [40, 110], calm: 30, from: [16, 22] },
+  // The Voidnapper: at most once a run, `chance` on each floor until then. It comes `after` seconds in, from `from` metres off,
+  // and makes for one player. Within `grab` metres it seizes them and drags them away at `drag` metres a second. If it is
+  // not killed within `hold` seconds, that player is taken to the void and it is gone. It gives up after `tire` seconds
+  // without a catch. In the void the door back is `door` metres from where you arrive, and you cannot stray more than `edge`.
+  napper: { chance: 0.06, after: [50, 150], from: [14, 18], grab: 1.3, drag: 2.4, hold: 10, tire: 40, door: [45, 60], edge: 150, at: [1000, 1000], reach: 1.6 },
   vein: { secs: 14, every: 4, gang: 3, reach: 2.4, pick: 60, ore: 3, value: 30, valuePerTier: 6 },
   horde: { sizes: [4, 5, 6, 7, 8], secs: 120 },
 };
@@ -1142,6 +1164,8 @@ export interface Save {
   drops?: { id: number; x: number; y: number; item: Item }[];
   cleared: number[];
   pars?: number;
+  /** The Voidnapper has already come in this run. */
+  napped?: boolean;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
   players: { rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
@@ -1255,7 +1279,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, rerolls: 0, spent: 0, ranks: {}, forks: {}, wares: [], svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, rerolls: 0, spent: 0, ranks: {}, forks: {}, wares: [], svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, blinkRegenUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1650,6 +1674,16 @@ export class World {
     const dt = Math.min(0.5, Math.max(TICK, this.time - p.lastInput));
     const allowed = this.speedOf(p) * 1.1 * dt + (this.time < p.leapUntil ? p.leap : 0) + 0.35;
     const moved = Math.hypot(m.x - p.x, m.y - p.y);
+    if (p.state === "void" && p.void) {
+      // The void has no walls: only an edge far out, and a door.
+      const N = HAP.napper;
+      if (moved > allowed || Math.hypot(m.x - N.at[0], m.y - N.at[1]) > N.edge) return void this.teleport(p, p.x, p.y);
+      p.x = m.x; p.y = m.y; p.aim = m.a; p.moving = !!m.mv; p.lastInput = this.time;
+      if (Math.hypot(p.x - p.void.door.x, p.y - p.void.door.y) <= N.reach) this.fromVoid(p);
+      return;
+    }
+    // Held by the Voidnapper: they go where it goes.
+    if (this.enemies.some((e) => e.napper?.held && e.napper.target === id)) { p.aim = m.a; p.lastInput = this.time; return; }
     if (moved > allowed || touches(this.floor, this.shut, m.x, m.y, 0.2)) {
       // Too fast or inside a wall: put them back where the server last had them.
       this.teleport(p, p.x, p.y);
@@ -1968,13 +2002,14 @@ export class World {
 
   /** One pull of the slot machine. It pays gold, potions, a blessing, now and then a Lesser Blessing, and often nothing. Never gear. */
   private spin(p: Player) {
-    const at = this.floor.slots, price = slotPrice(this.tier);
+    const at = this.floor.slots, royal = !!at?.royal, price = slotPrice(this.tier) * (royal ? ROYAL.price : 1);
     if (p.state !== "alive" || !at || this.time < p.spinAt || Math.hypot(p.x - at.x, p.y - at.y) > SLOTS.reach) return;
     if (p.gold < price) return void this.tell(p.id, { k: "shop", ok: 0, text: "Not enough gold." });
     p.gold -= price;
     p.spinAt = this.time + SLOTS.wait;
-    let roll = this.rng(), win = SLOT_WINS[0];
-    for (const w of SLOT_WINS) { if (roll < w.chance) { win = w; break; } roll -= w.chance; }
+    const table: { id: string; chance: number; gold?: number; reel?: number }[] = royal ? ROYAL_WINS : SLOT_WINS;
+    let roll = this.rng(), win = table[0];
+    for (const w of table) { if (roll < w.chance) { win = w; break; } roll -= w.chance; }
     // A prize you cannot hold becomes a double payout.
     if ((win.id === "health" && p.potions >= POTION.max) || (win.id === "mana" && p.manaPots >= POTION.max) || (win.id === "sigil" && p.sigils.length + p.pending.filter((x) => x.what === "sigil").length >= SIGIL_MAX)) win = SLOT_WINS.find((w) => w.id === "double")!;
     const any = () => Math.floor(this.rng() * REELS.length);
@@ -1987,6 +2022,8 @@ export class World {
     else if (win.id === "mana") { p.manaPots++; text = "A mana potion."; }
     else if (win.id === "blessing") { const ids = Object.keys(BLESSINGS) as BlessId[]; const id = pick(this.rng, ids); this.bless(p, id); text = `An enchantment: ${BLESSINGS[id].name}.`; }
     else if (win.id === "sigil") { this.grant(p, "sigil", 0, -4); text = "Three Lesser Blessings! Choose one."; }
+    else if (win.id === "rare") { this.grant(p, "gear", 2, -4, undefined, 1); text = "Fine gear! Choose a piece."; }
+    else if (win.id === "legend") { this.grant(p, "gear", 3, -4, undefined, 1); text = "Three skulls! Legendary gear!"; }
     this.tell(p.id, { k: "spin", reels, win: win.id, text });
     this.events.push({ k: "slot", id: p.id, reels });
   }
@@ -2349,6 +2386,8 @@ export class World {
         this.timers.push({ at: this.time + PALM.time + 0.1, run: () => {
           if (p.state !== "alive") return;
           const twin = p.powers.has("twinPurge");
+          // Where the dash ends, the Monk and everyone close by is healed a little.
+          for (const o of this.players.values()) if (o.state === "alive" && Math.hypot(o.x - p.x, o.y - p.y) <= PALM_HEAL.r) this.heal(o, o.maxHp * PALM_HEAL.share, p);
           for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) <= PALM.cure * this.W(p) * (twin ? POWER.twinPurge.reach : 1) && o.state === "alive") {
             if (fork === "soothe") this.heal(o, o.maxHp * FORK.soothe, p);
             // Everything goes: poison, bleed, stun, root, slow and silence.
@@ -2370,9 +2409,11 @@ export class World {
       }
       case "resurrect": {
         // A downed friend first, then a ghost; once per level. Otherwise the light is for the Monk.
-        const fallen = [...this.players.values()].filter((o) => o !== p && o.conn && o.state !== "alive");
+        const fallen = [...this.players.values()].filter((o) => o !== p && o.conn && o.state !== "alive" && o.state !== "void");
         const who = fallen.find((o) => o.state === "downed") ?? fallen[0];
         this.spend(p, k);
+        // The whole party is healed to full, wherever they are on the floor.
+        for (const o of this.players.values()) if (o.state === "alive") { this.heal(o, o.maxHp, p); if (o !== p) this.events.push({ k: "aid", t: "resurrect", id: p.id, to: o.id, x: round2(o.x), y: round2(o.y) }); }
         if (who && p.ressLevel !== this.level) {
           p.ressLevel = this.level;
           // Mass Rebirth raises everyone who has fallen.
@@ -2458,6 +2499,7 @@ export class World {
       case "blink": {
         this.spend(p, k); say();
         this.allowLeap(p, leapOf(k, p.forks), 0.1);
+        this.heal(p, p.maxHp * BLINK_BOON.heal, p); p.blinkRegenUntil = this.time + BLINK_BOON.secs;
         if (fork === "blast") this.blast(p, p.x, p.y, FORK.blastOff.r, c.power * FORK.blastOff.dmg * A, 5);
         if (p.powers.has("blinkSwap")) {
           // Trickster's Cloak: the enemy under the cursor is put where you were.
@@ -2495,6 +2537,15 @@ export class World {
     }
   }
 
+  /** The void weapon's singularity: for a moment it drags every enemy near it to its middle, and leaves each one easier to hurt. */
+  private singularity(by: Player, x: number, y: number) {
+    const S = POWER.singularity;
+    by.voidAt = this.time + S.cd;
+    this.events.push({ k: "sing", x: round2(x), y: round2(y), r: S.r, secs: S.secs });
+    for (let i = 0; i * S.every < S.secs; i++) this.timers.push({ at: this.time + i * S.every, run: () => {
+      for (const o of this.nearest(x, y, S.r, 99)) { if (!o.boss) this.pull(o, x, y, S.pull); o.exposedUntil = Math.max(o.exposedUntil ?? 0, this.time + S.weak); }
+    } });
+  }
   /** Clear poison, bleeds, stuns, roots, slows and silences from a player. True if there was anything to clear. */
   private cleanse(o: Player): boolean {
     if (o.poisonUntil <= this.time && Math.max(o.bleedUntil, o.stunUntil, o.rootUntil, o.slowUntil, o.silenceUntil) <= this.time) return false;
@@ -2925,6 +2976,7 @@ export class World {
     // `w`: what struck, for the sound of it (not for burns, poisons and bleeds ticking): the class, or its weapon style.
     this.events.push({ k: "dmg", e: e.id, n: dmg, c: crit ? 1 : tint, x: round2(e.x), y: round2(e.y), w: dot ? undefined : CLASS_IDS.indexOf(by.cls), big: heavy ? 1 : undefined });
     if (basic && by.powers.has("knock")) this.push(e, by.x, by.y, POWER.knock);
+    if (basic && by.powers.has("singularity") && this.time >= (by.voidAt ?? 0)) this.singularity(by, e.x, e.y);
     if (snap) {
       e.st.shockUntil = 0;
       const near = this.nearest(e.x, e.y, REACT.snap.r, REACT.snap.most, (x) => x === e || this.isProp(x));
@@ -2953,6 +3005,19 @@ export class World {
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
     if (e.mark !== undefined) this.goalKill(e);
+    if (e.napper) {
+      // The Voidnapper falls: whoever it held is free, and it leaves a void weapon for every player.
+      const held = this.players.get(e.napper.target);
+      if (e.napper.held && held) this.events.push({ k: "hap", t: "freed", id: held.id });
+      for (const o of this.players.values()) {
+        if (o.state === "ghost") continue;
+        const cards: Card[] = [{ kind: "gear", item: voidWeapon(this.rng, o.cls, this.tier) }];
+        this.announce(o, cards);
+        o.pending.push({ id: this.nextId++, what: "gear", cards, gold: 0, chest: -5, title: "From the Void" });
+      }
+      this.events.push({ k: "hap", t: "napperDead" });
+      this.dirty = true;
+    }
     if (e.warden || e.haunt) {
       // A guardian leaves a rich chest; the Haunt, a chest with a Legendary in it for each player.
       const chest = { id: this.nextId++, room: 0, x: e.x, y: e.y, kind: "gear" as RewardKind, opened: [] as string[], best: (e.haunt ? 3 : 2) as Rarity, rich: !!e.warden };
@@ -3154,7 +3219,8 @@ export class World {
     this.history.push({ ms: nowMs, pos: new Map(this.enemies.filter((e) => !e.asleep).map((e) => [e.id, [e.x, e.y]])) });
     if (this.history.length > 10) this.history.shift();
     const all = [...this.players.values()];
-    if (all.length && all.every((p) => p.state !== "alive")) this.over = "dead";
+    // Someone in the void is not lost: the run goes on while they look for the door.
+    if (all.length && all.every((p) => p.state !== "alive" && p.state !== "void")) this.over = "dead";
   }
 
   private stepPlayers() {
@@ -3166,7 +3232,7 @@ export class World {
         continue;
       }
       if (p.state === "alive") {
-        p.mana = Math.min(this.manaOf(p), p.mana + (MANA_REGEN * (1 + p.st.flow / 100) + (this.time < p.attuneUntil ? AID.attune.regen : 0)) * TICK);
+        p.mana = Math.min(this.manaOf(p), p.mana + (MANA_REGEN * (1 + p.st.flow / 100) + (this.time < p.attuneUntil ? AID.attune.regen : 0) + (this.time < p.blinkRegenUntil ? BLINK_BOON.regen : 0)) * TICK);
         if (p.st.regen > 0) this.trickle(p, ((p.maxHp * p.st.regen) / 100) * TICK);
         this.stepCharges(p);
         if (p.powers.has("charge:roll") && p.rollCharge.n < 2 && this.time >= p.rollCharge.at) { p.rollCharge.n++; p.rollCharge.at = this.time + ROLL.cd; }
@@ -3576,12 +3642,18 @@ export class World {
     p.gear[it.slot] = it;
     if (old && !this.stash(p, old)) p.gold += scrapGold(old);
   }
+  /** Whether the player stands at a peddler's stall or beside the travelling merchant, where gear can be sold. */
+  atStall(p: Player): boolean {
+    const shop = this.floor.shop, trader = this.floor.open?.merchant;
+    return p.state === "alive" && ((!!shop && Math.hypot(p.x - shop.x, p.y - shop.y) <= 3) || (!!trader && Math.hypot(p.x - trader.x, p.y - trader.y) <= MERCHANT.reach));
+  }
   /** Something done with a piece in the backpack: wear it (swapping with what is worn), scrap it, or put it down for a friend. */
   bagAct(id: string, i: number, what: string) {
     const p = this.players.get(id), it = p?.bag[i];
     if (!p || !it || p.state !== "alive") return;
     if (what === "wear") { const old = p.gear[it.slot]; p.gear[it.slot] = it; if (old) p.bag[i] = old; else p.bag.splice(i, 1); }
     else if (what === "scrap") { p.bag.splice(i, 1); p.gold += scrapGold(it); }
+    else if (what === "sell" && this.atStall(p)) { p.bag.splice(i, 1); p.gold += sellGold(it); }
     else if (what === "drop" && !this.locked.size) { p.bag.splice(i, 1); const d = { id: this.nextId++, x: p.x, y: p.y, item: it }; this.drops.push(d); this.events.push(this.dropEvent(d)); }
     else return;
     this.recalc(p);
@@ -4018,6 +4090,7 @@ export class World {
       const def = ENEMIES[e.type];
       e.moved = false;
       if (e.type === "rift") { this.stepRift(e); continue; }
+      if (e.napper) { this.stepNapper(e); continue; }
       if (e.runner && this.time >= e.runner.until) {
         // Too slow: it is gone, and so is what it carried.
         this.enemies.splice(this.enemies.indexOf(e), 1);
@@ -4546,6 +4619,8 @@ export class World {
     this.lastPar = { secs, par, won: won ? 1 : 0, gold: bonus };
     if (this.floorNo >= this.lastFloor) { this.over = "won"; return; }
     this.floorNo++;
+    // Anyone still in the void comes up with the party.
+    for (const p of this.players.values()) if (p.state === "void") { p.state = "alive"; p.void = null; }
     this.quest = null; this.questChosen = false; this.escort = null;
     // The oath and the wager are judged on reaching the floor they named.
     const trial = this.run.trial;
@@ -4732,6 +4807,8 @@ export class World {
     else if (cmd === "at") { this.devGo(arg); }
     else if (cmd === "quake") { this.quake(); }
     else if (cmd === "haunt") { this.callHaunt(); }
+    else if (cmd === "napper") { this.callNapper(); }
+    else if (cmd === "void" && p) { this.toVoid(p); }
     else if (cmd === "pick") { p.pick = true; p.ore += 3; }
     else if (cmd === "warden") { const w = this.hap.warden; if (w) this.teleport(p, w.x + 6, w.y); else say("No guardian on this floor."); }
     else if (cmd === "spawn") {
@@ -4880,20 +4957,35 @@ export class World {
     this.dirty = true;
   }
 
+  /** Hand one of your potions ("hp" or "mp") to another player, if they have room for it. */
+  givePotion(id: string, to: string, kind: string) {
+    const p = this.players.get(id), o = this.players.get(to);
+    if (!p || !o || p === o || p.state === "ghost") return;
+    const mana = kind === "mp", word = mana ? "mana" : "health";
+    if ((mana ? p.manaPots : p.potions) < 1) return;
+    if ((mana ? o.manaPots : o.potions) >= POTION.max) return void this.tell(id, { k: "shop", ok: 0, text: `${o.name} cannot carry another ${word} potion.` });
+    if (mana) { p.manaPots--; o.manaPots++; } else { p.potions--; o.potions++; }
+    this.tell(id, { k: "shop", ok: 1, text: `You gave ${o.name} a ${word} potion.` });
+    this.tell(to, { k: "shop", ok: 1, text: `${p.name} gave you a ${word} potion.` });
+    this.dirty = true;
+  }
+
   // ---- things that happen by themselves (see HAP)
 
   /** What is under way on this floor: the guardian's place and whether it is gone; when the tower next shakes; when the Haunt comes; mining. */
-  hap = { warden: null as { x: number; y: number } | null, wardenMet: false, wardenGone: false, quakeAt: Infinity, quakeEnd: 0, quakeNext: 0, hauntAt: Infinity, poolAt: 0 };
+  hap = { warden: null as { x: number; y: number } | null, wardenMet: false, wardenGone: false, quakeAt: Infinity, quakeEnd: 0, quakeNext: 0, hauntAt: Infinity, napperAt: Infinity, poolAt: 0 };
+  /** Whether the Voidnapper has come in this run. It comes at most once. */
+  napped = false;
   mining: { i: number; by: string; left: number; next: number } | null = null;
   veinsDone: number[] = [];
   get oreValue() { return HAP.vein.value + HAP.vein.valuePerTier * this.tier; }
   /** Enemies that do not sleep or give up, however far the party goes: an event's, a miner's, the Haunt. */
-  private stirred(e: Enemy) { return (!!e.ev && this.event?.state === 1) || (!!e.mob && !!this.mining) || !!e.haunt; }
+  private stirred(e: Enemy) { return (!!e.ev && this.event?.state === 1) || (!!e.mob && !!this.mining) || !!e.haunt || !!e.napper; }
 
   private startHappenings() {
     const f = this.floor, r = rng32(mix(this.seed, 9494, this.floorNo));
     this.mining = null; this.veinsDone = [];
-    this.hap = { warden: null, wardenMet: false, wardenGone: false, quakeAt: Infinity, quakeEnd: 0, quakeNext: 0, hauntAt: Infinity, poolAt: 0 };
+    this.hap = { warden: null, wardenMet: false, wardenGone: false, quakeAt: Infinity, quakeEnd: 0, quakeNext: 0, hauntAt: Infinity, napperAt: Infinity, poolAt: 0 };
     if (!f.open) return;
     const span = (a: number[]) => a[0] + r() * (a[1] - a[0]);
     if (!f.boss && r() < HAP.guardian.chance) {
@@ -4906,6 +4998,7 @@ export class World {
     }
     if (r() < HAP.quake.chance) this.hap.quakeAt = this.time + span(HAP.quake.first);
     if (!f.boss && this.floorNo >= 2 && r() < HAP.haunt.chance) this.hap.hauntAt = this.time + span(HAP.haunt.after);
+    if (!f.boss && !this.napped && r() < HAP.napper.chance) this.hap.napperAt = this.time + span(HAP.napper.after);
   }
 
   /** Rocks fall round every player. */
@@ -4929,6 +5022,85 @@ export class World {
   }
 
   /** The Haunt steps out of the dark, some way from one of the party. */
+  /** The Voidnapper comes for one player, from out of sight. False if there was nowhere for it to stand. */
+  private callNapper() {
+    const here = [...this.players.values()].filter((p) => this.inPlay(p));
+    if (!here.length || this.locked.size || this.enemies.some((e) => e.napper)) return false;
+    const prey = here[int(this.rng, 0, here.length - 1)], N = HAP.napper;
+    for (let tries = 0; tries < 80; tries++) {
+      const a = this.rng() * 6.283, d = N.from[0] + this.rng() * (N.from[1] - N.from[0]);
+      const x = prey.x + Math.cos(a) * d, y = prey.y + Math.sin(a) * d;
+      if (touches(this.floor, this.shut, x, y, 1) || roomAt(this.floor, x, y) !== 0) continue;
+      const e = this.spawnEnemy("napper", x, y, 0);
+      e.napper = { target: prey.id, held: false, t0: this.time, a: 0 }; e.state = "chase"; e.idle = false; e.xp = OPEN.xp * 3;
+      this.napped = true;
+      this.events.push({ k: "hap", t: "napper" });
+      return true;
+    }
+    return false;
+  }
+  /** The Voidnapper leaves without a fight: it melts away. */
+  private napperGone(e: Enemy) {
+    const i = this.enemies.indexOf(e);
+    if (i >= 0) this.enemies.splice(i, 1);
+    this.events.push({ k: "die", e: e.id, x: round2(e.x), y: round2(e.y), ty: ENEMY_TYPES.indexOf(e.type), fled: 1 });
+  }
+  /** One step of the Voidnapper: run its prey down, seize them, drag them off, and at the end of the count take them to the void. */
+  private stepNapper(e: Enemy) {
+    const n = e.napper!, N = HAP.napper;
+    let prey = this.players.get(n.target);
+    if (!n.held) {
+      if (this.time - n.t0 >= N.tire) { this.events.push({ k: "hap", t: "napperGone" }); return this.napperGone(e); }
+      if (!prey || !this.inPlay(prey)) {
+        // Its prey is down or gone: the nearest player will do.
+        prey = [...this.players.values()].filter((p) => this.inPlay(p)).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
+        if (!prey) return;
+        n.target = prey.id;
+      }
+      if (e.state === "stun" && this.time < e.until) return;
+      e.state = "chase";
+      if (Math.hypot(prey.x - e.x, prey.y - e.y) > N.grab) { const [ux, uy] = this.steer(e, prey.x, prey.y); e.face = Math.atan2(uy, ux); return this.walk(e, ux, uy); }
+      // Seized. It drags them away from the rest of the party, or any way at all if they are alone.
+      const rest = [...this.players.values()].filter((p) => p !== prey && this.inPlay(p));
+      n.held = true; n.t0 = this.time;
+      n.a = rest.length ? Math.atan2(e.y - rest[0].y, e.x - rest[0].x) : this.rng() * 6.283;
+      this.stopChannel(prey);
+      this.events.push({ k: "hap", t: "grab", id: prey.id, secs: N.hold });
+      return;
+    }
+    // It has someone. If they fall, or leave, it lets go and is gone.
+    if (!prey || !this.inPlay(prey)) return this.napperGone(e);
+    if (this.time - n.t0 >= N.hold) { this.toVoid(prey); this.events.push({ k: "hap", t: "taken", id: prey.id }); return this.napperGone(e); }
+    if (!(e.state === "stun" && this.time < e.until)) {
+      // Drag: straight on until a wall turns it.
+      const v = N.drag * TICK, before = { x: e.x, y: e.y };
+      moveCircle(this.floor, this.shut, e, Math.cos(n.a) * v, Math.sin(n.a) * v, this.bodyOf(e));
+      if (Math.hypot(e.x - before.x, e.y - before.y) < v * 0.5) n.a += 1.2 + this.rng() * 1.5;
+      e.face = n.a; e.moved = true;
+    }
+    // Whoever it holds goes where it goes.
+    const hx = e.x - Math.cos(n.a) * 0.7, hy = e.y - Math.sin(n.a) * 0.7, ok = !touches(this.floor, this.shut, hx, hy, 0.2);
+    this.teleport(prey, ok ? hx : e.x, ok ? hy : e.y);
+  }
+  /** Carry a player off to the void: a dark place with no walls, and somewhere out in it a door back. */
+  private toVoid(p: Player) {
+    const N = HAP.napper, a = this.rng() * 6.283, d = N.door[0] + this.rng() * (N.door[1] - N.door[0]);
+    this.stopChannel(p);
+    p.void = { door: { x: N.at[0] + Math.cos(a) * d, y: N.at[1] + Math.sin(a) * d }, from: { x: p.x, y: p.y } };
+    p.state = "void";
+    this.teleport(p, N.at[0], N.at[1]);
+    this.dirty = true;
+  }
+  /** Through the door: back beside the nearest living friend, or where they were taken from. */
+  private fromVoid(p: Player) {
+    const friend = [...this.players.values()].find((o) => o !== p && this.inPlay(o)), to = friend ?? p.void!.from;
+    let x = to.x, y = to.y;
+    if (friend) for (const [dx, dy] of [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) if (!touches(this.floor, this.shut, to.x + dx, to.y + dy, 0.3)) { x = to.x + dx; y = to.y + dy; break; }
+    p.state = "alive"; p.void = null; p.invulnUntil = this.time + 2;
+    this.teleport(p, x, y);
+    this.events.push({ k: "hap", t: "back", id: p.id, x: round2(x), y: round2(y) });
+    this.dirty = true;
+  }
   private callHaunt() {
     const here = [...this.players.values()].filter((p) => this.inPlay(p));
     if (!here.length || this.locked.size) return false;
@@ -4969,6 +5141,7 @@ export class World {
     if (this.time >= H.quakeAt) { H.quakeAt = this.time + HAP.quake.again[0] + this.rng() * (HAP.quake.again[1] - HAP.quake.again[0]); this.quake(); }
     if (this.time < H.quakeEnd && this.time >= H.quakeNext) { H.quakeNext = this.time + HAP.quake.every; this.quakeRocks(); }
     if (this.time >= H.hauntAt) { H.hauntAt = this.callHaunt() ? Infinity : this.time + 5; }
+    if (this.time >= H.napperAt) { H.napperAt = this.callNapper() ? Infinity : this.time + 5; }
     // The Haunt goes back to the dark when nothing has happened between it and the party for a while.
     const haunt = this.enemies.find((o) => o.haunt);
     if (haunt && this.time - (haunt.stir ?? 0) >= HAP.haunt.calm) {
@@ -5109,7 +5282,7 @@ export class World {
 
   /** The part of a snapshot that is the same for everyone. Empties the list of events. */
   common(nowMs: number) {
-    const ST = { alive: 0, downed: 1, ghost: 2 };
+    const ST = { alive: 0, downed: 1, ghost: 2, void: 3 };
     const ES = { chase: 0, wind: 1, dash: 2, rest: 3, stun: 4 };
     const t = this.time;
     const out = {
@@ -5144,6 +5317,7 @@ export class World {
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
       knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10), pick: p.pick ? 1 : 0, ore: p.ore, svc: p.svc, rr: p.rerolls, pts: this.pointsOf(p), ranks: p.ranks, forks: p.forks,
+      void: p.state === "void" && p.void ? [round2(p.void.door.x), round2(p.void.door.y)] : undefined,
       aid: [p.guardUntil, p.tonicUntil, p.attuneUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.tier)),
@@ -5163,7 +5337,7 @@ export class World {
     return {
       open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
       goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined, vaultDone: this.vaultDone || undefined, eventDone: this.event?.state === 2 || undefined,
-      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
+      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, napped: this.napped, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
@@ -5185,7 +5359,7 @@ export class World {
     if (w.event && s.eventDone) w.event.state = 2;
     for (const p of w.packs) if (p.vault && w.vaultDone) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
-    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0;
+    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0; w.napped = !!s.napped;
     w.run = { ...noQuestRun(), ...(s.run ?? {}) }; w.quest = s.quest ?? null; w.questChosen = !!s.questChosen; w.escort = s.escort ? { ...s.escort, room: -1 } : null;
     for (const d of w.drops) w.nextId = Math.max(w.nextId, d.id + 1);
     if (s.heraldOn) { w.heraldOn = true; w.secret ??= w.secretSpot(); }

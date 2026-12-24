@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
 import { ABILITY, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
+import { makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
 
 type Cls = "crusader" | "monk" | "ranger" | "wizard";
@@ -226,5 +227,109 @@ describe("synergies and the Avatar's mending", () => {
     t.w.cast("p0", "avatar", 0, 0, 0, 0); t.step(85);
     expect(t.p.hp).toBeGreaterThan(300 + 150); expect(t.p.hp).toBeLessThan(300 + 201);
     t.step(60); expect(t.p.hp).toBeLessThan(300 + 215);
+  });
+});
+
+describe("the Voidnapper", () => {
+  it("runs one player down, seizes them, and after ten seconds takes them to the void; the run is not lost meanwhile", () => {
+    const t = one("ranger");
+    t.w.rng = Math.random; t.w.callNapper();
+    const e = t.w.enemies.find((x: any) => x.napper);
+    expect(e).toBeTruthy(); expect(t.w.napped).toBe(true);
+    for (let i = 0; i < 200 && !e.napper.held; i++) t.step();
+    expect(e.napper.held).toBe(true);
+    const at = { x: t.p.x, y: t.p.y };
+    t.step(60);
+    // Dragged: they have gone with it, and their own steps count for nothing.
+    expect(Math.hypot(t.p.x - at.x, t.p.y - at.y)).toBeGreaterThan(2);
+    expect(Math.hypot(t.p.x - e.x, t.p.y - e.y)).toBeLessThan(1.5);
+    t.step(Math.ceil(HAP.napper.hold / TICK) - 55);
+    expect(t.p.state).toBe("void"); expect(t.w.enemies.includes(e)).toBe(false);
+    t.step(20); expect(t.w.over).toBeFalsy();
+    // The door is a long walk away. Through it, they are back on the floor.
+    const door = t.p.void.door;
+    expect(Math.hypot(door.x - t.p.x, door.y - t.p.y)).toBeGreaterThanOrEqual(HAP.napper.door[0] - 0.01);
+    t.p.x = door.x - 1; t.p.y = door.y; t.p.lastInput = t.w.time - 0.2;
+    t.w.input("p0", { x: door.x - 0.8, y: door.y, a: 0, e: t.p.epoch });
+    expect(t.p.state).toBe("alive"); expect(t.p.void).toBe(null);
+    expect(t.p.x).toBeLessThan(500);
+  });
+
+  it("killed in time, it lets go and leaves a void weapon for every player; it comes at most once a run", () => {
+    const t = one("crusader"); const o = t.friend(3);
+    t.w.rng = Math.random; t.w.callNapper();
+    const e = t.w.enemies.find((x: any) => x.napper);
+    for (let i = 0; i < 200 && !e.napper.held; i++) t.step();
+    t.w.hitEnemy(e, 1e6, t.p);
+    expect(t.w.enemies.includes(e)).toBe(false);
+    for (const who of [t.p, o]) {
+      expect(who.state).toBe("alive");
+      const got = who.pending.at(-1);
+      expect(got.cards[0].item.legend).toBe(VOID_WEAPON); expect(got.cards[0].item.rarity).toBe(3);
+    }
+    t.w.startHappenings?.();
+    expect(t.w.hap.napperAt).toBe(Infinity);
+    // Nobody finds a void weapon any other way.
+    const r = () => Math.random();
+    for (let i = 0; i < 300; i++) expect(makeItem(r, "wizard", "weapon", 3, 15).legend).not.toBe(VOID_WEAPON);
+  });
+
+  it("a void weapon's basic attack opens a singularity: enemies near are dragged in and take more from everything, at most every few seconds", () => {
+    const t = one("crusader"); t.p.powers.add("singularity");
+    const a = t.dummy(1.5), b = t.dummy(3.5, 1); for (const x of [a, b]) { x.state = "chase"; x.until = 0; x.idle = true; }
+    const was = Math.hypot(b.x - a.x, b.y - a.y);
+    t.w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(t.w.events.filter((ev: any) => ev.k === "sing").length).toBe(1);
+    t.step(12);
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThan(was - 0.5);
+    expect(b.exposedUntil).toBeGreaterThan(t.w.time + 3);
+    t.w.events.length = 0; t.p.ready = {}; t.w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(t.w.events.filter((ev: any) => ev.k === "sing").length).toBe(0);
+  });
+});
+
+describe("small changes of 24 December", () => {
+  it("a Legendary has three rolled lines, each bigger than a Rare's could be", () => {
+    const r = () => 0.5;
+    const rare = makeItem(r, "crusader", "armour", 2, 1), legend = makeItem(r, "crusader", "armour", 3, 1);
+    expect(legend.stats.length).toBeGreaterThanOrEqual(rare.stats.length);
+    expect(LEGEND_AFFIX).toBeGreaterThan(1.2);
+  });
+
+  it("gear sells at a stall for three times what scrapping pays, and only there", () => {
+    const t = one("monk"); const it = makeItem(() => 0.5, "monk", "weapon", 2, 1);
+    t.p.bag = [it, { ...it }]; t.p.gold = 0;
+    t.w.bagAct("p0", 0, "sell");
+    expect(t.p.bag.length).toBe(2); expect(t.p.gold).toBe(0);
+    const shop = t.w.floor.shop ?? t.w.floor.open.merchant;
+    if (shop) { t.p.x = shop.x + 1; t.p.y = shop.y; t.w.bagAct("p0", 0, "sell"); expect(t.p.gold).toBe(sellGold(it)); expect(sellGold(it)).toBe(scrapGold(it) * 3); }
+  });
+
+  it("a potion can be handed to a friend who has room for it", () => {
+    const t = one("monk"); const o = t.friend(2);
+    t.p.potions = 2; o.potions = 0; t.p.manaPots = 1; o.manaPots = 3;
+    t.w.givePotion("p0", "p1", "hp"); expect([t.p.potions, o.potions]).toEqual([1, 1]);
+    t.w.givePotion("p0", "p1", "mp"); expect([t.p.manaPots, o.manaPots]).toEqual([1, 3]);
+  });
+
+  it("the royal machine costs four spins and can pay out gear; its chances add up to one", () => {
+    expect(ROYAL_WINS.reduce((n, w) => n + w.chance, 0)).toBeCloseTo(1);
+    const t = one("wizard"); t.w.floor.slots = { x: t.p.x + 1, y: t.p.y, room: 0, royal: true };
+    t.p.gold = 10000; t.w.rng = () => 0.999;
+    t.w.spin(t.p);
+    expect(10000 - t.p.gold).toBe(slotPrice(t.w.tier) * ROYAL.price);
+    expect(t.p.pending.at(-1).cards.every((c: any) => c.item.rarity === 3)).toBe(true);
+  });
+
+  it("Resurrection heals the whole party to full wherever they are; Cleansing Palm heals where it lands; Blink heals and speeds mana", () => {
+    let t = one("monk"); const o = t.friend(60); t.p.maxHp = 1000; t.p.hp = 200;
+    t.w.cast("p0", "resurrect", 0, 0, 0, 0);
+    expect(o.hp).toBe(o.maxHp); expect(t.p.hp).toBe(1000);
+    t = one("monk"); t.p.maxHp = 1000; t.p.hp = 500;
+    t.w.cast("p0", "palm", 0, 0, 0, 0); t.step(10);
+    expect(t.p.hp).toBeCloseTo(580, 0);
+    t = one("wizard"); t.p.maxHp = 1000; t.p.hp = 500;
+    t.w.cast("p0", "blink", 0, t.p.x + 3, t.p.y, 0);
+    expect(t.p.hp).toBeCloseTo(580, 0); expect(t.p.blinkRegenUntil).toBeGreaterThan(t.w.time + 3);
   });
 });

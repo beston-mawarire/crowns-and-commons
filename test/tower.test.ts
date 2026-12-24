@@ -2213,7 +2213,7 @@ describe("experience and levels", () => {
     expect(t.w.pointsOf(late)).toBe(LEVEL_MAX - 1);
   });
 
-  it("each pick is small: 5% more ground, 5% faster abilities or 5% longer; twelve of one kind is 60%", () => {
+  it("each upgrade from the Mystic is 10% more ground, 10% faster abilities or 10% longer, and they add up", () => {
     const t = inFight(1);
     alone(t.w);
     t.p.mana = 999;
@@ -2223,11 +2223,11 @@ describe("experience and levels", () => {
     t.p.ups = { area: 1, cd: 1, dur: 1 };
     const one = dome();
     expect(one.r / plain.r).toBeCloseTo(1 + UP_STEP / 100);
-    expect(one.life / plain.life).toBeCloseTo(1.05);
-    expect(cd / (t.w as any).cdOf(t.p, "aegis")).toBeCloseTo(1.05);
+    expect(one.life / plain.life).toBeCloseTo(1 + UP_STEP / 100);
+    expect(cd / (t.w as any).cdOf(t.p, "aegis")).toBeCloseTo(1 + UP_STEP / 100);
     expect((t.w as any).cdOf(t.p, "swing")).toBe(basic); // basic attacks are not abilities
     t.p.ups = { area: LEVEL_MAX - 1, cd: 0, dur: 0 };
-    expect(dome().r / plain.r).toBeCloseTo(1.6);
+    expect(dome().r / plain.r).toBeCloseTo(1 + ((LEVEL_MAX - 1) * UP_STEP) / 100);
   });
 
   it("the party stops at the top level, and enemies from rifts and endless waves give no experience", () => {
@@ -3323,7 +3323,7 @@ describe("Legendaries", () => {
     t.w.cast("p0", "blink", 0, e.x, e.y, 0);
     expect(e.x).toBe(from.x); expect(e.y).toBe(from.y);
     t.p.powers.add("dualCast");
-    e.x = t.p.x + 2; e.y = t.p.y; t.p.aim = 0; t.p.mana = 80;
+    e.x = t.p.x + 2; e.y = t.p.y; t.p.aim = 0; t.p.mana = 80; t.p.blinkRegenUntil = 0; // not Blink's faster mana: only what the two spells cost
     t.w.events.length = 0;
     t.w.channel("p0", "flame", true);
     t.step(10);

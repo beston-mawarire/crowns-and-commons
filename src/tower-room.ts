@@ -152,6 +152,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "recall") return w.recall(pid);
       if (m.t === "skill") return w.skill(pid, m.k, String(m.what));
       if (m.t === "give") return w.giveGold(pid, String(m.to), +m.n);
+      if (m.t === "givepot") return w.givePotion(pid, String(m.to), String(m.kind));
       if (m.t === "devcmd") return w.dev(pid, String(m.cmd), String(m.arg ?? ""));
       if (m.t === "orb") return w.orb(pid);
       if (m.t === "herald") return w.herald(pid);

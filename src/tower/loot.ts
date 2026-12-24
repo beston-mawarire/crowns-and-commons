@@ -116,7 +116,7 @@ export type PowerId =
   | "walkingAegis" | "sunDome" | "shieldThrow" | "reprisal" | "hammerDawn" | "execution" | "storedWrath" | "sharedGlory" | "holyWave" | "bashFar" | "bashPull" | "smiteChain" | "smiteGround" | "avatarWaves" | "aegisGuard" | "tauntPulse" | "giant"
   | "thorns" | "wanderSanct" | "martyr" | "thousandPalms" | "phoenixRite" | "staffEchoes" | "ironVigil" | "mendJump" | "palmEcho" | "selfRes" | "healHurts" | "charge:sanctuary"
   | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
-  | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
+  | "singularity" | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
   | "tauntingOath" | "twinPurge" | "purgeBlast" | "rebound" | "harmony" | "smiteMark" | "homing" | "turret" | "aegisReflect" | "blinkSwap" | "orbit" | "chi" | "pogo" | "dualCast" | "zapAllies";
 
 /** Every Legendary belongs to one of seven themes. Wearing two of a theme gives a small bonus, three a large one. */
@@ -132,6 +132,9 @@ export const TAGS: Record<TagId, { stat: StatId; two: number; three: number }> =
 };
 /** The numbers behind the powers, so the fight and the cards agree. */
 export const POWER = {
+  // The void weapon: a basic attack that lands opens a singularity there, no more often than every `cd` seconds. For `secs`
+  // seconds it drags enemies within `r` to its middle, and each is left taking more damage from everything for `weak` seconds.
+  singularity: { cd: 5, r: 3.2, secs: 1.5, every: 0.25, pull: 1.4, weak: 6 },
   knock: 1.5, manaKill: { chance: 0.2, mana: 10 }, rollHit: 1.5, potion: { heal: 1.5, fast: 1.3, secs: 3 }, goldHeal: 0.5,
   hoard: { per: 50, cap: 30 }, eliteReset: 10, still: { secs: 1, mult: 1.3 }, avenge: { secs: 6, mult: 1.3 },
   cursedBlade: { mult: 1.4, drain: 1, heal: 5 }, wideSwing: { arc: 1.4, reach: 1.25 }, aegisPlus: { secs: 2, heal: 2 },
@@ -302,6 +305,7 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "galvanize", name: "Galvanize", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "zapAllies", text: "Friends your Zip Zap beam passes through attack 30% faster for 2 seconds" },
   { id: "orbit", name: "Orbiting Hoard", slot: "offhand", tag: "Fortune", power: "orbit", text: "After each kill, coins circle you for 4 seconds and hurt enemies they touch" },
   { id: "snowball", name: "Snowball", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "snowball", text: "Icicle is a snowball that grows and hits harder the further it rolls" },
+  { id: "voidweapon", name: "Weapon of the Void", slot: "weapon", tag: "Storm", power: "singularity", text: "Your basic attacks open a singularity that drags enemies in. They take 25% more damage from everything for 6 seconds" },
 ];
 
 export interface Item {
@@ -442,6 +446,16 @@ export function rollRarity(r: Rng, floorNo: number, atLeast: Rarity = 0): Rarity
 }
 
 /** Make one item for a class. Values vary a little around their tier. */
+/** The weapon the Voidnapper leaves. It is never found any other way. */
+export const VOID_WEAPON = "voidweapon";
+const VOID_NAMES: Record<ClassId, string> = { crusader: "Edge of the Void", monk: "Staff of the Void", ranger: "Bow of the Void", wizard: "Wand of the Void" };
+/** A void weapon for this class: a Legendary's numbers, and the singularity. */
+export function voidWeapon(r: Rng, cls: ClassId, floorNo: number): Item {
+  const it = makeItem(r, cls, "weapon", 3, floorNo, true);
+  return { ...it, legend: VOID_WEAPON, name: VOID_NAMES[cls] };
+}
+/** A Legendary's rolled lines are this many times a Rare's. */
+export const LEGEND_AFFIX = 1.35;
 export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floorNo: number, plain = false): Item {
   const tier = tierOf(floorNo);
   const vary = (v: number) => Math.round(v * (0.88 + r() * 0.24) * 10) / 10;
@@ -452,11 +466,12 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   if (slot === "armour") stats.push(["armour", worth(ARMOUR_BASE.armour[tier])]);
   else if (slot === "offhand" && cls === "crusader") stats.push(["armour", ARMOUR_BASE.shield[tier]]);
   const options = (Object.keys(AFFIX) as (keyof typeof AFFIX)[]).filter((s) => AFFIX[s].slots.includes(slot) && (!AFFIX[s].cls || AFFIX[s].cls!.includes(cls)));
-  const count = rarity === 0 ? 0 : rarity === 1 ? int(r, 1, 2) : rarity === 2 ? 3 : 2;
+  // A Legendary has as many extra lines as a Rare, each a good deal bigger (LEGEND_AFFIX), on top of its own power or numbers.
+  const count = rarity === 0 ? 0 : rarity === 1 ? int(r, 1, 2) : 3, big = rarity === 3 ? LEGEND_AFFIX : 1;
   const chosen: (keyof typeof AFFIX)[] = [];
   while (chosen.length < count && options.length) chosen.push(options.splice(int(r, 0, options.length - 1), 1)[0]);
   for (const s of chosen) {
-    const v = s === "armour" ? worth(vary(AFFIX[s].tiers[tier])) : vary(AFFIX[s].tiers[tier]);
+    const v = s === "armour" ? worth(vary(AFFIX[s].tiers[tier] * big)) : vary(AFFIX[s].tiers[tier] * big);
     const same = stats.find((x) => x[0] === s);
     if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([s, v]);
   }
@@ -465,7 +480,7 @@ export function makeItem(r: Rng, cls: ClassId, slot: Slot, rarity: Rarity, floor
   if (rarity === 3) {
     // New kinds of Legendary keep turning up as the tower goes on: see legendLevel.
     const level = Math.floor((floorNo - 1) / 5) + 1;
-    const lg = pick(r, LEGENDS.filter((l) => l.slot === slot && (!l.cls || l.cls.includes(cls)) && legendLevel(l.id) <= level));
+    const lg = pick(r, LEGENDS.filter((l) => l.id !== VOID_WEAPON && l.slot === slot && (!l.cls || l.cls.includes(cls)) && legendLevel(l.id) <= level));
     legend = lg.id; name = lg.name;
     for (const [k, v] of lg.stats ?? []) { const same = stats.find((x) => x[0] === k); if (same) same[1] = Math.round((same[1] + v) * 10) / 10; else stats.push([k, v]); }
   } else if (rarity === 2) name = `${pick(r, RARE_WORDS[0])}${pick(r, RARE_WORDS[1])}, ${base}`;
@@ -492,6 +507,8 @@ export const looksOf = (gear: Partial<Record<Slot, Item>>): string => `${lookOf(
 
 /** Gold an item you replace turns into. */
 export const scrapGold = (it: Item) => 5 + it.rarity * 6;
+/** What a peddler or the merchant pays for a piece: more than scrapping it yourself. */
+export const sellGold = (it: Item) => scrapGold(it) * 3;
 
 /** Lesser Blessings: boons that last the run and need no slot. A player holds at most six. */
 export const SIGIL_MAX = 6;
@@ -592,12 +609,12 @@ export const SECRET_CHANCE = { boss: [0.5, 0.6, 0.7], room: 0.25 };
 /** The three ways a level makes your abilities better. Basic attacks are not abilities. */
 export type UpId = "area" | "cd" | "dur";
 export const UPS: Record<UpId, { name: string; text: string }> = {
-  area: { name: "Wider Spells", text: "Your abilities cover 5% more ground." },
-  cd: { name: "Quicker Spells", text: "Your abilities recharge 5% faster." },
-  dur: { name: "Longer Spells", text: "Abilities that last, last 5% longer." },
+  area: { name: "Wider Spells", text: "Your abilities cover 10% more ground." },
+  cd: { name: "Quicker Spells", text: "Your abilities recharge 10% faster." },
+  dur: { name: "Longer Spells", text: "Abilities that last, last 10% longer." },
 };
-/** What one pick of an upgrade adds, in percent. Twelve picks of the same one is 60%. */
-export const UP_STEP = 5;
+/** What one upgrade from the Mystic adds, in percent. */
+export const UP_STEP = 10;
 /** The party starts at level 1 and can reach this level: twelve level-ups in a full run of three levels. */
 export const LEVEL_MAX = 13;
 /** Experience the party needs to leave this level. A fight room is worth about 10, a boss 30. */
@@ -655,8 +672,22 @@ export const SLOT_WINS: { id: "none" | "some" | "double" | "health" | "mana" | "
   { id: "health", chance: 0.06, reel: 1 },
   { id: "mana", chance: 0.05, reel: 2 },
   { id: "blessing", chance: 0.045, reel: 3 },
-  { id: "jackpot", chance: 0.017, gold: 8, reel: 6 },
+  { id: "jackpot", chance: 0.017, gold: 12, reel: 6 },
   { id: "sigil", chance: 0.008, reel: 4 },
+];
+/**
+ * The royal machine: a dearer slot machine (ROYAL.price spins' worth a pull) that stands in place of the plain one on
+ * some floors. It pays gold less often, but three sigils is a pick of Rare gear or better, and three skulls, much
+ * rarer, is a pick of Legendary gear. Chances add up to 1.
+ */
+export const ROYAL = { price: 4, chance: 0.35 };
+export const ROYAL_WINS: { id: "none" | "some" | "double" | "jackpot" | "rare" | "legend"; chance: number; gold?: number; reel?: number }[] = [
+  { id: "none", chance: 0.6 },
+  { id: "some", chance: 0.2, gold: 0.75 },
+  { id: "double", chance: 0.1, gold: 2, reel: 0 },
+  { id: "rare", chance: 0.045, reel: 4 },
+  { id: "jackpot", chance: 0.04, gold: 12, reel: 6 },
+  { id: "legend", chance: 0.015, reel: 5 },
 ];
 
 /** Ways a fight room can differ, shown on its door. */

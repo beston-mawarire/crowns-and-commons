@@ -78,7 +78,8 @@ export interface Floor {
   /** A shrine where players trade gold or health for a boon. On some second and fourth floors of a level. */
   shrine: { x: number; y: number; room: number } | null;
   /** A slot machine in its own dead end, on some floors. */
-  slots: { x: number; y: number; room: number } | null;
+  /** The slot machine. `royal`: the dearer machine that can pay out gear (ROYAL in loot.ts). */
+  slots: { x: number; y: number; room: number; royal?: boolean } | null;
   /** Two dead-end fight rooms off the same room: walking into one seals the other. */
   fork: [number, number] | null;
   /** A quest giver's room, in its own dead end. On some floors from the second up. */
