@@ -655,6 +655,15 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   // A crowded floor: nearer the other things, but never on top of one.
   if (!spots.length) spots = pool.filter((s) => bare(s) && dry(s) && steps[s.x + s.y * m.w] >= 8 && taken.every((t) => far(t.x - s.x, t.y - s.y) >= 6));
   const mysticAt = take(spots.length ? spots[int(r, 0, spots.length - 1)] : undefined);
+  // The Summoner: on floor 1 or floor 3 of a run, which one the seed decides. Chosen after the Mystic, so nothing above moves.
+  const conjFloor = (Math.imul(seed | 0, 0x9e3779b1) >>> 16) & 1 ? 1 : 3;
+  let conjAt: { x: number; y: number } | null = null;
+  if (floorNo === conjFloor) {
+    let cs = pool.filter((s) => free(s) && dry(s));
+    if (!cs.length) cs = pool.filter((s) => bare(s) && dry(s) && steps[s.x + s.y * m.w] >= 8 && taken.every((t) => far(t.x - s.x, t.y - s.y) >= 6));
+    const got = take(cs.length ? cs[int(r, 0, cs.length - 1)] : undefined);
+    conjAt = got ? { x: got.x, y: got.y } : null;
+  }
   // Some slot machines are the royal kind. Decided last of all, so nothing above moves because of it.
   const royal = !!slots && r() < PLACES.royal;
   const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
@@ -678,6 +687,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots: slots ? { ...slots, royal } : null, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

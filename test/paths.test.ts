@@ -1,7 +1,7 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { ABILITY, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
@@ -408,5 +408,102 @@ describe("the wild Legendaries of December", () => {
     const r = Math.random;
     for (let i = 0; i < 20; i++) { const [c] = lootCards(r, "monk", 1, 2, true, 1, 1) as any[]; expect(c.item.rarity).toBe(3); expect(c.item.legend2).toBeTruthy(); }
     for (let i = 0; i < 20; i++) { const [c] = lootCards(r, "monk", 1, 2, true, 1) as any[]; expect(c.item.legend2).toBeFalsy(); }
+  });
+});
+
+describe("the Spell Charm", () => {
+  const charmed = (cls: Cls, pick?: string) => { const t = one(cls); t.p.charm = true; if (pick) t.w.charmPick("p0", pick); return t; };
+  it("the Summoner waits on floor 1 or floor 3 of a run, never both, and on no other floor", () => {
+    let ones = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      const on = [1, 2, 3, 4].filter((no) => openAsFloor(seed, no).open!.conjurer);
+      expect(on.length, `seed ${seed}`).toBe(1); expect([1, 3]).toContain(on[0]);
+      if (on[0] === 1) ones++;
+    }
+    expect(ones).toBeGreaterThan(3); expect(ones).toBeLessThan(21);
+  });
+
+  it("paid from every purse, 100 gold a player, he calls the Mad Sorcerer once; killing it gives every player a charm with five ways to wear it", () => {
+    const t = one("crusader"); const o = t.friend(2); t.w.rng = Math.random;
+    t.w.floor.open.conjurer = { x: t.p.x + 1, y: t.p.y }; t.w.conjDone = false;
+    t.p.gold = 30; o.gold = 100;
+    t.w.conjure("p0"); expect(t.w.enemies.some((e: any) => e.sorc)).toBe(false);
+    o.gold = 400;
+    t.w.conjure("p0");
+    expect(t.p.gold + o.gold).toBe(430 - 2 * SUMMONER.gold); expect(t.p.gold).toBe(0);
+    const s = t.w.enemies.find((e: any) => e.sorc); expect(s).toBeTruthy(); expect(t.w.conjDone).toBe(true);
+    t.step(60); expect(t.w.bolts.length + 1).toBeGreaterThan(1);
+    t.w.conjure("p0"); expect(t.w.enemies.filter((e: any) => e.sorc).length).toBe(1);
+    t.w.hitEnemy(s, 1e9, t.p);
+    expect(t.p.charm).toBe(true); expect(o.charm).toBe(true);
+    for (const cls of CLASS_IDS) expect(Object.keys(CHARMS[cls].picks).length).toBe(5);
+    t.w.charmPick("p0", "nonsense"); expect(t.p.charmPick).toBeUndefined();
+    t.w.charmPick("p0", "gravity"); expect(t.p.charmPick).toBe("gravity");
+  });
+
+  it("wearing it betters the ultimate: two seconds more Avatar, a harder Focus Shot, a sooner Resurrection, a cheaper Eruption", () => {
+    let t = charmed("crusader"); t.w.cast("p0", "avatar", 0, 0, 0, 0); expect(t.p.avatarUntil - t.w.time).toBeCloseTo(6, 1);
+    const plain = one("monk"), worn = charmed("monk");
+    expect(worn.w.cdOf(worn.p, "resurrect") / plain.w.cdOf(plain.p, "resurrect")).toBeCloseTo(CHARM.ressCd);
+    t = charmed("wizard"); t.p.mana = 100; t.dummy(4); t.w.cast("p0", "eruption", 0, t.p.x + 4, t.p.y, 0); expect(t.p.mana).toBe(100 - (ABILITY.eruption.mana - CHARM.eruptionMana));
+    const shot = (c: boolean) => { const x = c ? charmed("ranger") : one("ranger"); const a = x.dummy(5); x.w.cast("p0", "focus", 0, a.x, a.y, 0, 1); x.step(10); return x.lost(a); };
+    expect(shot(true) / shot(false)).toBeCloseTo(CHARM.focusDmg, 1);
+  });
+
+  it("Crusader: Bastion has two charges and leaves a dome; Gravity drags enemies in; a Holy Company fights; a Smiting Blade smites; Radiance burns and mends", () => {
+    let t = charmed("crusader", "bastion"); expect(t.w.maxCharges(t.p, "avatar")).toBe(2);
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); expect(t.w.zones.some((z: any) => z.kind === "aegis")).toBe(true);
+    t = charmed("crusader", "gravity"); let a = t.dummy(3.5); a.state = "chase"; a.until = 0; a.idle = true;
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); t.step(10); expect(Math.hypot(a.x - t.p.x, a.y - t.p.y)).toBeLessThan(3);
+    t = charmed("crusader", "warriors"); a = t.dummy(6);
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); expect(t.w.spirits.length).toBe(3); t.step(60); expect(t.lost(a)).toBeGreaterThan(0);
+    t.step(200); expect(t.w.spirits.length).toBe(0);
+    t = charmed("crusader", "smiting"); a = t.dummy(3);
+    t.w.cast("p0", "swing", 0, 0, 0, 0); expect(t.lost(a)).toBe(0);
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); t.step(14); t.w.cast("p0", "swing", 0, 0, 0, 0); expect(t.lost(a)).toBeGreaterThan(0);
+    t = charmed("crusader", "radiance"); a = t.dummy(4.5); const o = t.friend(3); o.hp = 100;
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); t.step(30); expect(t.lost(a)).toBeGreaterThan(0); expect(o.hp).toBeGreaterThan(100);
+  });
+
+  it("Ranger: a Trident is three shots that leave fire; Snap Shot comes back in a third of the time; a Viper Shot poisons and leaves poison; an Arrow Dance cannot be hit", () => {
+    let t = charmed("ranger", "trident"); t.w.cast("p0", "focus", 0, t.p.x + 5, t.p.y, 0, 1);
+    expect(t.w.shots.filter((s: any) => s.kind === "focus").length).toBe(3); expect(t.w.zones.filter((z: any) => z.kind === "lava").length).toBeGreaterThan(6);
+    const plain = one("ranger"); t = charmed("ranger", "snap");
+    expect(t.w.cdOf(t.p, "focus") / plain.w.cdOf(plain.p, "focus")).toBeCloseTo(CHARM.snap.cd);
+    t = charmed("ranger", "viper"); const a = t.dummy(5); t.w.cast("p0", "focus", 0, a.x, a.y, 0, 1); t.step(10);
+    expect(a.st.poison.length).toBeGreaterThan(0); expect(t.w.zones.some((z: any) => z.kind === "venom")).toBe(true);
+    t = charmed("ranger", "dance"); t.p.hp = t.p.maxHp = 1000; const b = t.dummy(2);
+    t.w.drawing("p0", true); expect(t.w.hurt(t.p, 50, b.x, b.y, b)).toBe(false); t.step(10); expect(t.w.shots.length).toBeGreaterThan(2);
+    t.w.drawing("p0", false); expect(t.w.hurt(t.p, 50, b.x, b.y, b)).toBe(true);
+  });
+
+  it("Monk: Provision hands out potions; a Titan's Blessing doubles health and ends; a Wrathful Sanctuary burns hard; a Pilgrim's Path is left where the Monk walks", () => {
+    let t = charmed("monk", "provision"); const o = t.friend(40); t.p.potions = 0; o.potions = 0;
+    t.w.cast("p0", "resurrect", 0, 0, 0, 0); expect([t.p.potions, o.potions]).toEqual([1, 1]);
+    t = charmed("monk", "titan"); t.w.recalc(t.p); const was = t.p.maxHp;
+    t.w.cast("p0", "resurrect", 0, 0, 0, 0); expect(t.p.maxHp).toBe(was * 2); expect(t.p.hp).toBe(was * 2);
+    t.step(Math.ceil(CHARM.titan.secs / TICK) + 4); expect(t.p.maxHp).toBe(was); expect(t.p.hp).toBeLessThanOrEqual(was);
+    const hurtBy = (pick?: string) => { const x = pick ? charmed("monk", pick) : one("monk"); const a = x.dummy(2); x.w.cast("p0", pick ? "resurrect" : "sanctuary", 0, 0, 0, 0); x.step(120); return x.lost(a); };
+    expect(hurtBy("wrath")).toBeGreaterThan(hurtBy() * 3);
+    t = charmed("monk", "pilgrim"); t.w.cast("p0", "resurrect", 0, 0, 0, 0);
+    for (let i = 0; i < 20; i++) { t.p.x += 0.2; t.p.movedAt = t.w.time; t.step(); }
+    expect(t.w.zones.filter((z: any) => z.kind === "balm").length).toBeGreaterThan(1);
+  });
+
+  it("Wizard: Twin Eruption has two charges; a Vast one is wider and longer; a Glacier freezes; Rings of Fire reach far; a Fire Spirit runs, burns and throws fireballs", () => {
+    let t = charmed("wizard", "twin"); expect(t.w.maxCharges(t.p, "eruption")).toBe(2);
+    const lava = (pick?: string) => { const x = pick ? charmed("wizard", pick) : one("wizard"); x.w.cast("p0", "eruption", 0, x.p.x + 4, x.p.y, 0); const z = x.w.zones.find((q: any) => q.kind === "lava"); return { r: z.r, secs: z.until - x.w.time }; };
+    const plain = lava(), vast = lava("vast");
+    expect(vast.r / plain.r).toBeCloseTo(CHARM.vast.r); expect(vast.secs / plain.secs).toBeCloseTo(CHARM.vast.secs);
+    t = charmed("wizard", "glacier"); let a = t.dummy(4); a.state = "chase"; a.until = 0;
+    t.w.cast("p0", "eruption", 0, a.x, a.y, 0); expect(a.st.frozenUntil).toBeGreaterThan(t.w.time);
+    t = charmed("wizard", "rings"); a = t.dummy(4 + 6);
+    t.w.cast("p0", "eruption", 0, t.p.x + 4, t.p.y, 0); expect(t.lost(a)).toBe(0); t.step(60); expect(t.lost(a)).toBeGreaterThan(0);
+    t = charmed("wizard", "spirit"); a = t.dummy(5); const b = t.dummy(6, 1.2); const speed = t.w.speedOf(t.p);
+    t.w.cast("p0", "eruption", 0, a.x, a.y, 0);
+    expect(t.lost(a)).toBe(0); expect(t.w.zones.length).toBe(0); expect(t.w.speedOf(t.p) / speed).toBeCloseTo(CHARM.spirit.haste);
+    t.w.cast("p0", "icicle", 0, a.x, a.y, 0);
+    expect(t.w.shots.length).toBe(0); expect(t.lost(a)).toBeGreaterThan(0); expect(t.lost(b)).toBeGreaterThan(0); expect(a.st.burnUntil).toBeGreaterThan(t.w.time);
+    t.p.x += 0.3; t.p.movedAt = t.w.time; t.step(8); expect(t.w.zones.some((z: any) => z.kind === "lava")).toBe(true);
   });
 });

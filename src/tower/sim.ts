@@ -266,13 +266,60 @@ const forkOf = (k: AbilityId, forks: Forked): Fork | undefined => (forks[k] ? FO
 export const howOf = (k: AbilityId, forks: Forked) => forkOf(k, forks)?.how ?? ABILITY[k].how;
 /** How far the ability's dash carries you, in metres, with this player's paths. */
 export const leapOf = (k: AbilityId, forks: Forked) => forkOf(k, forks)?.leap ?? ABILITY[k].leap ?? 0;
-/** What a press of the ability costs, with this player's ranks and forks. */
-export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked): number {
+/** What a press of the ability costs, with this player's ranks and forks. `less`: mana taken off by a Spell Charm (charmLess). */
+export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked, less = 0): number {
   const f = forkOf(k, forks), basic = k === CLASSES[cls].kit[0];
   const base = f?.how === "press" ? f.mana ?? 0 : ABILITY[k].mana + (f?.how ? 0 : f?.mana ?? 0);
   // An ability that costs nothing (a basic attack, an ultimate) stays free at every rank.
-  return basic || base === 0 ? base : base + RANK.mana * (ranks[k] ?? 0);
+  return Math.max(0, (basic || base === 0 ? base : base + RANK.mana * (ranks[k] ?? 0)) - less);
 }
+/**
+ * The Spell Charm: a fourth thing to wear, won from the Mad Sorcerer. Wearing it betters your ultimate a little (`bonus`)
+ * and lets you choose one of five ways to change it. The choice can be changed whenever the ultimate is ready.
+ */
+export const CHARMS: Record<ClassId, { bonus: string; picks: Record<string, { name: string; text: string }> }> = {
+  crusader: { bonus: "Justice Avatar lasts 2 seconds longer.", picks: {
+    radiance: { name: "Radiance", text: "A wide ring of light shines out from you: enemies in it burn, friends in it mend." },
+    gravity: { name: "Gravity", text: "Every second it drags enemies to you, from further off each time." },
+    smiting: { name: "Smiting Blade", text: "While it lasts, each basic attack also smites the enemy in front of you." },
+    warriors: { name: "Holy Company", text: "Three warriors of light come down and fight beside you." },
+    bastion: { name: "Bastion", text: "Two charges, and each leaves an Aegis dome where you stood for 3 seconds." },
+  } },
+  monk: { bonus: "Resurrection comes back 20% sooner.", picks: {
+    provision: { name: "Provision", text: "Every player gets a health potion." },
+    pilgrim: { name: "Pilgrim's Path", text: "For 8 seconds your steps leave healing ground that lasts 5 seconds and slows enemies." },
+    titan: { name: "Titan's Blessing", text: "Every player has double health for 10 seconds." },
+    wrath: { name: "Wrathful Sanctuary", text: "A great sanctuary where you stand: it burns enemies hard and heals only a little." },
+    orbs: { name: "Mending Staff", text: "For 5 seconds your basic attacks send out a wave that heals friends and hurts enemies." },
+  } },
+  ranger: { bonus: "Focus Shot hits 30% harder.", picks: {
+    trident: { name: "Trident", text: "Two more shots fly out to either side. All three leave fire behind them for 2 seconds." },
+    snap: { name: "Snap Shot", text: "Charges three times as fast and comes back in a third of the time, for half the damage." },
+    impact: { name: "Hammer Shot", text: "Knocks enemies back, makes them bleed and stuns them for 2 seconds." },
+    dance: { name: "Arrow Dance", text: "While you draw it, nothing can hit you and arrows fly from you all round." },
+    viper: { name: "Viper Shot", text: "Poisons everything it hits and leaves a trail of poison for 4 seconds." },
+  } },
+  wizard: { bonus: "Eruption costs 25 less mana.", picks: {
+    twin: { name: "Twin Eruption", text: "Two charges." },
+    rings: { name: "Rings of Fire", text: "Every 1.5 seconds a ring of fire runs outward from it and burns what it passes." },
+    glacier: { name: "Glacier", text: "It freezes everything in it, then keeps them slow while it lasts." },
+    vast: { name: "Vast Eruption", text: "Half as wide again, and it lasts twice as long." },
+    spirit: { name: "Fire Spirit", text: "No eruption: for 8 seconds you are a spirit of fire. You run fast, leave fire behind you, and your basic attacks are fireballs." },
+  } },
+};
+/** The Spell Charm's numbers, by class and choice. */
+export const CHARM = {
+  avatarSecs: 2, focusDmg: 1.3, ressCd: 0.8, eruptionMana: 25,
+  radiance: { r: 5, every: 0.5, dmg: 0.8, heal: 0.02 }, gravity: { from: 4, more: 2, pull: 3 }, smiting: { reach: 3.5, dmg: 0.5 },
+  warriors: { n: 3, secs: 10, speed: 6, reach: 1.3, every: 0.6, dmg: 1.2, seek: 12 }, bastion: { secs: 3 },
+  trident: { angle: 0.35, step: 2, r: 0.8, secs: 2, dmg: 0.5 }, snap: { charge: 3, cd: 1 / 3, dmg: 0.5 }, impact: { push: 3, stun: 2, bleed: 1.5 },
+  dance: { every: 0.18, turn: 0.9, dmg: 0.5, most: 4 }, viper: { step: 2, r: 0.9, secs: 4, dmg: 0.4 },
+  pilgrim: { secs: 8, every: 0.35, r: 1.3, lasts: 5, heal: 0.015 }, titan: { secs: 10, times: 2 }, wrath: { size: 1.8, dmg: 4, heal: 0.25, pulses: 5 }, orbs: { secs: 5, reach: 8, width: 1, heal: 0.04, dmg: 1.2 },
+  rings: { every: 1.5, r: 7, secs: 1, dmg: 1.2, wide: 0.9 }, vast: { r: 1.5, secs: 2 },
+  spirit: { secs: 8, haste: 1.4, every: 0.3, r: 0.9, lasts: 2, trail: 0.5, range: 11, burst: 2.2, dmg: 2.4 },
+};
+/** The Summoner: for `gold` from the party's purses for each player, he calls up the Mad Sorcerer. Once a run. */
+export const SUMMONER = { gold: 100, reach: 3, hp: 6, nova: 3.5, bolts: 10, dmg: 12, hop: 6 };
 /** What holding the ability costs a second. */
 export function drainOf(k: AbilityId, ranks: Ranks, forks: Forked): number {
   const f = forkOf(k, forks);
@@ -849,6 +896,10 @@ export interface Player {
   guardUntil: number; tonicUntil: number; attuneUntil: number;
   /** The wild Legendaries: counts of basic attacks, the Halo's and the Orrery's clocks, the ring of icicles, and when the Stormcoat next strikes. */
   starHits?: number; faultHits?: number; haloUntil?: number; haloNext?: number; haloDmg?: number; satNext?: number; satTold?: number; iceRing?: number; iceDmg?: number; iceNext?: number; stormNext?: number;
+  /** Wears a Spell Charm, and which of its five ways is chosen. */
+  charm?: boolean; charmPick?: string;
+  /** The charm's clocks: a Fire Spirit, a Pilgrim's Path, a Mending Staff, a Titan's Blessing, drawing a Focus Shot. */
+  spiritUntil?: number; trailNext?: number; pilgrimUntil?: number; orbsUntil?: number; titanUntil?: number; drawUntil?: number; danceNext?: number; danceA?: number;
   /** The void weapon may open its next singularity at this time. */
   voidAt?: number;
   /** In the void: where the door back is, and where on the floor they were taken from. */
@@ -941,6 +992,8 @@ interface Enemy {
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
   mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
+  /** The Mad Sorcerer, and when he next throws out his ring of shards. */
+  sorc?: boolean; sorcNext?: number; sorcN?: number;
   /** The Voidnapper: who it is after, whether it has them, since when, and which way it drags them. */
   napper?: { target: string; held: boolean; t0: number; a: number };
   /** Experience the party gets when it dies. */
@@ -989,6 +1042,8 @@ interface Telegraph {
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
   mob?: boolean; warden?: boolean; haunt?: boolean; stir?: number;
+  /** The Mad Sorcerer, and when he next throws out his ring of shards. */
+  sorc?: boolean; sorcNext?: number; sorcN?: number;
   /** The Voidnapper: who it is after, whether it has them, since when, and which way it drags them. */
   napper?: { target: string; held: boolean; t0: number; a: number };
   runner?: "bounty" | "thief";
@@ -1020,7 +1075,7 @@ interface Telegraph {
 /** A modified room's fight in progress: when it began, and how its clock, circle or crystal stands. */
 interface ModState { m: RoomMod; t0: number; ms0: number; end?: number; hold?: number; ward?: number; wardMax?: number; done?: boolean; beat?: number; half?: number; tick?: number }
 
-type ZoneKind = "aegis" | "sanctuary" | "caltrops" | "lava" | "pool";
+type ZoneKind = "aegis" | "sanctuary" | "caltrops" | "lava" | "pool" | "venom" | "balm";
 interface Zone {
   id: number; kind: ZoneKind; x: number; y: number; r: number; until: number; ms0: number; dur: number; owner: string; next: number; left: number; dmg: number;
   /** Moves with this player; crawls toward the nearest enemy; holds enemies still each pulse; burns what it pushes out. */
@@ -1029,6 +1084,8 @@ interface Zone {
   blood?: boolean; react?: boolean;
   /** From a path: enemy shots that touch it fly back; heals this many times as much; players inside take this share of damage; this many pulses at once; heals players this share of health a second. */
   mirror?: boolean; healTimes?: number; ward?: number; times?: number; warm?: number;
+  /** A Glacier's lava also chills and slows. */
+  cold?: boolean;
 }
 interface Trap { id: number; x: number; y: number; armed: number; until: number; owner: string; r: number; turret?: boolean; next?: number; /** Freezes, no bleed. */ frost?: boolean; /** Hits this many times as hard. */ weak?: number }
 interface Projectile {
@@ -1168,8 +1225,10 @@ export interface Save {
   pars?: number;
   /** The Voidnapper has already come in this run. */
   napped?: boolean;
+  /** The Summoner has been paid in this run. */
+  conjDone?: boolean;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { charm?: boolean; charmPick?: string; rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -1359,7 +1418,7 @@ export class World {
     p.knackUntil = this.time + KNACK[p.cls].secs;
     if (fresh) this.events.push({ k: "knack", id: p.id });
   }
-  private fastOf(p: Player) { return (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (this.time < p.tonicUntil ? AID.tonic.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
+  private fastOf(p: Player) { return (this.time < (p.spiritUntil ?? 0) ? CHARM.spirit.haste : 1) * (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (this.time < p.tonicUntil ? AID.tonic.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
@@ -1375,7 +1434,8 @@ export class World {
     const echo = k === CLASSES[p.cls].kit[4] && p.powers.has("echoStone") ? POWER.echoStone.cd : 1;
     const art = basic ? artOf(p.cls, p.gear.weapon) : undefined;
     const fk = p.forks[k] ? FORKS[k]?.[p.forks[k]!] : undefined;
-    const ranked = RANK_UTILITY.includes(k) ? 1 - RANK.cd * (p.ranks[k] ?? 0) : 1;
+    const ult = k === CLASSES[p.cls].kit[4] && !!p.charm;
+    const ranked = (RANK_UTILITY.includes(k) ? 1 - RANK.cd * (p.ranks[k] ?? 0) : 1) * (ult && p.cls === "monk" ? CHARM.ressCd : 1) * (ult && p.charmPick === "snap" ? CHARM.snap.cd : 1);
     return ((fk?.cd ?? ABILITY[k].cd) * (fk?.cdTimes ?? 1) * ranked * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) * (this.knack(p, "ranger") ? KNACK.ranger.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
   }
 
@@ -1396,10 +1456,10 @@ export class World {
     // What a class trial won.
     for (const [k, v] of p.boons) st[k] += v;
     // A second charge goes with the gear that gave it.
-    for (const k of Object.keys(p.charges) as AbilityId[]) if (!p.powers.has(`charge:${k}` as PowerId)) delete p.charges[k];
+    for (const k of Object.keys(p.charges) as AbilityId[]) if (this.maxCharges(p, k) < 2) delete p.charges[k];
     st.ease = Math.min(EASE_CAP, st.ease);
     p.st = st;
-    const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100));
+    const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100) * (this.time < (p.titanUntil ?? 0) ? CHARM.titan.times : 1));
     if (max > p.maxHp && p.state === "alive") p.hp += max - p.maxHp;
     p.maxHp = max;
     p.hp = Math.min(p.hp, max);
@@ -1589,7 +1649,20 @@ export class World {
   private inPlay(p: Player) { return p.state === "alive" && p.conn; }
   private isReady(p: Player, k: AbilityId) { return this.time >= (p.ready[k] ?? 0) - 0.08 && (this.maxCharges(p, k) < 2 || this.chargeOf(p, k).n > 0); }
   /** How many charges an ability holds for this player: two with the right Legendary, else one. */
-  private maxCharges(p: Player, k: AbilityId) { return p.powers.has(`charge:${k}` as PowerId) || (k === "backflip" && p.forks.backflip === "twin") ? 2 : 1; }
+  private maxCharges(p: Player, k: AbilityId) { return p.powers.has(`charge:${k}` as PowerId) || (k === "backflip" && p.forks.backflip === "twin") || (!!p.charm && ((k === "avatar" && p.charmPick === "bastion") || (k === "eruption" && p.charmPick === "twin"))) ? 2 : 1; }
+  /** Mana a Spell Charm takes off an ability's cost. */
+  private charmLess(p: Player, k: AbilityId) { return p.charm && k === "eruption" ? CHARM.eruptionMana : 0; }
+  /** The charm's choice, if this is the wearer's ultimate. */
+  private charmOf(p: Player, k: AbilityId): string | undefined { return p.charm && k === CLASSES[p.cls].kit[4] ? p.charmPick ?? "" : undefined; }
+  /** Wear the charm a different way. Only while the ultimate is ready. */
+  charmPick(id: string, pick: string) {
+    const p = this.players.get(id);
+    if (!p || !p.charm || !(pick in CHARMS[p.cls].picks) || p.charmPick === pick) return;
+    const ult = CLASSES[p.cls].kit[4];
+    if (p.charmPick && !this.isReady(p, ult)) return void this.tell(id, { k: "shop", ok: 0, text: "Wait until your ultimate is ready." });
+    p.charmPick = pick; delete p.charges[ult];
+    this.dirty = true;
+  }
   private chargeOf(p: Player, k: AbilityId) { return (p.charges[k] ??= { n: this.maxCharges(p, k), at: 0 }); }
   /** Charges come back one at a time, each after the ability's cooldown. */
   private stepCharges(p: Player) {
@@ -1904,6 +1977,7 @@ export class World {
     const shop = this.floor.shop;
     if (p && item.startsWith("shrine:")) return this.shrine(p, item.slice(7));
     if (p && item === "spin") return this.spin(p);
+    if (p && item === "conjure") return this.conjure(id);
     if (p && item.startsWith("mystic:")) {
       // The Mystic: wider, quicker or longer abilities, dearer each time.
       const at = this.floor.open?.mystic, up = item.slice(7) as UpId;
@@ -2069,7 +2143,7 @@ export class World {
     if (this.time < p.stunUntil || (this.time < p.silenceUntil && k !== CLASSES[p.cls].kit[0])) return;
     if (!Number.isFinite(aim) || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
     // Martyr's Vow pays for Mend in health, so it needs no mana.
-    if (!this.isReady(p, k) || (p.mana < manaCost(k, p.cls, p.ranks, p.forks) && !(k === "mend" && p.powers.has("martyr")))) return;
+    if (!this.isReady(p, k) || (p.mana < manaCost(k, p.cls, p.ranks, p.forks, this.charmLess(p, k)) && !(k === "mend" && p.powers.has("martyr")))) return;
     const c = CLASSES[p.cls];
     const past = this.enemiesAt(rtMs);
     const posOf = (e: Enemy): [number, number] => past?.get(e.id) ?? [e.x, e.y];
@@ -2087,6 +2161,32 @@ export class World {
     // Spendthrift: a coin on every basic attack.
     const paid = isBasic && p.powers.has("spendthrift") && p.gold > 0 ? (p.gold--, POWER.spendthrift) : 1;
     const B = this.B(p) * (1 + RANK.basic * rank) * byPath * paid, A = this.A(p) * (1 + RANK.power * rank) * byPath, R = this.R(p);
+    const charm = this.charmOf(p, k);
+    if (charm !== undefined) this.events.push({ k: "flare", id, cls: p.cls, pick: charm, x: round2(p.x), y: round2(p.y) });
+    if (isBasic && this.time >= p.stunUntil) {
+      // Smiting Blade: in the Avatar, every swing smites whoever is in front.
+      if (p.charm && p.charmPick === "smiting" && this.time < p.avatarUntil) {
+        const e = this.nearest(p.x, p.y, CHARM.smiting.reach, 12).find((o) => angDiff(Math.atan2(o.y - p.y, o.x - p.x), aim) < 1.2);
+        if (e) { this.events.push({ k: "smitefx", x: round2(e.x), y: round2(e.y) }); this.hitEnemy(e, c.power * SMITE.mult * CHARM.smiting.dmg * this.A(p), p, 7, false, false, true); }
+      }
+      // Mending Staff: a wave down the aim that heals friends and hurts enemies.
+      if (p.charm && this.time < (p.orbsUntil ?? 0)) {
+        const O = CHARM.orbs;
+        for (const o of this.players.values()) { const dx = o.x - p.x, dy = o.y - p.y, along = dx * Math.cos(aim) + dy * Math.sin(aim); if (o !== p && o.state === "alive" && along > 0 && along <= O.reach && Math.abs(-dx * Math.sin(aim) + dy * Math.cos(aim)) <= O.width + 0.4) this.heal(o, o.maxHp * O.heal, p); }
+        this.lineStrike(p, aim, O.reach, O.width, c.power * O.dmg * this.A(p), 1, "150, 240, 170");
+      }
+    }
+    if (k === "icicle" && this.time < (p.spiritUntil ?? 0)) {
+      // A Fire Spirit's basic attack: a fireball that bursts on the first enemy or wall in its way.
+      const F = CHARM.spirit;
+      this.spend(p, k);
+      const { len } = this.firstInLine(p, aim, F.range, 0.5, posOf);
+      const x = p.x + Math.cos(aim) * len, y = p.y + Math.sin(aim) * len;
+      this.events.push({ k: "fball", x: round2(p.x), y: round2(p.y), ang: round2(aim), len: round2(len), id });
+      for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= F.burst + ENEMIES[e.type].r) { this.burn(e, p); this.hitEnemy(e, c.power * F.dmg * B, p, 4, false, true); }
+      this.events.push({ k: "burst", x: round2(x), y: round2(y), r: F.burst, c: 4 });
+      return;
+    }
     if (isBasic && this.time >= p.stunUntil) {
       // Star-Forged: every fourth basic attack. Faultline: every third swing.
       if (p.powers.has("star") && (p.starHits = (p.starHits ?? 0) + 1) % POWER.star.every === 0) this.starStrike(p, c.power * B * POWER.star.dmg);
@@ -2246,7 +2346,25 @@ export class World {
       }
       case "avatar": {
         this.spend(p, k); say();
-        const long = AVATAR.dur * this.D(p) * (p.powers.has("avatarPlus") ? POWER.avatarPlus.mult : 1) * (fork === "swift" ? FORK.swiftAvatar : 1);
+        const long = AVATAR.dur * this.D(p) * (p.powers.has("avatarPlus") ? POWER.avatarPlus.mult : 1) * (fork === "swift" ? FORK.swiftAvatar : 1) + (p.charm ? CHARM.avatarSecs : 0);
+        if (charm === "radiance") {
+          // A ring of light that goes where the Crusader goes.
+          const Ra = CHARM.radiance;
+          this.events.push({ k: "aura", id, r: Ra.r, secs: long, c: "#ffe58a" });
+          for (let i = 1; i * Ra.every <= long; i++) this.timers.push({ at: this.time + i * Ra.every, run: () => {
+            if (p.state !== "alive") return;
+            for (const e of this.nearest(p.x, p.y, Ra.r, 99)) this.hitEnemy(e, c.power * Ra.dmg * A * Ra.every, p, 7, true);
+            for (const o of this.players.values()) if (o.state === "alive" && Math.hypot(o.x - p.x, o.y - p.y) <= Ra.r) this.heal(o, o.maxHp * Ra.heal * Ra.every * 2, p);
+          } });
+        }
+        if (charm === "gravity") for (let i = 0; i < Math.floor(long); i++) this.timers.push({ at: this.time + i + 0.05, run: () => {
+          if (p.state !== "alive") return;
+          const far = CHARM.gravity.from + CHARM.gravity.more * i;
+          for (const e of this.nearest(p.x, p.y, far, 99)) this.pull(e, p.x, p.y, CHARM.gravity.pull);
+          this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: far, c: 1 });
+        } });
+        if (charm === "warriors") for (let i = 0; i < CHARM.warriors.n; i++) this.spirits.push({ x: p.x + Math.cos(i * 2.094) * 1.5, y: p.y + Math.sin(i * 2.094) * 1.5, owner: id, until: this.time + CHARM.warriors.secs, next: this.time + 0.6, dmg: c.power * CHARM.warriors.dmg * A });
+        if (charm === "bastion") this.addZone("aegis", p.x, p.y, AEGIS.r * this.W(p), CHARM.bastion.secs, p);
         // Wrath Made Flesh: a storm about the Crusader for as long as it lasts.
         if (p.powers.has("avatarStorm")) for (let i = 1; i <= Math.floor(long); i++) this.timers.push({ at: this.time + i - 0.1, run: () => {
           if (p.state !== "alive") return;
@@ -2451,6 +2569,20 @@ export class World {
         const fallen = [...this.players.values()].filter((o) => o !== p && o.conn && o.state !== "alive" && o.state !== "void");
         const who = fallen.find((o) => o.state === "downed") ?? fallen[0];
         this.spend(p, k);
+        if (charm === "provision") for (const o of this.players.values()) if (o.state !== "ghost" && o.potions < POTION.max) o.potions++;
+        if (charm === "pilgrim") p.pilgrimUntil = this.time + CHARM.pilgrim.secs;
+        if (charm === "orbs") p.orbsUntil = this.time + CHARM.orbs.secs;
+        if (charm === "titan") {
+          // Double health for everyone, and back again when it ends.
+          const all = [...this.players.values()];
+          for (const o of all) { o.titanUntil = this.time + CHARM.titan.secs; this.recalc(o); }
+          this.timers.push({ at: this.time + CHARM.titan.secs + 0.05, run: () => { for (const o of all) this.recalc(o); } });
+          this.events.push({ k: "aura", id, r: 1.2, secs: CHARM.titan.secs, c: "#ffd65a", all: 1 });
+        }
+        if (charm === "wrath") {
+          const Wr = CHARM.wrath, z = this.addZone("sanctuary", p.x, p.y, SANCTUARY.r * Wr.size * this.W(p), Wr.pulses + 0.2, p);
+          z.next = this.time + 0.5; z.left = Wr.pulses; z.dmg = c.power * SANCTUARY.dmg * Wr.dmg * A; z.healTimes = Wr.heal;
+        }
         // The whole party is healed to full, wherever they are on the floor.
         for (const o of this.players.values()) if (o.state === "alive") { this.heal(o, o.maxHp, p); if (o !== p) this.events.push({ k: "aid", t: "resurrect", id: p.id, to: o.id, x: round2(o.x), y: round2(o.y) }); }
         if (who && p.ressLevel !== this.level) {
@@ -2532,7 +2664,18 @@ export class World {
         this.spend(p, k);
         const ch = Math.min(1, Math.max(0, +charge || 0));
         say({ n: round2(ch) });
-        const focus = c.power * (FOCUS.min + (FOCUS.max - FOCUS.min) * ch) * A;
+        const focus = c.power * (FOCUS.min + (FOCUS.max - FOCUS.min) * ch) * A * (p.charm ? CHARM.focusDmg : 1) * (charm === "snap" ? CHARM.snap.dmg : 1);
+        p.drawUntil = 0;
+        // What the shot leaves on the ground behind it: fire (Trident) or poison (Viper Shot).
+        const trail = (a: number, kind: "lava" | "venom", T: { step: number; r: number; secs: number; dmg: number }) => {
+          for (let d = T.step; d <= FOCUS.range; d += T.step) {
+            const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+            if (blocked(this.floor, this.shut, x, y)) break;
+            this.addZone(kind, x, y, T.r, T.secs, p).dmg = (c.power * T.dmg * A) / 2;
+          }
+        };
+        if (charm === "trident") for (const side of [-1, 0, 1]) { if (side) this.fire(p, k, p.aim + side * CHARM.trident.angle, FOCUS.speed, FOCUS.range, FOCUS.r * this.W(p), focus, fork !== "burst", 0); trail(p.aim + side * CHARM.trident.angle, "lava", CHARM.trident); }
+        if (charm === "viper") trail(p.aim, "venom", CHARM.viper);
         const loose = (dmg: number, lagMs: number) => {
           if (!p.powers.has("volley")) return void this.fire(p, k, p.aim, FOCUS.speed, FOCUS.range, FOCUS.r * this.W(p), dmg, fork !== "burst", lagMs);
           // Focused Volley: five thinner shots in a fan.
@@ -2584,17 +2727,35 @@ export class World {
         // No further than its reach from the caster.
         const d = Math.hypot(tx - p.x, ty - p.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
         const x = p.x + (tx - p.x) * cut, y = p.y + (ty - p.y) * cut;
-        this.spend(p, k); say({ x: round2(x), y: round2(y) });
-        const er = ERUPTION.r * this.W(p) * (fork === "great" ? FORK.great : 1), burst = c.power * ERUPTION.burst * A, ice = fork === "frozen";
+        this.spend(p, k);
+        if (charm === "spirit") {
+          // Fire Spirit: no eruption. The Wizard burns instead.
+          p.spiritUntil = this.time + CHARM.spirit.secs * this.D(p);
+          this.events.push({ k: "aura", id, r: 1.1, secs: CHARM.spirit.secs * this.D(p), c: "#ff8a2e", fire: 1 });
+          return;
+        }
+        say({ x: round2(x), y: round2(y) });
+        const er = ERUPTION.r * this.W(p) * (fork === "great" ? FORK.great : 1) * (charm === "vast" ? CHARM.vast.r : 1), burst = c.power * ERUPTION.burst * A, ice = fork === "frozen";
+        const lasts = ERUPTION.dur * this.D(p) * (charm === "vast" ? CHARM.vast.secs : 1);
+        if (charm === "rings") for (let n = 1; n * CHARM.rings.every <= lasts + 0.01; n++) {
+          // A ring of fire runs out from the middle, and burns each enemy it passes once.
+          const Ri = CHARM.rings, seen = new Set<number>();
+          this.timers.push({ at: this.time + n * Ri.every, run: () => this.events.push({ k: "firering", x: round2(x), y: round2(y), r: Ri.r, secs: Ri.secs }) });
+          for (let s2 = 1; s2 <= 6; s2++) this.timers.push({ at: this.time + n * Ri.every + (Ri.secs * s2) / 6, run: () => {
+            const at = (Ri.r * s2) / 6;
+            for (const e of this.enemies) { const d = Math.hypot(e.x - x, e.y - y); if (!seen.has(e.id) && !this.isProp(e) && Math.abs(d - at) <= Ri.wide + ENEMIES[e.type].r) { seen.add(e.id); this.burn(e, p); this.hitEnemy(e, c.power * Ri.dmg * A, p, 4); } }
+          } });
+        }
         if (p.powers.has("dragIn")) for (const e of this.enemies) if (Math.hypot(e.x - x, e.y - y) <= er + POWER.dragIn + ENEMIES[e.type].r) this.pull(e, x, y, POWER.dragIn + 1);
-        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= er + ENEMIES[e.type].r) { if (ice) this.freezeNow(e); else this.burn(e, p); this.hitEnemy(e, burst, p, ice ? 5 : 4); }
+        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= er + ENEMIES[e.type].r) { if (ice || charm === "glacier") this.freezeNow(e); if (!ice) this.burn(e, p); this.hitEnemy(e, burst, p, ice ? 5 : 4); }
         if (p.powers.has("aftershocks")) for (let i = 1; i <= POWER.aftershocks.n; i++) this.timers.push({ at: this.time + i, run: () => this.blast(p, x, y, er, burst * POWER.aftershocks.dmg, 4) });
         if (p.powers.has("twinCraters")) for (const side of [-1, 1]) {
           const cx = x - Math.sin(aim) * POWER.twinCraters.off * side, cy = y + Math.cos(aim) * POWER.twinCraters.off * side;
           this.timers.push({ at: this.time + 0.4, run: () => this.blast(p, cx, cy, er * POWER.twinCraters.r, burst * POWER.twinCraters.dmg, 4) });
         }
         if (!ice) {
-          const z = this.addZone("lava", x, y, er, ERUPTION.dur * this.D(p), p, p.powers.has("livingEruption") ? { crawl: true } : {});
+          const z = this.addZone("lava", x, y, er, lasts, p, p.powers.has("livingEruption") ? { crawl: true } : {});
+          if (charm === "glacier") z.cold = true;
           z.dmg = (c.power * ERUPTION.lava * A) / 2;
           if (fork === "hearth") z.warm = FORK.hearth;
         }
@@ -2713,7 +2874,7 @@ export class World {
 
   private spend(p: Player, k: AbilityId) {
     this.stopChannel(p);
-    p.mana -= manaCost(k, p.cls, p.ranks, p.forks);
+    p.mana -= manaCost(k, p.cls, p.ranks, p.forks, this.charmLess(p, k));
     // Hourglass of Echoes: the ultimate makes everything else ready.
     if (k === CLASSES[p.cls].kit[4] && p.powers.has("timeLoop")) for (const o of CLASSES[p.cls].kit) if (o !== k) { p.ready[o] = 0; if (p.charges[o]) p.charges[o]!.n = this.maxCharges(p, o); }
     // The Echo Stone takes its price in blood.
@@ -2915,6 +3076,8 @@ export class World {
       if (by.powers.has("deadeye")) s.dmg *= 1 + POWER.deadeye * Math.min(1, s.hit.size - 1);
       if (by.powers.has("focusPin")) this.push(e, by.x, by.y, POWER.focusPin);
       if (by.forks.focus === "pin") this.stun(e, FORK.pin);
+      if (by.charm && by.charmPick === "impact") { this.push(e, by.x, by.y, CHARM.impact.push); this.stun(e, CHARM.impact.stun); this.bleed(e, (CLASSES[by.cls].power * CHARM.impact.bleed * this.A(by)) / BLEED.time, by); }
+      if (by.charm && by.charmPick === "viper") this.envenom(e, by);
       if (by.forks.focus === "burst") {
         // Bursting Shot: it goes off on the first enemy, and everything round it is hit as hard.
         for (const o of this.nearest(e.x, e.y, FORK.bursting, 99, (x) => x === e)) this.hitEnemy(o, s.dmg, by, 0, false, false, true);
@@ -3104,6 +3267,12 @@ export class World {
     if (by) by.stats.kills++;
     // On an open floor, a pack's leader leaves a chest where it falls.
     if (e.mark !== undefined) this.goalKill(e);
+    if (e.sorc) {
+      // The Mad Sorcerer falls: a Spell Charm for every player.
+      for (const o of this.players.values()) if (o.state !== "ghost") o.charm = true;
+      this.events.push({ k: "hap", t: "sorcDead" });
+      this.dirty = true;
+    }
     if (e.napper) {
       // The Voidnapper falls: whoever it held is free, and it leaves a void weapon for every player.
       const held = this.players.get(e.napper.target);
@@ -3220,6 +3389,8 @@ export class World {
       if (p.cls === "ranger") this.giveKnack(p);
       return false;
     }
+    // Arrow Dance: nothing lands while the bow is drawn.
+    if (p.charm && p.charmPick === "dance" && this.time < (p.drawUntil ?? 0)) { this.events.push({ k: "dodge", id: p.id }); return false; }
     // A Haste Tonic: some hits simply miss.
     if (this.time < p.tonicUntil && this.rng() < AID.tonic.evade) { this.events.push({ k: "dodge", id: p.id }); return false; }
     if (this.time < p.invulnUntil || this.zones.some((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r)) {
@@ -3340,6 +3511,16 @@ export class World {
         if (p.st.regen > 0) this.trickle(p, ((p.maxHp * p.st.regen) / 100) * TICK);
         this.stepCharges(p);
         if (p.powers.has("charge:roll") && p.rollCharge.n < 2 && this.time >= p.rollCharge.at) { p.rollCharge.n++; p.rollCharge.at = this.time + ROLL.cd; }
+        // A Pilgrim's Path and a Fire Spirit leave ground behind them as they walk.
+        if (this.time >= (p.trailNext ?? 0) && this.time - p.movedAt < 0.2) {
+          if (this.time < (p.pilgrimUntil ?? 0)) { p.trailNext = this.time + CHARM.pilgrim.every; this.addZone("balm", p.x, p.y, CHARM.pilgrim.r, CHARM.pilgrim.lasts, p); }
+          else if (this.time < (p.spiritUntil ?? 0)) { p.trailNext = this.time + CHARM.spirit.every; this.addZone("lava", p.x, p.y, CHARM.spirit.r, CHARM.spirit.lasts, p).dmg = (CLASSES[p.cls].power * CHARM.spirit.trail * this.A(p)) / 2; }
+        }
+        // Arrow Dance: while the Focus Shot is drawn, arrows fly out all round.
+        if (p.charm && p.charmPick === "dance" && this.time < (p.drawUntil ?? 0) && this.time >= (p.danceNext ?? 0)) {
+          p.danceNext = this.time + CHARM.dance.every; p.danceA = (p.danceA ?? 0) + CHARM.dance.turn;
+          this.fire(p, "shot", p.danceA, ARROW.speed, ARROW.range, ARROW.r, CLASSES[p.cls].power * CHARM.dance.dmg * this.A(p), false, 0);
+        }
         // The Orrery: three orbs, always.
         if (p.powers.has("satellites") && this.time >= (p.satNext ?? 0)) {
           p.satNext = this.time + POWER.satellites.every;
@@ -4699,9 +4880,16 @@ export class World {
       } else if (z.kind === "caltrops") {
         z.next += 0.5;
         if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); if (!z.blood) this.cripple(e); }
+      } else if (z.kind === "venom" || z.kind === "balm") {
+        // Poison on the ground (Viper Shot), or healing ground that slows enemies (Pilgrim's Path): twice a second.
+        if (this.time < z.next) continue;
+        z.next = this.time + 0.5;
+        if (!owner) continue;
+        if (z.kind === "venom") { for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) this.hitEnemy(e, z.dmg, owner, 2, true); }
+        else { for (const o of this.players.values()) if (o.state === "alive" && inside(o)) this.heal(o, o.maxHp * CHARM.pilgrim.heal, owner); for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) this.cripple(e); }
       } else if (z.kind === "lava") {
         z.next += 0.5;
-        if (owner) for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { this.burn(e, owner); this.hitEnemy(e, z.dmg, owner, 4, true); }
+        if (owner) for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { this.burn(e, owner); if (z.cold) { this.chill(e); this.cripple(e); } this.hitEnemy(e, z.dmg, owner, 4, true); }
         // Hearthfire: the same lava warms friends who stand in it.
         if (z.warm) for (const p of this.players.values()) if (inside(p)) this.trickle(p, p.maxHp * z.warm * 0.5);
       } else if (z.kind === "pool") {
@@ -4836,7 +5024,7 @@ export class World {
     this.liftFound = false; this.vaultDone = false;
     this.startHappenings();
     this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
-    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.merchant ? { ...f.open.merchant, room: 0 } : null, f.open.mystic ? { ...f.open.mystic, room: 0 } : null, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.merchant ? { ...f.open.merchant, room: 0 } : null, f.open.mystic ? { ...f.open.mystic, room: 0 } : null, f.open.conjurer ? { ...f.open.conjurer, room: 0 } : null, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
       && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) >= OPEN.apartBy[f.open!.theme]);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
@@ -4939,6 +5127,8 @@ export class World {
     else if (cmd === "quake") { this.quake(); }
     else if (cmd === "haunt") { this.callHaunt(); }
     else if (cmd === "napper") { this.callNapper(); }
+    else if (cmd === "charm" && p) { p.charm = true; }
+    else if (cmd === "sorcerer" && p) { for (const o of this.players.values()) o.gold += SUMMONER.gold; const f0 = this.floor.open; if (f0) { f0.conjurer = { x: p.x + 2, y: p.y }; this.conjDone = false; this.conjure(id); } }
     else if (cmd === "void" && p) { this.toVoid(p); }
     else if (cmd === "pick") { p.pick = true; p.ore += 3; }
     else if (cmd === "warden") { const w = this.hap.warden; if (w) this.teleport(p, w.x + 6, w.y); else say("No guardian on this floor."); }
@@ -4951,7 +5141,7 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "merchant" ? f.open?.merchant : where === "mystic" ? f.open?.mystic : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "merchant" ? f.open?.merchant : where === "mystic" ? f.open?.mystic : where === "summoner" ? f.open?.conjurer : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
   }
@@ -5111,7 +5301,7 @@ export class World {
   veinsDone: number[] = [];
   get oreValue() { return HAP.vein.value + HAP.vein.valuePerTier * this.tier; }
   /** Enemies that do not sleep or give up, however far the party goes: an event's, a miner's, the Haunt. */
-  private stirred(e: Enemy) { return (!!e.ev && this.event?.state === 1) || (!!e.mob && !!this.mining) || !!e.haunt || !!e.napper; }
+  private stirred(e: Enemy) { return !!e.sorc || (!!e.ev && this.event?.state === 1) || (!!e.mob && !!this.mining) || !!e.haunt || !!e.napper; }
 
   private startHappenings() {
     const f = this.floor, r = rng32(mix(this.seed, 9494, this.floorNo));
@@ -5153,6 +5343,64 @@ export class World {
   }
 
   /** The Haunt steps out of the dark, some way from one of the party. */
+  /** Warriors of light called down by a Holy Company: each seeks the nearest enemy and strikes it. */
+  spirits: { x: number; y: number; owner: string; until: number; next: number; dmg: number }[] = [];
+  private stepSpirits() {
+    this.spirits = this.spirits.filter((s) => this.time < s.until);
+    const W = CHARM.warriors;
+    for (const s of this.spirits) {
+      const by = this.players.get(s.owner), e = this.nearest(s.x, s.y, W.seek, 1)[0];
+      if (!by) continue;
+      // With nothing to fight, it walks back to whoever called it.
+      const to = e ?? by, d = Math.hypot(to.x - s.x, to.y - s.y), keep = e ? W.reach : 1.6;
+      if (d > keep) { const go = Math.min(d - keep + 0.1, W.speed * TICK); s.x += ((to.x - s.x) / d) * go; s.y += ((to.y - s.y) / d) * go; }
+      else if (e && this.time >= s.next) { s.next = this.time + W.every; this.hitEnemy(e, s.dmg, by, 7); }
+    }
+  }
+  /** A Ranger starts or stops drawing a Focus Shot (the browser says so): Arrow Dance needs to know. */
+  drawing(id: string, on: boolean) {
+    const p = this.players.get(id);
+    if (p && p.state === "alive") p.drawUntil = on ? this.time + CHARM.dance.most : 0;
+  }
+  /** Whether the Summoner has been paid in this run. He comes once. */
+  conjDone = false;
+  /** Whether the Summoner stands on this floor, still waiting to be paid. */
+  private get summoner() { return !this.conjDone && this.floor.open?.conjurer ? this.floor.open.conjurer : null; }
+  /** Pay the Summoner: gold from every purse, shared as evenly as the purses allow, and the Mad Sorcerer comes. */
+  conjure(id: string) {
+    const p = this.players.get(id), at = this.summoner;
+    if (!p || p.state !== "alive" || !at || Math.hypot(p.x - at.x, p.y - at.y) > SUMMONER.reach) return;
+    const party = [...this.players.values()].filter((o) => o.conn), price = SUMMONER.gold * party.length;
+    if (party.reduce((n, o) => n + o.gold, 0) < price) return void this.tell(id, { k: "shop", ok: 0, text: `The party needs ${price} gold between you.` });
+    // Even shares first; whoever cannot pay theirs, the others cover.
+    let owed = price;
+    [...party].sort((a, b) => a.gold - b.gold).forEach((o, i) => { const share = Math.min(o.gold, Math.ceil(owed / (party.length - i))); o.gold -= share; owed -= share; });
+    this.conjDone = true;
+    const e = this.spawnEnemy("seer", at.x, at.y, 0, undefined, true);
+    e.sorc = true; e.hp = e.maxHp = e.maxHp * SUMMONER.hp; e.idle = false; e.state = "chase"; e.sorcNext = this.time + 2; e.xp = OPEN.xp * 3;
+    this.events.push({ k: "hap", t: "sorcerer", x: round2(at.x), y: round2(at.y), gold: price });
+    this.dirty = true;
+  }
+  /** The Mad Sorcerer: every few seconds a ring of shards, and every other time he is somewhere else first. */
+  private stepSorcerer() {
+    const e = this.enemies.find((o) => o.sorc);
+    if (!e || this.time < (e.sorcNext ?? 0)) return;
+    e.sorcNext = this.time + SUMMONER.nova; e.sorcN = (e.sorcN ?? 0) + 1;
+    const here = [...this.players.values()].filter((p) => this.inPlay(p));
+    if (e.sorcN % 2 === 0 && here.length) {
+      const near = here[int(this.rng, 0, here.length - 1)];
+      for (let tries = 0; tries < 30; tries++) {
+        const a = this.rng() * 6.283, x = near.x + Math.cos(a) * SUMMONER.hop, y = near.y + Math.sin(a) * SUMMONER.hop;
+        if (touches(this.floor, this.shut, x, y, 0.6) || roomAt(this.floor, x, y) !== 0) continue;
+        this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: 1.5, c: 6 });
+        e.x = x; e.y = y;
+        this.events.push({ k: "burst", x: round2(x), y: round2(y), r: 1.5, c: 6 });
+        break;
+      }
+    }
+    const turn = this.rng() * 6.283;
+    for (let i = 0; i < SUMMONER.bolts; i++) this.launchBolt(e, e.x, e.y, turn + (i * 2 * Math.PI) / SUMMONER.bolts, "shard", this.scaleDmg(SUMMONER.dmg));
+  }
   /** The Voidnapper comes for one player, from out of sight. False if there was nowhere for it to stand. */
   private callNapper() {
     const here = [...this.players.values()].filter((p) => this.inPlay(p));
@@ -5251,6 +5499,7 @@ export class World {
   private stepHappenings() {
     const f = this.floor, H = this.hap;
     if (!f.open) return;
+    this.stepSpirits(); this.stepSorcerer();
     // The guardian: put down when the party comes near its place, gone when its time is up.
     if (H.warden && !H.wardenGone) {
       if (this.time - this.floorT0 >= HAP.guardian.secs) {
@@ -5397,7 +5646,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? [round2(this.hap.warden.x), round2(this.hap.warden.y), HAP.guardian.secs] : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", conj: this.summoner ? 1 : 0, revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? [round2(this.hap.warden.x), round2(this.hap.warden.y), HAP.guardian.secs] : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -5417,6 +5666,7 @@ export class World {
     const ES = { chase: 0, wind: 1, dash: 2, rest: 3, stun: 4 };
     const t = this.time;
     const out = {
+      sp: this.spirits.length ? this.spirits.map((x) => [round2(x.x), round2(x.y)]) : undefined,
       ms: nowMs,
       q: this.escort ? [round2(this.escort.x), round2(this.escort.y), round2(this.escort.hp / this.escort.maxHp), this.escort.room >= 0 ? 1 : 0] : undefined,
       p: [...this.players.values()].map((p) => [
@@ -5429,7 +5679,7 @@ export class World {
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
         (e.st.poison.length ? 1 : 0) | (t < e.st.bleedUntil ? 2 : 0) | (t < e.st.burnUntil ? 4 : 0) | (t < e.st.chillUntil ? 8 : 0) | (t < e.st.frozenUntil ? 16 : 0) | (t < e.st.shockUntil ? 32 : 0) | (e.boss && t < e.boss.roarUntil ? 64 : 0) | (e.champion ? 256 : e.elite ? 128 : 0) | (e.runner ? 512 : 0) | (e.quick ? 1024 : 0) | (t < (e.st.crippleUntil ?? 0) ? 2048 : 0) | ((e.elite ?? []).reduce((bits, tr) => bits | (1 << ELITE_TRAITS.indexOf(tr)), 0) << 12),
         // What it is on an open floor: 1 a captain (one of the floor's goal), 2 a vault's champion, 4 one of a volatile pack.
-        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0) | (e.loot && e.pack !== undefined && this.packs[e.pack]?.jackpot ? 8 : 0) | (e.warden ? 16 : 0) | (e.haunt ? 32 : 0),
+        (e.mark !== undefined && e.champion ? 1 : 0) | (e.champion && e.pack !== undefined && this.packs[e.pack]?.vault ? 2 : 0) | (e.pack !== undefined && this.packs[e.pack]?.kind === "volatile" ? 4 : 0) | (e.loot && e.pack !== undefined && this.packs[e.pack]?.jackpot ? 8 : 0) | (e.warden ? 16 : 0) | (e.haunt ? 32 : 0) | (e.sorc ? 64 : 0),
       ]),
       b: this.bolts.length ? this.bolts.map((b) => [b.id, round2(b.x), round2(b.y), round2(b.vx), round2(b.vy), BOLT_KINDS.indexOf(b.kind)]) : undefined,
       ev: this.events,
@@ -5448,6 +5698,7 @@ export class World {
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
       knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10), pick: p.pick ? 1 : 0, ore: p.ore, svc: p.svc, rr: p.rerolls, pts: this.pointsOf(p), ranks: p.ranks, forks: p.forks,
+      charm: p.charm ? p.charmPick ?? "" : undefined, spirit: this.time < (p.spiritUntil ?? 0) ? 1 : undefined,
       void: p.state === "void" && p.void ? [round2(p.void.door.x), round2(p.void.door.y)] : undefined,
       aid: [p.guardUntil, p.tonicUntil, p.attuneUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
@@ -5468,11 +5719,11 @@ export class World {
     return {
       open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
       goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined, vaultDone: this.vaultDone || undefined, eventDone: this.event?.state === 2 || undefined,
-      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, napped: this.napped, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
+      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, napped: this.napped, conjDone: this.conjDone, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, rerolls: p.rerolls, spent: p.spent, ranks: p.ranks, forks: p.forks, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        charm: p.charm, charmPick: p.charmPick, soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, rerolls: p.rerolls, spent: p.spent, ranks: p.ranks, forks: p.forks, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -5490,14 +5741,14 @@ export class World {
     if (w.event && s.eventDone) w.event.state = 2;
     for (const p of w.packs) if (p.vault && w.vaultDone) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
-    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0; w.napped = !!s.napped;
+    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0; w.napped = !!s.napped; w.conjDone = !!s.conjDone;
     w.run = { ...noQuestRun(), ...(s.run ?? {}) }; w.quest = s.quest ?? null; w.questChosen = !!s.questChosen; w.escort = s.escort ? { ...s.escort, room: -1 } : null;
     for (const d of w.drops) w.nextId = Math.max(w.nextId, d.id + 1);
     if (s.heraldOn) { w.heraldOn = true; w.secret ??= w.secretSpot(); }
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
+      p.charm = !!sp.charm; p.charmPick = sp.charmPick; p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;
