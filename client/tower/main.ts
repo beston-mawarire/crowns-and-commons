@@ -93,7 +93,7 @@ const FLARE: Record<string, [string, ...string[]]> = {
   radiance: ["255, 240, 190", "rays", "ring"], gravity: ["170, 130, 255", "spiral", "ring"], smiting: ["255, 226, 120", "pillar", "rays"], warriors: ["235, 240, 255", "wings", "pillar"], bastion: ["150, 205, 255", "ring", "ring2"],
   trident: ["255, 150, 60", "rays"], snap: ["255, 255, 255", "ring"], impact: ["230, 200, 140", "cracks"], dance: ["143, 224, 122", "spiral", "ring"], viper: ["120, 220, 90", "ring", "spiral"],
   provision: ["255, 120, 130", "plus"], pilgrim: ["150, 240, 170", "ring", "plus"], titan: ["255, 214, 90", "wings", "pillar"], wrath: ["255, 150, 60", "cracks", "ring"], orbs: ["150, 240, 170", "rays"],
-  twin: ["255, 170, 60", "ring", "ring2"], rings: ["255, 90, 50", "rays", "ring"], glacier: ["170, 228, 255", "cracks", "ring"], vast: ["255, 190, 90", "ring", "ring2", "rays"], spirit: ["255, 140, 46", "pillar", "wings"],
+  twin: ["255, 170, 60", "ring", "ring2"], rings: ["255, 90, 50", "rays", "ring"], storm: ["190, 170, 255", "rays", "ring"], vast: ["255, 190, 90", "ring", "ring2", "rays"], spirit: ["255, 140, 46", "pillar", "wings"],
 };
 function charmFlare(x: number, y: number, pick: string) {
   const look = FLARE[pick]; if (!look) return;
@@ -181,7 +181,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "firering" | "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "storm" | "skybolt" | "firering" | "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -592,6 +592,18 @@ function onSnapshot(m: any) {
     else if (ev.k === "flare") charmFlare(ev.x, ev.y, ev.pick);
     else if (ev.k === "aura") auras.set(`${ev.id}:${ev.c}`, { id: ev.id, r: ev.r, until: performance.now() + ev.secs * 1000, c: ev.c, fire: !!ev.fire, all: !!ev.all });
     else if (ev.k === "smitefx") { const t = performance.now(); S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: t, life: 300 }, { kind: "pillar", x: ev.x, y: ev.y, t0: t, life: 380, r: 0.8, colour: "255, 226, 120" }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 320, r: 1.6, colour: "#fff6d6" }); sfx("smite", 0.5, 1.2); }
+    else if (ev.k === "storm") {
+      // Storm Call: the ground under the storm darkens and crackles for as long as it lasts.
+      S.fx.push({ kind: "storm", x: ev.x, y: ev.y, t0: performance.now(), life: ev.secs * 1000 + 400, r: ev.r });
+      synth("boom", 0.5);
+    }
+    else if (ev.k === "skybolt") {
+      // A bolt from the top of the screen down to its mark.
+      const t = performance.now(), near = Math.hypot(ev.x - S.x, ev.y - S.y) < 14;
+      S.fx.push({ kind: "skybolt", x: ev.x, y: ev.y, t0: t, life: 220, n: Math.random() * 100 }, { kind: "glow", x: ev.x, y: ev.y, t0: t, life: 260, r: 2.6, colour: "#c9b8ff", n: 1 }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 240, r: 1.3, colour: "#f2ecff" });
+      emit(SPARK, ev.x, ev.y, 8, "#e6dcff", { speed: 7, z: 0.2, life: 0.3 });
+      if (near) { synth("blink", 0.25); jolt(2); }
+    }
     else if (ev.k === "fball") fireballFx(ev.x, ev.y, ev.ang, ev.len, ev.id === S.me);
     else if (ev.k === "firering") { const t = performance.now(); S.fx.push({ kind: "firering", x: ev.x, y: ev.y, t0: t, life: ev.secs * 1000, r: ev.r }); synth("boom", 0.2); }
     else if (ev.k === "ring") orbiters.set(`${ev.id}:${ev.key}`, { id: ev.id, key: ev.key, until: performance.now() + ev.secs * 1000, n: ev.n, c: ev.c, r: ev.r });
@@ -761,7 +773,10 @@ function onSnapshot(m: any) {
   S.snaps.push(snap);
   while (S.snaps.length > 40) S.snaps.shift();
   if (m.y) {
+    const charmWas = S.you?.charm;
     S.you = { ...m.y, at: performance.now() };
+    // The charm arrived, or its way was chosen: show it on the Gear page at once.
+    if (S.bag && S.you?.charm !== charmWas) renderBag();
     // Ranks, forks and points come with every update, so a reload or a late join has them at once.
     if (m.y.ranks && (JSON.stringify(m.y.ranks) !== JSON.stringify(S.ranks) || JSON.stringify(m.y.forks) !== JSON.stringify(S.forks))) { S.ranks = m.y.ranks; S.forks = m.y.forks; if ($("#bar").children.length) buildBar(); }
     if (typeof m.y.pts === "number" && m.y.pts !== S.pts) { S.pts = m.y.pts; if (S.bag) renderBag(); }
@@ -1245,7 +1260,7 @@ const GUIDE: [string, string][] = [
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
   ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
-  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Gear page you choose one of five ways it changes. You may choose again whenever your ultimate is ready."],
+  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Gear page you choose one of five ways it changes. You choose once: the other four are then closed for the rest of the run."],
   ["Selling gear", "At a peddler's stall or beside the travelling merchant, press I: each piece in your backpack can be sold for three times what scrapping it pays."],
   ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
@@ -1744,12 +1759,16 @@ function skillsHtml(): string {
     <div class="treecols"><span></span><span>Level up</span><span></span><span>Or take a path</span></div><div class="tree">${rows}</div>${detail}`;
 }
 
+/** The way of wearing the charm that has been clicked once and not yet taken. */
+let charmMarked = "";
 /** The Spell Charm's place on the Gear page: empty, or the five ways to wear it with the chosen one marked. */
 function charmHtml(): string {
   const mine = S.you?.charm, set = CHARMS[S.cls], ult = ABILITY[kit()[4]].name;
   if (mine === undefined) return `<div class="charm empty"><span class="gem"></span><div><b>Spell Charm</b><small>Empty. Nothing in a chest fills this.</small></div></div>`;
-  return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm</b><small>${set.bonus} Choose one way to wear it: it changes ${ult}. You may change it whenever ${ult} is ready.</small></div>
-    <div class="ways">${Object.entries(set.picks).map(([id, w]) => `<button class="way${mine === id ? " on" : ""}" data-way="${id}"><b>${w.name}</b><span>${w.text}</span></button>`).join("")}</div></div>`;
+  // One way is chosen, once: a first click marks it, a second takes it, and the rest are closed for the run.
+  const note = mine ? `${set.bonus} You chose ${set.picks[mine]?.name ?? "a way"}: the others are closed for this run.` : `${set.bonus} Choose one way to wear it: it changes ${ult}. You choose once. The other four are then closed for the rest of this run.`;
+  return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm</b><small>${note}</small></div>
+    <div class="ways">${Object.entries(set.picks).map(([id, w]) => `<button class="way${mine === id ? " on" : mine ? " shut" : charmMarked === id ? " sel" : ""}" data-way="${id}" ${mine ? "disabled" : ""}><b>${w.name}</b><span>${w.text}</span>${!mine && charmMarked === id ? "<em>Click again to choose it for this run</em>" : ""}</button>`).join("")}</div></div>`;
 }
 
 function renderBag() {
@@ -1784,7 +1803,11 @@ function renderBag() {
   $("#bag").scrollTop = keep;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .tab")) b.onclick = () => { bagTab = b.dataset.tab as typeof bagTab; sfx("page", 0.5); renderBag(); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" || b.dataset.a === "sell" ? "coins" : "loot", 0.6, 1.2); };
-  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-way]")) b.onclick = () => { send({ t: "charm", pick: b.dataset.way }); sfx("loot", 0.6, 1.3); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-way]")) b.onclick = () => {
+    const way = b.dataset.way!;
+    if (charmMarked !== way) { charmMarked = way; sfx("click", 0.5); return renderBag(); }
+    send({ t: "charm", pick: way }); charmMarked = ""; sfx("loot", 0.7, 1.3);
+  };
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pot]")) b.onclick = () => send({ t: "givepot", to: b.dataset.to, kind: b.dataset.pot });
   for (const b of document.querySelectorAll<HTMLElement>("#bag .pip")) b.onclick = () => { send({ t: "skill", k: b.dataset.k, what: "rank" }); sfx("page", 0.7); };
   const take = () => { if (!pathPick || S.forks[pathPick.k] || S.pts < 1) return; send({ t: "skill", k: pathPick.k, what: pathPick.f }); sfx("loot", 0.8, 1.2); };
@@ -1926,7 +1949,8 @@ function tryCast(k: AbilityId) {
     // Where the server will put it: at the cursor, no further than its reach.
     const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
     const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
-    ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
+    // A Storm Call or a Fire Spirit is no eruption: the floor does not break open.
+    if (S.you?.charm !== "storm" && S.you?.charm !== "spirit") ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
   } else if (k === "icicle") sfx("ice", 0.4, 1.5);
   else if (k === "venom") { sfx("swing", 0.4, 1.1); synth("blink", 0.12); venomFx(S.x, S.y, S.aim); }
   else if (k in SHOT) sfx("swing", 0.35, 1.5);
@@ -3847,6 +3871,22 @@ function drawFx(now: number) {
       ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "storm") {
+      if (k < 0) continue;
+      // The storm's ground: a dark, turning circle with a pale broken rim and specks of light skipping across it.
+      const R = e.r! * px, a = Math.min(1, k * 8) * Math.min(1, (1 - k) * 6);
+      const dark = ctx.createRadialGradient(x, y, R * 0.1, x, y, R); dark.addColorStop(0, `rgba(30, 20, 70, ${0.5 * a})`); dark.addColorStop(1, `rgba(60, 40, 130, ${0.2 * a})`);
+      ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fillStyle = dark; ctx.fill();
+      ctx.lineWidth = scale * 2; ctx.setLineDash([scale * 6, scale * 5]); ctx.lineDashOffset = now / 30; ctx.strokeStyle = `rgba(200, 185, 255, ${0.85 * a})`; ctx.stroke(); ctx.setLineDash([]);
+      for (let i = 0; i < 10; i++) { const an = i * 2.399 + Math.floor(now / 90 + i) * 1.3, d = R * Math.sqrt(((i * 37 + Math.floor(now / 90)) % 10) / 10); ctx.fillStyle = `rgba(240, 235, 255, ${a})`; ctx.fillRect(x + Math.cos(an) * d, y + Math.sin(an) * d, scale * 1.5, scale * 1.5); }
+    } else if (e.kind === "skybolt") {
+      if (k < 0) continue;
+      // Lightning from the top of the screen: a jagged line, thick and violet under a thin white one, the same shape for its whole short life.
+      const top = -10, steps = 9, seed = e.n ?? 0;
+      ctx.beginPath(); ctx.moveTo(x + Math.sin(seed) * px * 2.5, top);
+      for (let i = 1; i <= steps; i++) { const u = i / steps, jag = i === steps ? 0 : Math.sin(seed * (i + 1) * 12.9898) * px * 0.9 * (1 - u * 0.5); ctx.lineTo(x + Math.sin(seed) * px * 2.5 * (1 - u) + jag, top + (y - top) * u); }
+      ctx.lineJoin = "round"; ctx.lineWidth = scale * 5; ctx.strokeStyle = `rgba(160, 130, 255, ${0.6 * (1 - k)})`; ctx.stroke();
+      ctx.lineWidth = scale * 1.8; ctx.strokeStyle = `rgba(255, 255, 255, ${1 - k})`; ctx.stroke(); ctx.lineJoin = "miter";
     } else if (e.kind === "firering") {
       if (k < 0) continue;
       // A ring of fire running outward: a bright band with tongues of flame on it.

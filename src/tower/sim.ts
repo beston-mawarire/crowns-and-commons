@@ -275,7 +275,7 @@ export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked
 }
 /**
  * The Spell Charm: a fourth thing to wear, won from the Mad Sorcerer. Wearing it betters your ultimate a little (`bonus`)
- * and lets you choose one of five ways to change it. The choice can be changed whenever the ultimate is ready.
+ * and lets you choose one of five ways to change it. The choice is made once: the other four are closed for the rest of the run.
  */
 export const CHARMS: Record<ClassId, { bonus: string; picks: Record<string, { name: string; text: string }> }> = {
   crusader: { bonus: "Justice Avatar lasts 2 seconds longer.", picks: {
@@ -302,7 +302,7 @@ export const CHARMS: Record<ClassId, { bonus: string; picks: Record<string, { na
   wizard: { bonus: "Eruption costs 25 less mana.", picks: {
     twin: { name: "Twin Eruption", text: "Two charges." },
     rings: { name: "Rings of Fire", text: "Every 1.5 seconds a ring of fire runs outward from it and burns what it passes." },
-    glacier: { name: "Glacier", text: "It freezes everything in it, then keeps them slow while it lasts." },
+    storm: { name: "Storm Call", text: "No lava: lightning comes down on the place again and again, and slows what it strikes." },
     vast: { name: "Vast Eruption", text: "Half as wide again, and it lasts twice as long." },
     spirit: { name: "Fire Spirit", text: "No eruption: for 8 seconds you are a spirit of fire. You run fast, leave fire behind you, and your basic attacks are fireballs." },
   } },
@@ -316,6 +316,8 @@ export const CHARM = {
   dance: { every: 0.18, turn: 0.9, dmg: 0.5, most: 4 }, viper: { step: 2, r: 0.9, secs: 4, dmg: 0.4 },
   pilgrim: { secs: 8, every: 0.35, r: 1.3, lasts: 5, heal: 0.015 }, titan: { secs: 10, times: 2 }, wrath: { size: 1.8, dmg: 4, heal: 0.25, pulses: 5 }, orbs: { secs: 5, reach: 8, width: 1, heal: 0.04, dmg: 1.2 },
   rings: { every: 1.5, r: 7, secs: 1, dmg: 1.2, wide: 0.9 }, vast: { r: 1.5, secs: 2 },
+  // Storm Call: for `secs` seconds a bolt comes down every `every` seconds on an enemy in the circle (or on bare ground), hurting all within `r` of it and slowing them.
+  storm: { secs: 6, every: 0.35, r: 1.3, dmg: 1.5, size: 1.25 },
   spirit: { secs: 8, haste: 1.4, every: 0.3, r: 0.9, lasts: 2, trail: 0.5, range: 11, burst: 2.2, dmg: 2.4 },
 };
 /** The Summoner: for `gold` from the party's purses for each player, he calls up the Mad Sorcerer. Once a run. */
@@ -1654,13 +1656,11 @@ export class World {
   private charmLess(p: Player, k: AbilityId) { return p.charm && k === "eruption" ? CHARM.eruptionMana : 0; }
   /** The charm's choice, if this is the wearer's ultimate. */
   private charmOf(p: Player, k: AbilityId): string | undefined { return p.charm && k === CLASSES[p.cls].kit[4] ? p.charmPick ?? "" : undefined; }
-  /** Wear the charm a different way. Only while the ultimate is ready. */
+  /** Choose how the charm is worn. Once: after that the other four ways are closed for the rest of the run. */
   charmPick(id: string, pick: string) {
     const p = this.players.get(id);
-    if (!p || !p.charm || !(pick in CHARMS[p.cls].picks) || p.charmPick === pick) return;
-    const ult = CLASSES[p.cls].kit[4];
-    if (p.charmPick && !this.isReady(p, ult)) return void this.tell(id, { k: "shop", ok: 0, text: "Wait until your ultimate is ready." });
-    p.charmPick = pick; delete p.charges[ult];
+    if (!p || !p.charm || p.charmPick || !(pick in CHARMS[p.cls].picks)) return;
+    p.charmPick = pick; delete p.charges[CLASSES[p.cls].kit[4]];
     this.dirty = true;
   }
   private chargeOf(p: Player, k: AbilityId) { return (p.charges[k] ??= { n: this.maxCharges(p, k), at: 0 }); }
@@ -2739,6 +2739,19 @@ export class World {
         say({ x: round2(x), y: round2(y) });
         const er = ERUPTION.r * this.W(p) * (fork === "great" ? FORK.great : 1) * (charm === "vast" ? CHARM.vast.r : 1), burst = c.power * ERUPTION.burst * A, ice = fork === "frozen";
         const lasts = ERUPTION.dur * this.D(p) * (charm === "vast" ? CHARM.vast.secs : 1);
+        if (charm === "storm") {
+          // Storm Call: no blast and no lava. Lightning comes down on the place for as long as it lasts.
+          const St = CHARM.storm, sr = er * St.size, secs = St.secs * this.D(p);
+          this.events.push({ k: "storm", x: round2(x), y: round2(y), r: round2(sr), secs });
+          for (let n = 0; n * St.every < secs; n++) this.timers.push({ at: this.time + 0.25 + n * St.every, run: () => {
+            const inside = this.enemies.filter((e) => !this.isProp(e) && Math.hypot(e.x - x, e.y - y) <= sr + ENEMIES[e.type].r);
+            const aim2 = this.rng() * 6.283, far = Math.sqrt(this.rng()) * sr, on = inside.length ? inside[Math.floor(this.rng() * inside.length)] : null;
+            const bx = on ? on.x : x + Math.cos(aim2) * far, by2 = on ? on.y : y + Math.sin(aim2) * far;
+            this.events.push({ k: "skybolt", x: round2(bx), y: round2(by2) });
+            for (const e of inside) if (Math.hypot(e.x - bx, e.y - by2) <= St.r + ENEMIES[e.type].r) { this.cripple(e); e.st.chillUntil = Math.max(e.st.chillUntil, this.time + 1.5); this.hitEnemy(e, c.power * St.dmg * A, p, 6); }
+          } });
+          return;
+        }
         if (charm === "rings") for (let n = 1; n * CHARM.rings.every <= lasts + 0.01; n++) {
           // A ring of fire runs out from the middle, and burns each enemy it passes once.
           const Ri = CHARM.rings, seen = new Set<number>();
@@ -2749,7 +2762,7 @@ export class World {
           } });
         }
         if (p.powers.has("dragIn")) for (const e of this.enemies) if (Math.hypot(e.x - x, e.y - y) <= er + POWER.dragIn + ENEMIES[e.type].r) this.pull(e, x, y, POWER.dragIn + 1);
-        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= er + ENEMIES[e.type].r) { if (ice || charm === "glacier") this.freezeNow(e); if (!ice) this.burn(e, p); this.hitEnemy(e, burst, p, ice ? 5 : 4); }
+        for (const e of [...this.enemies]) if (Math.hypot(e.x - x, e.y - y) <= er + ENEMIES[e.type].r) { if (ice) this.freezeNow(e); else this.burn(e, p); this.hitEnemy(e, burst, p, ice ? 5 : 4); }
         if (p.powers.has("aftershocks")) for (let i = 1; i <= POWER.aftershocks.n; i++) this.timers.push({ at: this.time + i, run: () => this.blast(p, x, y, er, burst * POWER.aftershocks.dmg, 4) });
         if (p.powers.has("twinCraters")) for (const side of [-1, 1]) {
           const cx = x - Math.sin(aim) * POWER.twinCraters.off * side, cy = y + Math.cos(aim) * POWER.twinCraters.off * side;
@@ -2757,7 +2770,6 @@ export class World {
         }
         if (!ice) {
           const z = this.addZone("lava", x, y, er, lasts, p, p.powers.has("livingEruption") ? { crawl: true } : {});
-          if (charm === "glacier") z.cold = true;
           z.dmg = (c.power * ERUPTION.lava * A) / 2;
           if (fork === "hearth") z.warm = FORK.hearth;
         }
@@ -5754,7 +5766,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.charm = !!sp.charm; p.charmPick = sp.charmPick; p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
+      p.charm = !!sp.charm; p.charmPick = sp.charmPick && sp.charmPick in CHARMS[p.cls].picks ? sp.charmPick : undefined; p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

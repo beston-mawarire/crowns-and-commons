@@ -439,6 +439,8 @@ describe("the Spell Charm", () => {
     for (const cls of CLASS_IDS) expect(Object.keys(CHARMS[cls].picks).length).toBe(5);
     t.w.charmPick("p0", "nonsense"); expect(t.p.charmPick).toBeUndefined();
     t.w.charmPick("p0", "gravity"); expect(t.p.charmPick).toBe("gravity");
+    // Chosen once: the other four are closed for the rest of the run.
+    t.w.charmPick("p0", "bastion"); expect(t.p.charmPick).toBe("gravity");
   });
 
   it("wearing it betters the ultimate: two seconds more Avatar, a harder Focus Shot, a sooner Resurrection, a cheaper Eruption", () => {
@@ -490,13 +492,16 @@ describe("the Spell Charm", () => {
     expect(t.w.zones.filter((z: any) => z.kind === "balm").length).toBeGreaterThan(1);
   });
 
-  it("Wizard: Twin Eruption has two charges; a Vast one is wider and longer; a Glacier freezes; Rings of Fire reach far; a Fire Spirit runs, burns and throws fireballs", () => {
+  it("Wizard: Twin Eruption has two charges; a Vast one is wider and longer; a Storm Call leaves no lava and strikes again and again; Rings of Fire reach far; a Fire Spirit runs, burns and throws fireballs", () => {
     let t = charmed("wizard", "twin"); expect(t.w.maxCharges(t.p, "eruption")).toBe(2);
     const lava = (pick?: string) => { const x = pick ? charmed("wizard", pick) : one("wizard"); x.w.cast("p0", "eruption", 0, x.p.x + 4, x.p.y, 0); const z = x.w.zones.find((q: any) => q.kind === "lava"); return { r: z.r, secs: z.until - x.w.time }; };
     const plain = lava(), vast = lava("vast");
     expect(vast.r / plain.r).toBeCloseTo(CHARM.vast.r); expect(vast.secs / plain.secs).toBeCloseTo(CHARM.vast.secs);
-    t = charmed("wizard", "glacier"); let a = t.dummy(4); a.state = "chase"; a.until = 0;
-    t.w.cast("p0", "eruption", 0, a.x, a.y, 0); expect(a.st.frozenUntil).toBeGreaterThan(t.w.time);
+    t = charmed("wizard", "storm"); let a = t.dummy(4); t.w.rng = Math.random;
+    t.w.cast("p0", "eruption", 0, a.x, a.y, 0); expect(t.w.zones.length).toBe(0); expect(t.lost(a)).toBe(0);
+    t.step(30); const early = t.lost(a); expect(early).toBeGreaterThan(0); expect(a.st.crippleUntil).toBeGreaterThan(t.w.time);
+    t.step(60); expect(t.lost(a)).toBeGreaterThan(early);
+    t.step(80); const end = t.lost(a); t.step(40); expect(t.lost(a)).toBe(end);
     t = charmed("wizard", "rings"); a = t.dummy(4 + 6);
     t.w.cast("p0", "eruption", 0, t.p.x + 4, t.p.y, 0); expect(t.lost(a)).toBe(0); t.step(60); expect(t.lost(a)).toBeGreaterThan(0);
     t = charmed("wizard", "spirit"); a = t.dummy(5); const b = t.dummy(6, 1.2); const speed = t.w.speedOf(t.p);

@@ -494,3 +494,7 @@ button.lootcard:hover .choose { background: #ffd062; }
 #bag .charm .way:hover { background: #fff; }
 #bag .charm .way.on { background: var(--gold); box-shadow: 0 0 0 3px #a45cff; }
 #bag .charm .way:focus-visible { outline: 3px solid #1b84e6; outline-offset: 2px; }
+#bag .charm .way.sel { background: #dff0ff; box-shadow: 0 0 0 3px #1b84e6; }
+#bag .charm .way.shut { opacity: .4; cursor: default; }
+#bag .charm .way:disabled { cursor: default; }
+#bag .charm .way em { font-style: normal; font-weight: 700; color: #1b5fae; }
