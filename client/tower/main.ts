@@ -547,6 +547,33 @@ function onSnapshot(m: any) {
       }
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast(ev.kd === "arms" ? "An armoury chest appears!" : "A chest appears!"); if (ev.kd === "arms") { const t0 = performance.now(); S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0, life: 700, r: 4, colour: CHEST_COLOUR.arms, n: 0.8 }); emit(EMBER, ev.x, ev.y, 20, "#ffb3d6", { speed: 2.5, up: 3, life: 1.2 }); sfx("bell", 0.5, 1.5); } }
     else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
+    else if (ev.k === "ring") orbiters.set(`${ev.id}:${ev.key}`, { id: ev.id, key: ev.key, until: performance.now() + ev.secs * 1000, n: ev.n, c: ev.c, r: ev.r });
+    else if (ev.k === "star") {
+      // Star-Forged: blades of light out from the player, evenly round.
+      const t = performance.now();
+      for (let i = 0; i < ev.n; i++) S.fx.push({ kind: "streak", x: ev.x, y: ev.y - 0.4, t0: t, life: 320, a: ev.a + (i * 2 * Math.PI) / ev.n, r: ev.r, n: 0.3, colour: "255, 232, 150" });
+      S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0: t, life: 320, r: 3.5, colour: "#ffe58a", n: 1 }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 300, r: 1.6, colour: "#fff6d6" });
+      emit(SPARK, ev.x, ev.y, 16, "#fff6d6", { speed: 8, z: 0.4, life: 0.4 }); sfx("smite", 0.4, 1.5); jolt(3);
+    }
+    else if (ev.k === "line") {
+      // A strike along a line: Faultline's crack, Stormstep's lightning.
+      const t = performance.now(), c = Math.cos(ev.a), s2 = Math.sin(ev.a);
+      S.fx.push({ kind: "streak", x: ev.x, y: ev.y - 0.2, t0: t, life: 380, a: ev.a, r: ev.r, n: 0.5, colour: ev.c });
+      for (let d = 0.8; d < ev.r; d += 0.8) { emit(DUST, ev.x + c * d, ev.y + s2 * d + 0.2, 2, "#cdbfa8", { speed: 2.5, z: 0.1 }); emit(SPARK, ev.x + c * d, ev.y + s2 * d, 2, `rgb(${ev.c})`, { speed: 4, up: 3, z: 0.2, life: 0.4 }); }
+      sfx("bash", 0.5, 0.8); jolt(3);
+    }
+    else if (ev.k === "rain") {
+      // A Quiver of Storms: a green ring where the arrows will fall, and then they do.
+      const t = performance.now();
+      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: t, life: ev.secs * 1000, r: ev.r, colour: "#8fe07a" });
+      for (let i = 0; i < 14; i++) { const an = i * 2.399, d = ev.r * Math.sqrt((i + 0.5) / 14); S.fx.push({ kind: "streak", x: ev.x + Math.cos(an) * d + 0.5, y: ev.y + Math.sin(an) * d - 2.6, t0: t + ev.secs * 1000 - 160 + i * 9, life: 160, a: 1.76, r: 2.6, n: 0.12, colour: "143, 224, 122" }); }
+      sfx("swing", 0.5, 0.7);
+    }
+    else if (ev.k === "image") {
+      // An Afterimage: a pale shape left behind, that shrinks to a point before it bursts.
+      const t = performance.now();
+      S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: t, life: ev.secs * 1000, r: 0.45, colour: "170, 200, 255" }, { kind: "ring", x: ev.x, y: ev.y, t0: t + ev.secs * 500, life: ev.secs * 500, r: 0.9, colour: "#a9c8ff" });
+    }
     else if (ev.k === "arc") { S.fx.push({ kind: "arc", x: ev.pts[0][0], y: ev.pts[0][1], pts: ev.pts, t0: performance.now(), life: 180 }); }
     else if (ev.k === "pjv") { const sh = S.shots.find((x) => x.id === ev.id); if (sh) Object.assign(sh, { x: ev.x, y: ev.y, vx: ev.vx, vy: ev.vy, ms0: ev.ms0, range: ev.range }); }
     else if (ev.k === "orbit") S.orbits.set(ev.id, performance.now() + ev.secs * 1000);
@@ -1157,7 +1184,7 @@ const GUIDE: [string, string][] = [
   ["Falling", "A player who goes down can be helped up by a friend standing over them. Left too long, they become a ghost. A Monk's Resurrection raises a ghost for nothing. Otherwise the lift brings them back at the next floor for gold: from their own purse first, then shared by the living. If the party cannot pay, they stay a ghost for another floor."],
   ["Armour", "Armour makes every enemy hit do a little less. Each class has a little of its own, but most of it comes from what you wear. Body armour gives armour by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds a good deal more, so a Crusader is as tough as his gear. Your gear window (I) shows your armour and how much it stops."],
   ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
-  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each one also carries a bonus of its kind, such as more health or speed; there are no sets to collect. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
+  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each one also carries a bonus of its kind, such as more health or speed; there are no sets to collect. Many change how an attack or an ability works: orbs that circle you, a sword swing that splits the floor, icicles that wait in a ring. A Mythic has two such powers on one piece. Bosses drop Legendaries and Mythics far more often than chests do, and more again when a herald key has made them harder."],
   ["Shops", "The gatekeeper by the way in on floor 1 sells potions, secret keys and chaos orbs. Every floor after has a peddler somewhere along the way, who also sells gear, a Phoenix Feather and a herald key. A $ on the map once you have seen them."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
@@ -1385,7 +1412,9 @@ function renderShop() {
 
 /** The F key: trade if a shopkeeper is close, otherwise open a chest. */
 /** Does my worn gear carry this Legendary? */
-const wearing = (id: string) => Object.values(S.gear).some((it) => it?.legend === id);
+const wearing = (id: string) => Object.values(S.gear).some((it) => it?.legend === id || it?.legend2 === id);
+/** Things that circle a player for a while (the Orrery's orbs, the Halo's hammers, a ring of icicles): keyed by player and kind. */
+const orbiters = new Map<string, { id: string; until: number; n: number; c: string; r: number; key: string }>();
 /** Seconds to charge a full Focus Shot: Quickdraw makes it faster. */
 const focusSecs = () => FOCUS.charge / (wearing("quickdraw") ? POWER.focusFast : 1);
 
@@ -1801,14 +1830,15 @@ function fire(k: AbilityId, ch = 0) {
   const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
   send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS, ch });
   // Arrows and spells leave at once on this screen; the server's copy starts as far along.
-  if (k in SHOT) {
+  // Frozen Orbit keeps its icicles; a Quiver of Storms sends its arrows up, not out.
+  if (k in SHOT && !(k === "icicle" && wearing("frozenorbit")) && !(k === "venom" && wearing("quiverofstorms"))) {
     // A styled bow or wand: the one drawn here is the middle one (the server sends the others), as fast, far and big as the style makes it.
     // Reforges count too, on the basic attack: more shots, faster, bigger.
     const basicShot = k === kit()[0], F = (id: ReforgeId) => (basicShot ? S.forges[id] ?? 0 : 0);
     const art = basicShot ? myArt() : null, more = F("multi") * REFORGES.multi.extra, n = (art?.n ?? 1) + more, off = Math.floor((n - 1) / 2) - (n - 1) / 2;
     const swift = 1 + F("swift") * REFORGES.swift.by, heavy = 1 + F("heavy") * REFORGES.heavy.size;
-    const a = S.aim + (art?.angle ? off * art.angle : !art?.side && more ? off * REFORGES.multi.angle : 0), slide = art?.side ? off * art.side : 0, speed = SHOT[k].speed * (art?.speed ?? 1) * swift;
-    S.shots.push({ id: 0, mine: true, kd: k, x: S.x - Math.sin(S.aim) * slide + Math.cos(a) * 0.4, y: S.y + Math.cos(S.aim) * slide + Math.sin(a) * 0.4, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, ms0: serverNow(), range: SHOT[k].range * (art?.range ?? 1) * swift, tint: legendTint(S.me), sz: art?.r || heavy > 1 ? (art?.r ?? 1) * heavy : undefined });
+    const a = S.aim + (art?.angle ? off * art.angle : !art?.side && more ? off * REFORGES.multi.angle : 0), slide = art?.side ? off * art.side : 0, great = k === "shot" && !art && wearing("ballista"), speed = SHOT[k].speed * (art?.speed ?? 1) * swift * (great ? POWER.ballista.speed : 1);
+    S.shots.push({ id: 0, mine: true, kd: k, x: S.x - Math.sin(S.aim) * slide + Math.cos(a) * 0.4, y: S.y + Math.cos(S.aim) * slide + Math.sin(a) * 0.4, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, ms0: serverNow(), range: SHOT[k].range * (art?.range ?? 1) * swift, tint: legendTint(S.me), sz: great ? POWER.ballista.size : art?.r || heavy > 1 ? (art?.r ?? 1) * heavy : undefined });
   }
 }
 
@@ -3383,6 +3413,27 @@ function drawPlayer(p: Drawn, now: number) {
   const hk = recoil.get(p.id), hr = hk ? Math.max(0, 1 - (now - hk.t0) / 150) : 0;
   const [sx, sy] = toScreen(p.x + (hk ? hk.dx * 0.2 * hr * hr : 0), p.y + (hk ? hk.dy * 0.2 * hr * hr : 0));
   // Orbiting Hoard: three coins circling.
+  // What circles this player: orbs, hammers of light, icicles.
+  for (const [key, o] of orbiters) {
+    if (o.until <= now) { orbiters.delete(key); continue; }
+    if (o.id !== p.id || p.row[6] === 1) continue;
+    for (let i = 0; i < o.n; i++) {
+      const an = now / (o.key === "ice" ? 420 : 230) + (i * 2 * Math.PI) / o.n, ox = sx + Math.cos(an) * o.r * px, oy = sy - px * 0.2 + Math.sin(an) * o.r * px * 0.6;
+      const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, px * 0.55); g.addColorStop(0, o.c + "aa"); g.addColorStop(1, o.c + "00");
+      ctx.fillStyle = g; ctx.fillRect(ox - px * 0.55, oy - px * 0.55, px * 1.1, px * 1.1);
+      ctx.save(); ctx.translate(ox, oy);
+      if (o.key === "halo") {
+        // A hammer of light: a head and a haft, turning as it goes.
+        ctx.rotate(an + 1.2); ctx.fillStyle = "#fff6d6"; ctx.fillRect(-scale, -px * 0.3, scale * 2, px * 0.6); ctx.fillStyle = o.c; ctx.fillRect(-px * 0.2, -px * 0.36, px * 0.4, px * 0.2); ctx.strokeStyle = "#3b2a4a"; ctx.lineWidth = scale * 0.75; ctx.strokeRect(-px * 0.2, -px * 0.36, px * 0.4, px * 0.2);
+      } else if (o.key === "ice") {
+        // An icicle, point outward.
+        ctx.rotate(an); ctx.beginPath(); ctx.moveTo(px * 0.3, 0); ctx.lineTo(-px * 0.14, -px * 0.1); ctx.lineTo(-px * 0.14, px * 0.1); ctx.closePath(); ctx.fillStyle = "#eaf8ff"; ctx.fill(); ctx.lineWidth = scale * 0.75; ctx.strokeStyle = "#3a78b8"; ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(0, 0, px * 0.16, 0, 7); ctx.fillStyle = o.c; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "#3b2a4a"; ctx.stroke(); ctx.fillStyle = "#fff"; ctx.fillRect(-px * 0.07, -px * 0.08, scale * 1.5, scale * 1.5);
+      }
+      ctx.restore();
+    }
+  }
   if ((S.orbits.get(p.id) ?? 0) > now) for (let i = 0; i < 3; i++) { const an = now / 160 + i * 2.094; sprite(ctx, `coin_anim_f${Math.floor(now / 100 + i) % 4}`, sx + Math.cos(an) * px * 1.5, sy + Math.sin(an) * px * 0.8, scale * 1.2); }
   const feet = sy + 0.4 * px;
   const colour = COLOURS[seatIndex(p.id)];

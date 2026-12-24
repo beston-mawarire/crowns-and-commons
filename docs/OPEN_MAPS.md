@@ -401,3 +401,18 @@ heals the whole party to full wherever they are. Blink heals 8% and gives 6 more
 
 **Skills page.** Levels (1, 2, 3) now sit under the ability's name and the three paths fan straight out of the
 ability, with a line at the top saying a point can go either way in any order.
+
+## Wild Legendaries and richer boss chests (as built, 24 December 2026, night)
+
+**Twenty-four new Legendaries** (`WILD_DECEMBER` in `loot.ts`; numbers in `POWER`). Each bends a basic attack or an
+ability rather than adding a number. Ten are for any class (Star-Forged, The Orrery, Afterimage, Spitecoat, Deathbloom,
+Loaded Dice, Mind over Matter, Hourglass of Echoes, Stormcoat, Spendthrift); three for the Crusader (Halo of
+Judgement, Faultline, Wrath Made Flesh), four for the Monk (Overflowing Font, Comet Sandals, Bell Ringer, Spirit
+Link), four for the Ranger (Quiver of Storms, Powder Kegs, The Ballista, Parting Gift), three for the Wizard (Frozen
+Orbit, Stormstep, Spellthirst). All turn up from the first level. A Mythic may carry any of them as either power.
+
+**Boss chests** (`BOSS_LOOT`). A boss's chest holds a Legendary for certain 55% of the time (was 30%), 85% with a
+herald key; a Legendary in it is a Mythic 25% of the time on any level (was 15%, Level 3 only), 50% with a herald
+key. The herald's extra pick is all Legendary 85% of the time (was 50%).
+
+**Sets are gone** (same day): every Legendary carries its old two-piece bonus as a line of its own.
