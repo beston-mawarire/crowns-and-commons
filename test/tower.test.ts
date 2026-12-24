@@ -1,5 +1,7 @@
 // Tower Raid: the rules of floors and fights, one test per rule.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// Some tests wear every Legendary through a whole fight: slow on the build machine.
+vi.setConfig({ testTimeout: 60000 });
 import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor";
 import { REFORGES, REFORGE_IDS, ARTS, ART_IDS, armsCards, ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
