@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
@@ -76,6 +76,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "big_demon", r: 0.9, zoom: 1.5, two: true },
 ];
 /** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
+/** For each player, when the Guardian's Blessing, Haste Tonic and Attunement on them end (this screen's clock), so each can be drawn on them. */
+const aidOn = new Map<string, number[]>();
 const AID_COLOUR = { guard: "#f2d27a", tonic: "#7fe0a0", lifeline: "#ff9db8", attune: "#7fb8ff" };
 const lifelines = new Map<string, string>();
 const boltsHeard = new Set<number>();
@@ -131,7 +133,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -421,7 +423,7 @@ function loadFloor(m: any) {
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
-  if (m.warden) setTimeout(() => banner("Something old walks this floor"), 3200);
+  if (m.warden) setTimeout(() => banner("Something old walks this floor", 5), 3200);
   if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
   fog = S.floor.open ? newFog() : null;
   S.map = paintFloor(S.floor, [null, "rgba(96, 130, 200, 0.28)", "rgba(230, 80, 40, 0.26)"][Math.min(3, m.lvl ?? 1) - 1]);
@@ -477,9 +479,10 @@ function loadFloor(m: any) {
   if (S.floor.open) toast(S.floor.boss ? "Find the boss's hall. Press M for the map." : `${GOAL_TEXT[S.goal.kind]?.[0] ?? "Find the way out"}. Press M for the map.`);
 }
 
-function banner(text: string) {
+function banner(text: string, secs = 2.2) {
   const el = $("#banner");
   el.textContent = text;
+  el.style.animationDuration = `${secs}s`;
   el.classList.remove("go");
   void el.offsetWidth;
   el.classList.add("go");
@@ -503,7 +506,12 @@ function onSnapshot(m: any) {
     else if (ev.k === "tgx") S.tgs.delete(ev.id);
     else if (ev.k === "zone") S.zones.set(ev.id, ev);
     else if (ev.k === "pulse") { const z = S.zones.get(ev.id); if (z) z.pulse = performance.now(); }
-    else if (ev.k === "trap") { S.traps.set(ev.id, ev); sfx("lock", 0.45, 1.5); }
+    else if (ev.k === "trap") {
+      // A trap is set: dust, a glint of steel, and half a second later a red ring as its jaws lock open.
+      S.traps.set(ev.id, ev); sfx("lock", 0.45, 1.5);
+      emit(DUST, ev.x, ev.y + 0.2, 6, "#cdbfa8", { speed: 2, z: 0.05 }); emit(SPARK, ev.x, ev.y, 6, "#e6e6f2", { speed: 4, up: 2, z: 0.2, life: 0.35 });
+      setTimeout(() => { if (S.traps.has(ev.id)) { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 300, r: 0.9, colour: "#ff7a84" }); sfx("lock", 0.3, 2); } }, 500);
+    }
     else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) { S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); sfx("lock", 0.6, 0.8); sfx("hit", 0.4, 0.7); } S.traps.delete(ev.id); }
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
@@ -582,19 +590,30 @@ function onSnapshot(m: any) {
       quakeUntil = performance.now() + (ev.secs ?? 1) * 1000; quakeBoom = 0;
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
-      if (ev.t === "haunt") { banner("Something is coming"); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
-      else if (ev.t === "hauntGone") banner("It has gone back to the dark");
-      else if (ev.t === "hauntDead") { banner("The Haunt is dead"); fanfare?.(); }
-      else if (ev.t === "wardenGone") banner("The old thing has gone");
-      else if (ev.t === "wardenDead") banner("The guardian falls");
+      if (ev.t === "haunt") { banner("Something is coming", 5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
+      else if (ev.t === "hauntGone") banner("It has gone back to the dark", 4.5);
+      else if (ev.t === "hauntDead") { banner("The Haunt is dead", 4.5); fanfare?.(); }
+      else if (ev.t === "wardenGone") banner("The old thing has gone", 4.5);
+      else if (ev.t === "wardenDead") banner("The guardian falls", 4.5);
     } else if (ev.k === "mine") {
       if (ev.left > 0) { if (!S.mining) { banner("Guard the miner"); sfx("door", 0.7); } S.mining = { i: ev.i, left: ev.left, by: ev.by }; }
       else { S.mining = null; if (ev.done) { S.veinsDone = ev.done; sfx("loot", 0.8, 1.2); if (ev.by === S.me) toast("Ore. A peddler will pay for it."); } }
     } else if (ev.k === "aid") {
       // A helping ability lands on someone: a ring in its colour, and for a Lifeline, who it is tied to.
       const colour = AID_COLOUR[ev.t as keyof typeof AID_COLOUR] ?? "#fff";
-      S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 500, r: 1.5, colour });
-      emit(SPARK, ev.x, ev.y, 10, colour, { z: 0.6, up: 2.2, life: 0.7, speed: 1.2 });
+      const t = performance.now(), from = S.snaps.at(-1)?.p.get(ev.id), fx0 = ev.id === S.me ? S.x : from?.[1] ?? ev.x, fy0 = ev.id === S.me ? S.y : from?.[2] ?? ev.y;
+      // Each lands in its own way. Guardian's Blessing: a shaft of gold and a shield closing round them. Haste Tonic: a flask
+      // thrown in a high arc that breaks green. Attunement: blue motes winding in and up. And each leaves a mark on its player while it lasts.
+      const land = () => { const t1 = performance.now(); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: t1, life: 500, r: 1.5, colour }, { kind: "glow", x: ev.x, y: ev.y, t0: t1, life: 500, r: 2.4, colour, n: 0.9 }); emit(SPARK, ev.x, ev.y, 14, colour, { z: 0.6, up: 2.6, life: 0.7, speed: 1.6 }); };
+      if (ev.t === "guard") { S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: t, life: 600, r: 0.8, colour: "255, 214, 90" }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 450, r: 2.2, colour: "#fff6d6" }, { kind: "spiral", x: ev.x, y: ev.y, t0: t, life: 650, r: 1.3, n: 8, colour: "255, 226, 120" }); land(); sfx("aegis", 0.4, 1.5); }
+      else if (ev.t === "tonic") {
+        const far = Math.hypot(ev.x - fx0, ev.y - fy0) > 0.5, fly = far ? 320 : 0;
+        if (far) S.fx.push({ kind: "toss", x: ev.x, y: ev.y, t0: t, life: fly, pts: [[fx0, fy0]], text: "flask_green" });
+        setTimeout(() => { land(); emit(SPARK, ev.x, ev.y, 12, "#d4ffd9", { speed: 5, z: 0.4, life: 0.4 }); S.fx.push({ kind: "spiral", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 1.1, n: 8, colour: "127, 224, 160" }); sfx("hit", 0.3, 1.9); synth("blink", 0.15); }, fly);
+      } else if (ev.t === "attune") { S.fx.push({ kind: "spiral", x: ev.x, y: ev.y, t0: t, life: 800, r: 1.8, n: 14, colour: "127, 184, 255" }, { kind: "pillar", x: ev.x, y: ev.y, t0: t + 250, life: 500, r: 0.6, colour: "150, 200, 255" }); land(); synth("frost", 0.15); }
+      else land();
+      const slot = ev.t === "guard" ? 0 : ev.t === "tonic" ? 1 : ev.t === "attune" ? 2 : -1;
+      if (slot >= 0) { const on = aidOn.get(ev.to) ?? [0, 0, 0]; on[slot] = t + [AID.guard.secs, AID.tonic.secs, AID.attune.secs][slot] * 1000; aidOn.set(ev.to, on); }
       if (ev.t === "lifeline") lifelines.set(ev.id, ev.to);
       if (ev.to === S.me && ev.id !== S.me) toast(`${S.seats.find((o) => o.id === ev.id)?.name ?? "A friend"}: ${ABILITY[ev.t as AbilityId].name}`);
       sfx("page", 0.5, ev.t === "guard" ? 0.8 : 1.3);
@@ -704,6 +723,14 @@ function bashFx(x: number, y: number, ang: number, now: number, wide = 1) {
   emit(SPARK, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2, 6, "#bfe0ff", { dir: ang, spread: 1.2, speed: 7 });
   jolt(4, ang + Math.PI); if (Math.hypot(x - S.x, y - S.y) < 1) hitstop(40);
   sfx("bash", 0.6);
+}
+
+/** A Venom Arrow leaves the bow: a spit of green from the string and a sickly glow. */
+function venomFx(x: number, y: number, ang: number) {
+  const hx = x + Math.cos(ang) * 0.6, hy = y + Math.sin(ang) * 0.6;
+  emit(SPARK, hx, hy, 12, "#8fe07a", { dir: ang, spread: 0.7, speed: 6, z: 0.5, life: 0.4 });
+  emit(SPARK, hx, hy, 5, "#d6ffb0", { dir: ang, spread: 0.4, speed: 9, z: 0.5, life: 0.3 });
+  S.fx.push({ kind: "glow", x: hx, y: hy, t0: performance.now(), life: 300, r: 1.6, colour: "#6fd24a", n: 0.9 }, { kind: "cone", x, y, t0: performance.now(), life: 220, a: ang, half: 0.22, r: 1.8, colour: "143, 224, 122" });
 }
 
 /** Ultimates are loud: light, sparks, a shake and a wash of colour. `ch` is how far a Focus Shot was charged. */
@@ -847,6 +874,8 @@ function playEvent(ev: any, now: number) {
     const mine = ev.id === S.me;
     if (ev.a === "smite") {
       S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 320, r: 2.6, colour: "#ffe58a", n: 1 });
+      // A shaft of gold comes down with the blow, and the ground rings twice under it.
+      S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 420, r: 0.9, colour: "255, 226, 120" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 320, r: 1.6, colour: "#fff6d6" }, { kind: "ring", x: ev.x, y: ev.y, t0: now + 90, life: 420, r: 2.6, colour: "#f2b33d" }, { kind: "sparks", x: ev.x, y: ev.y, t0: now, life: 500, r: 2.6, n: 14, colour: "255, 226, 120" });
       emit(SPARK, ev.x, ev.y, 12, "#ffe58a", { speed: 8, z: 0.3 }); emit(DUST, ev.x, ev.y + 0.3, 6, "#d9cdb8", { speed: 3, z: 0.1 });
       jolt(mine ? 5 : 3); if (mine || Math.hypot(ev.x - S.x, ev.y - S.y) < 4) hitstop(mine ? 55 : 30);
       sfx("smite", 0.6);
@@ -899,11 +928,23 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "focus") { if (!mine) ultimateFx("focus", ev.x, ev.y, now, ev.ang, ev.n); }
     else if (ev.a === "resurrect") { const [x, y] = where(ev.to); ultimateFx("resurrect", x, y, now); }
     else if (ev.a === "bash") { if (!mine) { bashFx(ev.x, ev.y, ev.ang, now, S.areas.get(ev.id) ?? 1); } }
-    else if (ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
-    else if (ev.a === "blink") { S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }); synth("blink", mine ? 0.45 : 0.25); }
+    else if (ev.a === "mend") {
+      // A shaft of green light on the one healed, small crosses winding up round them, and a soft glow.
+      const [x, y] = where(ev.to);
+      S.fx.push({ kind: "pillar", x, y, t0: now, life: 600, r: 0.8, colour: "150, 240, 170" }, { kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }, { kind: "spiral", x, y, t0: now, life: 900, r: 1.2, n: 7, colour: "200, 255, 205", text: "+" }, { kind: "glow", x, y, t0: now, life: 600, r: 2.6, colour: "#5fd97a", n: 0.9 });
+      emit(SPARK, x, y, 12, "#d4ffd9", { up: 3, speed: 1.2, life: 0.8, z: 0.3 });
+      sfx("loot", 0.6, 1.5);
+    }
+    else if (ev.a === "blink") {
+      // Where they left: a thin shaft of violet and a ring closing. Where they land, a moment later: a burst of the same.
+      S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }, { kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 380, r: 0.5, colour: "190, 160, 255" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 320, r: 1.2, colour: "#c9a8ff" });
+      emit(SPARK, ev.x, ev.y, 10, "#d9c8ff", { up: 3, speed: 1.5, life: 0.5, z: 0.3 });
+      if (!mine) setTimeout(() => { const [x, y] = where(ev.id), t = performance.now(); S.fx.push({ kind: "glow", x, y, t0: t, life: 380, r: 2.4, colour: "#b89cff", n: 1 }, { kind: "ring", x, y, t0: t, life: 320, r: 1.4, colour: "#e6dcff" }); emit(SPARK, x, y, 12, "#e6dcff", { speed: 5, z: 0.4, life: 0.45 }); }, 140);
+      synth("blink", mine ? 0.45 : 0.25);
+    }
     else if (!mine && (ev.a === "swing" || ev.a === "staff")) meleeFx(ev.id, ev.a, ev.x, ev.y, ev.ang, ev.v, now, !!((S.snaps.at(-1)?.p.get(ev.id)?.[7] ?? 0) & 2));
     else if (!mine && ev.a === "icicle") sfx("ice", 0.25, 1.5);
-    else if (!mine && (ev.a === "shot" || ev.a === "venom")) sfx("swing", 0.25, 1.5);
+    else if (!mine && (ev.a === "shot" || ev.a === "venom")) { sfx("swing", 0.25, 1.5); if (ev.a === "venom") venomFx(ev.x, ev.y, ev.ang); }
   } else if (ev.k === "roll") { if (ev.id !== S.me) { sfx("roll", 0.3); const [x, y] = where(ev.id); emit(DUST, x, y + 0.3, 5, "#d9cdb8", { z: 0.05 }); } }
   else if (ev.k === "down") toast(ev.id === S.me ? "You are down! A friend must reach you." : `${name(ev.id)} is down! Stand next to them.`);
   else if (ev.k === "up") {
@@ -1756,7 +1797,7 @@ function tryCast(k: AbilityId) {
     const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
     ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
   } else if (k === "icicle") sfx("ice", 0.4, 1.5);
-  else if (k === "venom") { sfx("swing", 0.4, 1.1); synth("blink", 0.12); }
+  else if (k === "venom") { sfx("swing", 0.4, 1.1); synth("blink", 0.12); venomFx(S.x, S.y, S.aim); }
   else if (k in SHOT) sfx("swing", 0.35, 1.5);
   else if (k === "palm") startDash(Math.cos(S.aim), Math.sin(S.aim), leapOf(k, S.forks), 0.2);
   else if (k === "backflip") startDash(-Math.cos(S.aim), -Math.sin(S.aim), leapOf(k, S.forks), 0.25);
@@ -1767,7 +1808,9 @@ function tryCast(k: AbilityId) {
     for (let d = want; d > 0; d -= 0.25) {
       const x = S.x + Math.cos(S.aim) * d, y = S.y + Math.sin(S.aim) * d;
       if (touches(S.floor!, S.locked, x, y, 0.3)) continue;
-      S.fx.push({ kind: "puff", x, y, t0: now, life: 300 });
+      // A violet streak from where you were to where you are, and a burst on landing.
+      S.fx.push({ kind: "streak", x: S.x, y: S.y - 0.5, t0: now, life: 260, a: S.aim, r: d, n: 0.35, colour: "190, 160, 255" }, { kind: "puff", x, y, t0: now, life: 300 }, { kind: "glow", x, y, t0: now, life: 380, r: 2.4, colour: "#b89cff", n: 1 }, { kind: "ring", x, y, t0: now, life: 320, r: 1.4, colour: "#e6dcff" });
+      emit(SPARK, x, y, 12, "#e6dcff", { speed: 5, z: 0.4, life: 0.45 });
       S.x = x; S.y = y; break;
     }
     sfx("roll", 0.6, 1.6);
@@ -2168,7 +2211,13 @@ function draw(now: number, dt: number) {
   drawProps(f, now);
   drawFight(f, sNow, now);
   drawZones(sNow, now);
-  for (const t of S.traps.values()) { const [x, y] = toScreen(t.x, t.y + 0.4); sprite(ctx, "floor_spikes_anim_f3", x, y, scale * 0.8); }
+  for (const t of S.traps.values()) {
+    // A set trap: its spikes, inside a thin red ring that turns slowly, with a glint now and then.
+    const [x, y] = toScreen(t.x, t.y + 0.4), [cx, cy] = toScreen(t.x, t.y);
+    ctx.beginPath(); ctx.arc(cx, cy, tilePx() * 0.8, 0, 7); ctx.lineWidth = scale; ctx.setLineDash([scale * 2, scale * 3]); ctx.lineDashOffset = now / 90; ctx.strokeStyle = "rgba(255, 122, 132, 0.7)"; ctx.stroke(); ctx.setLineDash([]);
+    sprite(ctx, "floor_spikes_anim_f3", x, y, scale * 0.8);
+    if (Math.sin(now / 300 + t.x * 3) > 0.96) { ctx.fillStyle = "#fff"; ctx.fillRect(cx - scale, cy - tilePx() * 0.3, scale * 2, scale * 2); }
+  }
   drawTelegraphs(sNow, now);
 
   // Everyone and everything, from the back of the room to the front.
@@ -3234,6 +3283,23 @@ function drawPlayer(p: Drawn, now: number) {
     glow.addColorStop(0, flags & 2 ? "rgba(255, 220, 110, 0.55)" : "rgba(190, 240, 255, 0.45)"); glow.addColorStop(1, "rgba(255, 220, 110, 0)");
     ctx.fillStyle = glow; ctx.fillRect(sx - px * 2, sy - px * 2, px * 4, px * 4);
   }
+  const on = aidOn.get(p.id);
+  if (on && !downed) {
+    if (now < on[0]) {
+      // Blessed: two gold arcs turning round the body, like the rim of a shield.
+      ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(255, 220, 110, 0.9)";
+      for (const off of [0, Math.PI]) { ctx.beginPath(); ctx.ellipse(sx, feet - px * 0.45, px * 0.62, px * 0.75, 0, now / 300 + off, now / 300 + off + 1.5); ctx.stroke(); }
+    }
+    if (now < on[1]) {
+      // Hasted: green streaks rushing up from the feet.
+      ctx.beginPath(); ctx.ellipse(sx, feet, px * 0.6, px * 0.24, 0, 0, 7); ctx.lineWidth = scale * 2; ctx.strokeStyle = "rgba(127, 224, 160, 0.85)"; ctx.stroke();
+      for (let i = 0; i < 5; i++) { const u = (now / 300 + i / 5) % 1; ctx.fillStyle = `rgba(170, 255, 195, ${1 - u})`; ctx.fillRect(sx + (i - 2) * px * 0.27 - scale, feet - px * 1.3 * u - px * 0.45, scale * 2.5, px * 0.45); }
+    }
+    if (now < on[2]) {
+      // Attuned: blue motes circling the head.
+      for (let i = 0; i < 5; i++) { const an = now / 220 + (i * 6.283) / 5, behind = Math.sin(an) < 0; ctx.fillStyle = behind ? "rgba(127, 184, 255, 0.5)" : "#bfe0ff"; ctx.fillRect(sx + Math.cos(an) * px * 0.6 - scale, feet - px * 1.25 + Math.sin(an) * px * 0.2 - scale, scale * 2, scale * 2); }
+    }
+  }
   if (flags & 2) {
     // Justice Avatar: a halo, and golden lights circling.
     ctx.beginPath(); ctx.ellipse(sx, feet, px * (0.9 + 0.08 * Math.sin(now / 80)), px * 0.4, 0, 0, 7);
@@ -3348,6 +3414,12 @@ function drawHeld(p: Drawn, now: number) {
     const ch = Math.min(1, (now - S.charge.t0) / (focusSecs() * 1000));
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(p.aim) * FOCUS.range * px, sy + Math.sin(p.aim) * FOCUS.range * px);
     ctx.lineWidth = scale * (1 + 3 * ch); ctx.strokeStyle = `rgba(255, 246, 214, ${0.15 + 0.35 * ch})`; ctx.stroke();
+    // Light gathers on the bow as it is drawn: motes winding in, faster and brighter the fuller the draw.
+    for (let i = 0; i < 8; i++) {
+      const u = (now / (520 - 260 * ch) + i / 8) % 1, an = i * 0.785 + u * 3, rr = px * 1.5 * (1 - u), s = scale * (1.5 + 1.5 * ch);
+      ctx.fillStyle = `rgba(255, 240, 190, ${(0.3 + 0.7 * ch) * u})`; ctx.fillRect(sx + Math.cos(an) * rr - s / 2, sy + Math.sin(an) * rr * 0.7 - s / 2, s, s);
+    }
+    if (ch >= 1) { const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, px * 1.1); g.addColorStop(0, `rgba(255, 246, 214, ${0.45 + 0.2 * Math.sin(now / 60)})`); g.addColorStop(1, "rgba(255, 246, 214, 0)"); ctx.fillStyle = g; ctx.fillRect(sx - px * 1.1, sy - px * 1.1, px * 2.2, px * 2.2); }
     ctx.beginPath(); ctx.arc(sx, sy, px * 0.8, -Math.PI / 2, -Math.PI / 2 + ch * 2 * Math.PI);
     ctx.lineWidth = scale * 2; ctx.strokeStyle = ch >= 1 ? "#fff6d6" : "#f2b33d"; ctx.stroke();
   }
@@ -3495,6 +3567,22 @@ function drawFx(now: number) {
       ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "spiral") {
+      if (k < 0) continue;
+      // Motes that wind in round a body and climb as they go. With `text`, each is a small plus sign.
+      const n = e.n ?? 10;
+      for (let i = 0; i < n; i++) {
+        const u = Math.min(1, k * 1.15 + i * 0.02), an = i * (6.283 / n) + k * 7, rr = e.r! * px * (1 - 0.75 * u), s = scale * 2.4 * (1 - k * 0.4);
+        const mx = x + Math.cos(an) * rr, my = y - px * (0.15 + 1.35 * u) + Math.sin(an) * rr * 0.4;
+        ctx.fillStyle = `rgba(${e.colour}, ${1 - k * k})`;
+        if (e.text) { ctx.fillRect(mx - s * 1.5, my - s / 2, s * 3, s); ctx.fillRect(mx - s / 2, my - s * 1.5, s, s * 3); } else ctx.fillRect(mx - s / 2, my - s / 2, s, s);
+      }
+    } else if (e.kind === "toss") {
+      if (k < 0) continue;
+      // Something thrown from one player to another: it turns over in the air along a high arc.
+      const [x0, y0] = toScreen(e.pts![0][0], e.pts![0][1]);
+      const bx = x0 + (x - x0) * k, by = y0 + (y - y0) * k - Math.sin(k * Math.PI) * px * 1.5 - px * 0.6;
+      spriteTurned(ctx, e.text!, bx, by + px * 0.3, scale, k * 10, 8);
     } else if (e.kind === "streak") {
       // The path of a Focus Shot, burned into the air for a moment.
       const len = e.r! * px, c = Math.cos(e.a!), s2 = Math.sin(e.a!);
