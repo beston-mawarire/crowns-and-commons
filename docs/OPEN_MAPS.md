@@ -262,6 +262,16 @@ Rules in `HAP` and `World.stepHappenings`. **None of these is explained in the g
 - Unchanged: chest gold, boss purses, par gold, quests, scrap, shop prices, the slot machine, shrines, revives.
 - Not measured: what a real run earns and spends. The numbers above are the first guess to tune from.
 
+## The travelling merchant (24 December 2026)
+
+- **The peddler no longer sells reforges or Lesser Blessings.** His work is: temper, mystery box, new stock.
+- **A travelling merchant** (`MERCHANT`, `open.merchant`) stands on half the floors from the second up, boss floors
+  included. He sells three pieces of Legendary gear for your class (a weapon, an offhand, armour) at 520 gold plus 50
+  a tier: 670 on floor 2, 1,270 on floor 9. Bought, a piece is worn at once.
+- **Holding:** for a quarter of the price, paid now, he keeps a piece for you (`Player.wares`, saved with the run). It is
+  there at the next meeting and what was paid comes off the price. Everything not held is new at each meeting.
+- Which floors he stands on was not said; half of them is a guess.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

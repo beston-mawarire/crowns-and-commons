@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, HAP, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, HAP, MERCHANT, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -227,6 +227,8 @@ const S = {
   opened: new Set<number>(),
   looks: new Map<string, string>(),
   stock: [] as { item: Item; price: number; sold: boolean }[],
+  /** What the travelling merchant has for me. */
+  wares: [] as { item: Item; price: number; paid: number; sold: boolean }[],
   gear: {} as Partial<Record<Slot, Item>>,
   sigils: [] as string[],
   /** Reforges taken at the forge, and how many times each. */
@@ -660,6 +662,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "ups") { S.ups = ev.ups; if (S.bag) renderBag(); }
       else if (ev.k === "spin") S.slot = { reels: ev.reels, t0: performance.now(), text: ev.text, win: ev.win };
       else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
+      else if (ev.k === "wares") { S.wares = ev.list; if (S.shop) renderShop(); }
       else if (ev.k === "wells") S.wells = ev.list;
       else if (ev.k === "gear") { S.forges = ev.forges ?? {}; S.wells = ev.wells ?? S.wells; S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
       else if (ev.k === "pending") {
@@ -1013,7 +1016,7 @@ const GUIDE: [string, string][] = [
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
   ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
-  ["Spending gold", "A peddler does work for gold as well as selling things: a reforge of your basic attack, a Lesser Blessing, tempering a piece you wear, a mystery box, and new stock on the stall. Each costs more every time you buy it."],
+  ["Spending gold", "A peddler does work for gold as well as selling things: tempering a piece you wear, a mystery box, and new stock on the stall. Each costs more every time you buy it. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price."],
   ["Giving gold", "With friends, open your gear with I and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
@@ -1081,6 +1084,10 @@ const SHOP_ITEMS: Record<string, { name: string; text: string; icon: string }> =
   herald: { name: "Herald Key", text: "Press G at the boss's door. A harder boss for everyone, and a much better reward room.", icon: "flask red" },
 };
 
+function nearMerchant() {
+  const at = S.floor?.open?.merchant;
+  return !!at && Math.hypot(S.x - at.x, S.y - at.y) < 2.6 && myRow()?.[6] === 0;
+}
 function nearShop() {
   const shop = S.floor?.shop;
   return !!shop && Math.hypot(S.x - shop.x, S.y - shop.y) < 2.6 && myRow()?.[6] === 0;
@@ -1099,7 +1106,7 @@ function nearSlots() {
 }
 
 function openShop(open: boolean) {
-  S.shop = open && (nearShop() || nearShrine());
+  S.shop = open && (nearShop() || nearShrine() || nearMerchant());
   $("#shop").hidden = !S.shop;
   if (S.shop) renderShop();
 }
@@ -1107,6 +1114,19 @@ function openShop(open: boolean) {
 let shopHtml = "";
 function renderShop() {
   const shop = S.floor?.shop, you = S.you;
+  if (you && !nearShop() && nearMerchant()) {
+    // The travelling merchant: Legendary gear, dear. A piece can be held for the next meeting.
+    const html = `<h2>The merchant</h2><p class="note">Rare things, for those who can pay. You have <b>${you.gold} gold</b>.</p>` +
+      S.wares.map((w, i) => {
+        const fee = Math.round(w.price * MERCHANT.hold), owe = w.price - w.paid;
+        return `<div class="ware"><button class="btn buy gearbuy" data-item="ware:${i}" ${w.sold || you.gold < owe ? "disabled" : ""}><span class="lootcard r${w.item.rarity}">${itemCard(w.item, true)}</span><em>${w.sold ? "Sold" : owe}</em></button>` +
+          (w.sold ? "" : w.paid ? `<small class="held">Held for you. ${w.paid} gold paid, ${owe} to go.</small>` : `<button class="btn buy hold" data-item="hold:${i}" ${you.gold < fee ? "disabled" : ""}>Hold it for me: ${fee} gold now, off the price later</button>`) + `</div>`;
+      }).join("") + `<p class="note">What is not held will be gone when you next meet. Walk away or press F to close.</p>`;
+    if (html === shopHtml) return;
+    $("#shop").innerHTML = shopHtml = html;
+    for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => send({ t: "buy", item: b.dataset.item });
+    return;
+  }
   if (you && !nearShop() && nearShrine()) {
     // The shrine: three offerings, and each player may make one.
     const me = myRow();
@@ -1131,7 +1151,7 @@ function renderShop() {
     }).join("") +
     (shop.kind === "peddler" ? `<p class="note">The peddler's work. Each costs more the more of it you have had.</p>` + (Object.keys(SERVICES) as ServiceId[]).map((id) => {
       const price = servicePrice(id, S.tier, (you as any).svc?.[id] ?? 0);
-      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask ${id === "reforge" || id === "temper" ? "yellow" : id === "bless" ? "blue" : "red"}"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
+      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask ${id === "temper" ? "yellow" : id === "restock" ? "blue" : "red"}"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
     }).join("") : "") +
     (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}><span class="flask yellow"></span><span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
     (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore"><span class="flask blue"></span><span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
@@ -1183,7 +1203,7 @@ function interact() {
   if (nearQuest() && !fighting()) return openQuest(true);
   // Gear a friend put down comes first, even beside a shop.
   if (nearDrop() && !fighting()) return void send({ t: "act" });
-  if (nearShop() || nearShrine()) return openShop(true);
+  if (nearShop() || nearShrine() || nearMerchant()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   // A chest you have opened but not chosen from opens again.
   if (S.pending.some((x) => x.what !== "level") && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
@@ -1627,7 +1647,7 @@ function loop(now: number) {
     if (S.held.has(0) && ABILITY[kit()[0]].how === "press") tryCast(kit()[0]);
     // The server ends a held spell when the mana is gone.
     if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
-    if (S.shop && !nearShop() && !nearShrine()) openShop(false);
+    if (S.shop && !nearShop() && !nearShrine() && !nearMerchant()) openShop(false);
     if (S.picking && fighting()) openPick(false);
   }
   if (now - lastInput > 1000 / INPUT_HZ && S.epoch) {
@@ -2076,7 +2096,7 @@ function openDev() {
     <label>Level <select data-a="lvl">${opt(["1", "2", "3"])}</select><button data-c="lvl">Go to its first floor</button></label>
     <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
     <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
-    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid"])}</select><button data-c="at">Go</button></label>
+    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid", "merchant"])}</select><button data-c="at">Go</button></label>
     <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
     <small>Press \` to close. Anyone in the room can use this.</small>`;
   $("#game").append(el);
@@ -2611,6 +2631,20 @@ function drawProps(f: Floor, now: number) {
     ctx.fillStyle = "#3b2a4a"; ctx.fillRect(ex - bw / 2 - scale, ey - px * 1.75 - scale, bw + 2 * scale, scale * 5);
     ctx.fillStyle = esc.hp > 0.4 ? "#4faa55" : "#d94b3d"; ctx.fillRect(ex - bw / 2, ey - px * 1.75, bw * esc.hp, scale * 3);
     label(who.name, ex, ey - px * 2.2, "#7be08a", 0.8);
+  }
+  const trader = f.open?.merchant;
+  if (trader) {
+    // The travelling merchant: a robed figure beside a chest, on a purple rug.
+    const [mx, my] = toScreen(trader.x, trader.y + 0.4);
+    if (mx > -px * 5 && my > -px * 5 && mx < canvas.width + px * 5 && my < canvas.height + px * 5) {
+      ctx.fillStyle = "#5a2d82"; ctx.fillRect(mx - px * 1.8, my - px * 0.7, px * 3.6, px * 1.3);
+      ctx.strokeStyle = "#e0b24a"; ctx.lineWidth = scale; ctx.strokeRect(mx - px * 1.8 + scale * 2, my - px * 0.7 + scale * 2, px * 3.6 - scale * 4, px * 1.3 - scale * 4);
+      sprite(ctx, "chest_full_open_anim_f2", mx + px * 1.1, my, scale);
+      shadow(mx - px * 0.3, my, px * 0.36);
+      sprite(ctx, frame("wizzard_m", "idle", now), mx - px * 0.3, my, scale);
+      spriteTint(ctx, frame("wizzard_m", "idle", now), mx - px * 0.3, my, scale, false, 1, "#3a1d55", 0.45);
+      glow(trader.x, trader.y - 0.3, 2.2, "#c58bff", 0.25 + 0.06 * Math.sin(now / 400));
+    }
   }
   if (f.shop && S.seen.has(f.shop.room)) {
     const [sx, sy] = toScreen(f.shop.x, f.shop.y + 0.4);
@@ -3244,6 +3278,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   f.open!.wells.forEach((w, i) => { if (known(w.x, w.y) && !S.wells.includes(`${S.floorNo}:${i}`)) mark(w.x, w.y, "●", w.kind === "hp" ? "#e2455a" : "#3f8cff"); });
   for (const j of f.open!.jumps) if (j && known(j.x, j.y)) mark(j.x, j.y, "⇄", "#3fe0c5");
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
+  if (f.open!.merchant && known(f.open!.merchant.x, f.open!.merchant.y)) mark(f.open!.merchant.x, f.open!.merchant.y, "$", "#c58bff");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
@@ -3474,6 +3509,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     const wi = f.open.wells.findIndex((w) => Math.hypot(w.x - S.x, w.y - S.y) <= 2.2);
     if (wi >= 0 && !S.wells.includes(`${S.floorNo}:${wi}`)) text = f.open.wells[wi].kind === "hp" ? "Press F to drink: full health and a health potion" : "Press F to drink: full mana and a mana potion";
     else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
+    else if (nearMerchant()) text = "Press F to see the merchant's wares";
     else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";
   }
   const spot = nearGoal();

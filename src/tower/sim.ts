@@ -184,18 +184,21 @@ export const START_GOLD = 60;
  * Work a peddler does for gold, beyond what is on the stall. Each costs `base` plus `perTier` for each tier of the
  * floor, and half as much again every time that player has bought it before on this run (`rise`), so there is always
  * something to spend on and it never gets cheap.
- * Reforge: a choice of three reforges, as from a forge chest. Blessing: a choice of three Lesser Blessings. Temper:
- * one piece you wear made better. Mystery: a mystery chest's luck. Restock: three new pieces of gear on the stall.
+ * Temper: one piece you wear made better. Mystery: a mystery chest's luck. Restock: three new pieces of gear on the stall.
  */
 export const SERVICES = {
-  reforge: { name: "Reforge", text: "Choose one of three reforges for your basic attack.", base: 130, perTier: 12 },
-  bless: { name: "Lesser Blessing", text: "Choose one of three Lesser Blessings.", base: 110, perTier: 10 },
   temper: { name: "Temper", text: "Choose one piece you wear. It is made better.", base: 120, perTier: 12 },
   mystery: { name: "Mystery box", text: "Gear, a Lesser Blessing, or a heap of gold.", base: 60, perTier: 8 },
   restock: { name: "New stock", text: "Three other pieces of gear on the stall.", base: 25, perTier: 4 },
 } as const;
 export type ServiceId = keyof typeof SERVICES;
 export const SERVICE_RISE = 0.5;
+/**
+ * The travelling merchant. On some floors from the second up. Sells `n` pieces of Legendary gear for your class at
+ * `price` plus `perTier` a tier. For `hold` of the price, paid now and taken off the price later, the merchant keeps a
+ * piece for you: it is still there the next time you meet. Everything not held is new at each meeting.
+ */
+export const MERCHANT = { n: 3, price: 520, perTier: 50, hold: 0.25, reach: 3 };
 /** What a service costs a player who has bought it `times` before, on a floor of this tier. */
 export const servicePrice = (id: ServiceId, tier: number, times: number) => Math.round((SERVICES[id].base + SERVICES[id].perTier * tier) * (1 + SERVICE_RISE * times));
 /**
@@ -602,6 +605,8 @@ export interface Player {
   rollBuff: number;
   rollBuffAt: number;
   fastUntil: number;
+  /** What the travelling merchant has for this player: the piece, its price, what has been paid to hold it, and whether it is sold. */
+  wares: { item: Item; price: number; paid: number; sold: boolean }[];
   /** How many times each of a peddler's services has been bought on this run. */
   svc: Partial<Record<ServiceId, number>>;
   /** A pickaxe, and the ore mined with it and not yet sold. */
@@ -905,7 +910,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -1017,7 +1022,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, wares: [], svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1148,6 +1153,14 @@ export class World {
     // The very first shop of the run sells no gear: potions, keys and orbs only.
     p.stock = shop && this.floorNo > 1 ? shopStock(this.rng, p.cls, this.tier, shop.kind === "peddler") : [];
     this.tell(p.id, { k: "stock", list: p.stock });
+    // A merchant on this floor: what was held is still there, the rest is new.
+    if (this.floor.open?.merchant) {
+      const kept = p.wares.filter((w) => w.paid > 0 && !w.sold);
+      const slots = ["weapon", "offhand", "armour"] as const;
+      while (kept.length < MERCHANT.n) kept.push({ item: makeItem(this.rng, p.cls, slots[kept.length % 3], 3, this.tier), price: MERCHANT.price + MERCHANT.perTier * this.tier, paid: 0, sold: false });
+      p.wares = kept;
+    }
+    this.tell(p.id, { k: "wares", list: p.wares });
   }
 
   /** Tell a player's browser everything about their gear and waiting rewards (after joining or coming back). */
@@ -1589,6 +1602,26 @@ export class World {
     const shop = this.floor.shop;
     if (p && item.startsWith("shrine:")) return this.shrine(p, item.slice(7));
     if (p && item === "spin") return this.spin(p);
+    if (p && (item.startsWith("ware:") || item.startsWith("hold:"))) {
+      // The travelling merchant: buy a piece, or pay to have it kept for the next meeting.
+      const at = this.floor.open?.merchant, w = p.wares[+item.slice(5)];
+      if (p.state !== "alive" || !at || Math.hypot(p.x - at.x, p.y - at.y) > MERCHANT.reach || !w || w.sold) return;
+      const no = (text: string) => void this.tell(id, { k: "shop", ok: 0, text });
+      if (item.startsWith("hold:")) {
+        const fee = Math.round(w.price * MERCHANT.hold);
+        if (w.paid) return;
+        if (p.gold < fee) return no("Not enough gold.");
+        p.gold -= fee; w.paid = fee;
+      } else {
+        if (p.gold < w.price - w.paid) return no("Not enough gold.");
+        p.gold -= w.price - w.paid; w.sold = true;
+        this.wear(p, w.item);
+        this.recalc(p);
+      }
+      this.dirty = true;
+      this.tell(id, { k: "wares", list: p.wares });
+      return void this.tell(id, { k: "shop", ok: 1 });
+    }
     if (!p || p.state !== "alive" || !shop || Math.hypot(p.x - shop.x, p.y - shop.y) > 3) return;
     if (item.startsWith("gear:")) {
       const offer = p.stock[+item.slice(5)];
@@ -1606,16 +1639,14 @@ export class World {
       if (shop.kind !== "peddler" || !(sid in SERVICES)) return;
       const price = servicePrice(sid, this.tier, p.svc[sid] ?? 0), no = (text: string) => void this.tell(id, { k: "shop", ok: 0, text });
       if (p.gold < price) return no("Not enough gold.");
-      if (sid === "bless" && p.sigils.length + p.pending.filter((x) => x.what === "sigil").length >= SIGIL_MAX) return no("You already carry six Lesser Blessings.");
       if (sid === "temper" && !forgeCards(this.rng, p.cls, p.gear, this.tier).length) return no("Nothing you wear can be made better.");
-      if (sid === "reforge" && !reforgeCards(this.rng, p.cls, p.forges).length) return no("You have every reforge already.");
       p.gold -= price; p.svc[sid] = (p.svc[sid] ?? 0) + 1;
       if (sid === "restock") { p.stock = shopStock(this.rng, p.cls, this.tier, true); this.tell(id, { k: "stock", list: p.stock }); }
       else if (sid === "temper") {
         const cards = forgeCards(this.rng, p.cls, p.gear, this.tier);
         p.pending.push({ id: this.nextId++, what: "forge", cards, gold: 0, chest: 0 });
         this.tell(p.id, { k: "pending", list: p.pending, fresh: 1 });
-      } else this.grant(p, sid === "reforge" ? "forge" : sid === "bless" ? "sigil" : "mystery");
+      } else this.grant(p, "mystery");
       this.tell(id, { k: "svc", svc: p.svc });
       return void this.tell(id, { k: "shop", ok: 1 });
     }
@@ -4120,7 +4151,7 @@ export class World {
     this.liftFound = false; this.vaultDone = false;
     this.startHappenings();
     this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
-    const quiet = [f.shop, f.shrine, f.slots, f.quest, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.merchant ? { ...f.open.merchant, room: 0 } : null, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
       && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) >= OPEN.apartBy[f.open!.theme]);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
@@ -4233,7 +4264,7 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "merchant" ? f.open?.merchant : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
   }
@@ -4651,7 +4682,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -4676,7 +4707,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) };
+      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? [];
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

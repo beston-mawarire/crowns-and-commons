@@ -477,7 +477,7 @@ const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 /** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
 export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
 /** How far the special places of a floor keep from the way in, the way out and each other. */
-export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55, vein: 0.5, pools: 0.3 };
+export const PLACES = { fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55, vein: 0.5, pools: 0.3, merchant: 0.5 };
 /** Is this the last floor of its level, where the boss waits? */
 export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
 
@@ -639,6 +639,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
 
   // Veins of ore, and on some floors pools of acid or lava. Chosen last, so nothing above moves because of them.
+  const merchantAt = floorNo > 1 && r() < PLACES.merchant ? take(any()) : null;
   const veins: { x: number; y: number }[] = [];
   if (r() < PLACES.vein) for (let n = int(r, 1, 3); n > 0; n--) { const at = take(any()); if (at) veins.push({ x: at.x, y: at.y }); }
   const pools: { x: number; y: number; r: number }[] = [];
@@ -668,6 +669,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { AID, HAP, KNACK, LEAP, OPEN, World, TICK, servicePrice } from "../src/tower/sim";
+import { AID, HAP, KNACK, LEAP, OPEN, World, TICK, MERCHANT, servicePrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -802,21 +802,18 @@ describe("playing on an open floor", () => {
     gold = t.p.gold;
     for (let i = 0; i < 50; i++) { const e = t.any.spawnEnemy(t.any.foes.big, t.p.x + 3, t.p.y, 0); e.ev = true; t.any.killEnemy(e, t.p); }
     expect(t.p.gold).toBe(gold);
-    // The peddler's work.
+    // The peddler's work: no reforges or blessings there.
     const shop = t.w.floor.shop!;
     t.p.x = shop.x; t.p.y = shop.y; t.p.gold = 5000;
-    const first = servicePrice("reforge", t.w.tier, 0);
-    t.w.buy("p0", "svc:reforge");
-    expect(t.p.gold).toBe(5000 - first);
-    expect(t.p.pending.at(-1)!.cards.every((c: any) => c.kind === "reforge")).toBe(true);
-    expect(servicePrice("reforge", t.w.tier, 1)).toBe(Math.round(first * 1.5));
-    t.w.buy("p0", "svc:reforge");
-    expect(t.p.gold).toBe(5000 - first - Math.round(first * 1.5));
+    t.w.buy("p0", "svc:reforge"); t.w.buy("p0", "svc:bless");
+    expect(t.p.gold).toBe(5000);
+    const first = servicePrice("mystery", t.w.tier, 0);
+    t.w.buy("p0", "svc:mystery");
+    expect(t.p.gold).toBeGreaterThanOrEqual(5000 - first);
+    expect(servicePrice("mystery", t.w.tier, 1)).toBe(Math.round(first * 1.5));
     const stock = JSON.stringify(t.p.stock);
     t.w.buy("p0", "svc:restock");
     expect(JSON.stringify(t.p.stock)).not.toBe(stock);
-    t.w.buy("p0", "svc:bless");
-    expect(t.p.pending.at(-1)!.what).toBe("sigil");
     // Nothing is taken for work that cannot be done, or with too little gold.
     t.p.gear = {}; let had = t.p.gold;
     t.w.buy("p0", "svc:temper");
@@ -826,7 +823,49 @@ describe("playing on an open floor", () => {
     // Not at the gatekeeper's stall on floor 1.
     const one = climb(6, 1);
     one.p.x = one.w.floor.shop!.x; one.p.y = one.w.floor.shop!.y; one.p.gold = 5000;
-    one.w.buy("p0", "svc:reforge");
+    one.w.buy("p0", "svc:temper");
     expect(one.p.gold).toBe(5000);
+  });
+
+  it("the travelling merchant sells Legendary gear dear, and a piece paid to be held is there at the next meeting", () => {
+    expect(climb(1, 1).w.floor.open!.merchant).toBe(null);
+    let met = 0;
+    for (let seed = 1; seed <= 40 && met < 1; seed++) {
+      const t = climb(seed, 2), at = t.w.floor.open!.merchant;
+      if (!at) continue;
+      // The next floor with a merchant, for the second meeting.
+      let next = 0;
+      for (let n = 3; n <= 9 && !next; n++) if (climb(seed, n).w.floor.open!.merchant) next = n;
+      if (!next) continue;
+      met++;
+      expect(t.p.wares.length).toBe(MERCHANT.n);
+      for (const w of t.p.wares) { expect(w.item.rarity).toBe(3); expect(w.price).toBe(MERCHANT.price + MERCHANT.perTier * t.w.tier); }
+      // Too far away: nothing.
+      t.p.gold = 5000;
+      t.w.buy("p0", "ware:0");
+      expect(t.p.gold).toBe(5000);
+      t.p.x = at.x + 1; t.p.y = at.y;
+      const held = t.p.wares[1], fee = Math.round(held.price * MERCHANT.hold);
+      t.w.buy("p0", "hold:1");
+      expect(t.p.gold).toBe(5000 - fee); expect(held.paid).toBe(fee);
+      t.w.buy("p0", "hold:1");
+      expect(t.p.gold).toBe(5000 - fee);
+      // Buying one outright: worn at once.
+      const bought = t.p.wares[0];
+      t.w.buy("p0", "ware:0");
+      expect(t.p.gold).toBe(5000 - fee - bought.price);
+      expect(Object.values(t.p.gear).some((g: any) => g?.name === bought.item.name)).toBe(true);
+      // Through a save, and on to the next meeting: the held piece is there, the others are new, and the fee comes off.
+      const back = World.load(JSON.parse(JSON.stringify(t.w.save()))) as any;
+      back.dev("p0", "floor", String(next));
+      const q = back.players.get("p0"), again = back.floor.open.merchant;
+      expect(q.wares.length).toBe(MERCHANT.n);
+      expect(q.wares[0].item.name).toBe(held.item.name); expect(q.wares[0].paid).toBe(fee);
+      expect(q.wares.slice(1).every((w: any) => w.paid === 0 && !w.sold)).toBe(true);
+      q.x = again.x + 1; q.y = again.y; q.gold = 5000;
+      back.buy("p0", "ware:0");
+      expect(q.gold).toBe(5000 - (held.price - fee));
+    }
+    expect(met).toBe(1);
   });
 });
