@@ -507,3 +507,16 @@ describe("the Spell Charm", () => {
     t.p.x += 0.3; t.p.movedAt = t.w.time; t.step(8); expect(t.w.zones.some((z: any) => z.kind === "lava")).toBe(true);
   });
 });
+
+describe("the Ranger, 24 December", () => {
+  it("Swift Dash leaves the Ranger faster for two seconds; a trap that springs heals its Ranger, whether or not it kills", () => {
+    let t = one("ranger"); const speed = t.w.speedOf(t.p);
+    t.w.cast("p0", "backflip", 0, 0, 0, 0);
+    expect(t.w.speedOf(t.p)).toBeGreaterThan(speed * 1.2);
+    t.step(45); expect(t.w.speedOf(t.p)).toBeCloseTo(speed);
+    t = one("ranger"); t.p.maxHp = 1000; t.p.hp = 500;
+    const a = t.dummy(0, 0.8); a.state = "chase"; a.until = 0; a.idle = true;
+    t.w.cast("p0", "traps", 0, 0, 0, 0); t.step(14);
+    expect(a.hp).toBeGreaterThan(0); expect(t.p.hp).toBeGreaterThan(500);
+  });
+});

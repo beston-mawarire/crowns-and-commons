@@ -64,8 +64,8 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   resurrect: { name: "Resurrection", mana: 0, cd: 120, how: "press", text: "Heals the whole party to full, wherever they are. Revives a fallen friend, once per level. With nobody to revive: take half damage for 3 seconds." },
   shot: { name: "Bow", mana: 0, cd: 0.5, how: "press", text: "An arrow. Each arrow that lands gives 4 mana." },
   venom: { name: "Venom Arrow", mana: 35, cd: 5, how: "press", text: "Poisons and slows. Poison stacks." },
-  backflip: { name: "Swift Dash", mana: 28, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, and your next 3 arrows hit harder." },
-  traps: { name: "Spike Traps", mana: 40, cd: 9, how: "press", text: "Two traps. Enemies that step on one bleed, three times as fast while they move." },
+  backflip: { name: "Swift Dash", mana: 28, cd: 8, how: "press", leap: 5, text: "Flip backwards, leave caltrops that cripple, run faster for 2 seconds, and your next 3 arrows hit harder." },
+  traps: { name: "Spike Traps", mana: 40, cd: 9, how: "press", text: "Two traps. Enemies that step on one bleed, three times as fast while they move. Each trap that springs heals you a little." },
   focus: { name: "Focus Shot", mana: 65, cd: 45, how: "charge", text: "Hold to charge, release to fire. Goes through everything in its line." },
   icicle: { name: "Icicle", mana: 0, cd: 0.5, how: "press", text: "Chills. The fifth hit freezes. Each hit gives 4 mana." },
   flame: { name: "Flame Thrower", mana: 0, cd: 4, how: "hold", drain: 10, text: "Hold for a cone of fire. Enemies keep burning." },
@@ -388,11 +388,11 @@ const ARROW = { speed: 20, range: 10, r: 0.25 };
 /** Venom Arrow: 120% damage over 4 s as poison, up to 10 stacks, and a 15% slow. */
 const VENOM = { total: 1.2, time: 4, stacks: 10, slow: 0.85 };
 /** Swift Dash: caltrops for 4 s where you stood; the next 3 arrows deal +30%. */
-const BACKFLIP = { r: 1.6, dur: 4, bleed: 1.0, arrows: 3, bonus: 1.3 };
+const BACKFLIP = { fastSecs: 2, r: 1.6, dur: 4, bleed: 1.0, arrows: 3, bonus: 1.3 };
 /** Spike Traps: 2 per cast, 4 at most; armed after 0.5 s for 30 s; bleed 150% over 4 s. */
 /** Crippled: an enemy caught by a Ranger's trap or caltrops moves at `slow` of its speed for `secs` seconds. Bosses are not crippled. */
 export const CRIPPLE = { slow: 0.45, secs: 2 };
-const TRAPS = { each: 2, max: 4, arm: 0.5, life: 12, r: 0.8, bleed: 1.5 };
+const TRAPS = { leech: 0.15, each: 2, max: 4, arm: 0.5, life: 12, r: 0.8, bleed: 1.5 };
 /** Bleed lasts 4 s and is tripled while the victim moves or attacks. */
 const BLEED = { time: 4, active: 3 };
 /** Focus Shot: 400% uncharged to 900% fully charged (1.5 s), through everything. */
@@ -2638,6 +2638,8 @@ export class World {
       case "backflip": {
         this.spend(p, k); say();
         this.allowLeap(p, leapOf(k, p.forks), 0.25);
+        // A burst of speed after the dash.
+        p.fastUntil = Math.max(p.fastUntil, this.time + BACKFLIP.fastSecs);
         // Parting Gift: a fan of arrows as you go.
         if (p.powers.has("partingGift")) for (let i = 0; i < POWER.partingGift.n; i++) this.fire(p, "shot", aim + (i - (POWER.partingGift.n - 1) / 2) * POWER.partingGift.fan, ARROW.speed, ARROW.range, ARROW.r, c.power * A * POWER.partingGift.dmg, false, 0);
         if (fork !== "sharp") {
@@ -4917,7 +4919,11 @@ export class World {
       const hard = this.A(owner) * (1 + RANK.power * (owner.ranks.traps ?? 0)) * (t.weak ?? 1);
       if (t.frost) this.freezeNow(e);
       else { this.bleed(e, (CLASSES[owner.cls].power * TRAPS.bleed * hard) / BLEED.time, owner); this.cripple(e); }
+      // A trap gives its Ranger back a share of the hurt it does when it springs.
+      const was = e.hp;
       this.hitEnemy(e, CLASSES[owner.cls].power * 0.5 * hard, owner, t.frost ? 5 : 3);
+      // The hit it lands, and the bleed it starts (a Frost Trap has no bleed).
+      this.heal(owner, (Math.max(0, was - Math.max(0, e.hp)) + (t.frost ? 0 : CLASSES[owner.cls].power * TRAPS.bleed * hard)) * TRAPS.leech, owner);
       if (owner.powers.has("mineTraps")) {
         // Powder Kegs: the trap goes up.
         for (const o of this.nearest(t.x, t.y, POWER.mineTraps.r, 99)) { this.burn(o, owner); this.hitEnemy(o, CLASSES[owner.cls].power * POWER.mineTraps.dmg * hard, owner, 4); }
