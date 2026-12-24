@@ -118,6 +118,7 @@ export type PowerId =
   | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
   | "star" | "satellites" | "afterimage" | "spite" | "deathbloom" | "dice" | "mindOverMatter" | "timeLoop" | "stormcoat" | "spendthrift" | "haloSmite" | "faultline" | "avatarStorm" | "mendBurst" | "cometPalm" | "bell" | "spiritLink" | "arrowRain" | "mineTraps" | "ballista" | "partingGift" | "frozenOrbit" | "stormstep" | "spellthirst"
   | "rimewalker" | "lightningRod" | "attunedStaff" | "trapBoots" | "venomCaltrops" | "herbalist" | "thunderShield" | "tauntAegis" | "twinSmite" | "oathShield" | "sanctPull" | "echoMend" | "palmLine"
+  | "twinFangs" | "fester" | "echoBash" | "breakBash" | "lastLight" | "twinSanct" | "bellows" | "emberheart"
   | "singularity" | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
   | "tauntingOath" | "twinPurge" | "purgeBlast" | "rebound" | "harmony" | "smiteMark" | "homing" | "turret" | "aegisReflect" | "blinkSwap" | "orbit" | "chi" | "pogo" | "dualCast" | "zapAllies";
 
@@ -134,6 +135,9 @@ export const TAGS: Record<TagId, { stat: StatId; two: number; three: number }> =
 };
 /** The numbers behind the powers, so the fight and the cards agree. */
 export const POWER = {
+  // Those for the second attack.
+  twinFangs: { angle: 0.6, speed: 0.8, range: 1.3, share: 0.5 }, fester: { r: 2.5 }, echoBash: { wait: 0.35, r: 2.8, dmg: 0.7, stun: 0.3 }, breakBash: { r: 2.8, half: 1, secs: 5 },
+  lastLight: { dmg: 2.5, heal: 0.1 }, twinSanct: { reach: 8, size: 0.6 }, bellows: { per: 0.15, most: 0.9 }, emberheart: 0.1,
   // Those that change the abilities in between.
   rimewalker: 3, lightningRod: { every: 1, dmg: 1.5, stun: 0.3 }, attunedStaff: 1.25, trapBoots: 4, herbalist: { heal: 0.2, beats: 5 },
   thunderShield: { reach: 6, width: 0.9, dmg: 1.2 }, tauntAegis: { reach: 8, secs: 3 }, twinSmite: { wait: 0.5, dmg: 0.6 }, oathShield: 0.25,
@@ -358,6 +362,15 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "hallowedground", name: "Hallowed Ground", slot: "armour", tag: "Holy", cls: ["monk"], power: "sanctPull", text: "Each pulse of Sanctuary drags the enemies in it toward its middle" },
   { id: "echoingmend", name: "Echoing Mend", slot: "offhand", tag: "Holy", cls: ["monk"], power: "echoMend", text: "Mend heals again 2 seconds later, for half as much" },
   { id: "galepalm", name: "Palm of the Gale", slot: "weapon", tag: "Storm", cls: ["monk"], power: "palmLine", text: "Cleansing Palm strikes every enemy along the dash, not only where it lands" },
+  // For the second attack of each class (the right mouse button).
+  { id: "twinfangs", name: "Twin Fangs", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "twinFangs", text: "A Venom Arrow lets fly two more that seek out enemies and poison for half as much" },
+  { id: "festerbow", name: "Festering Bow", slot: "weapon", tag: "Venom", cls: ["ranger"], power: "fester", text: "A Venom Arrow that hits a poisoned enemy bursts it: all the poison left in it at once, on everything near" },
+  { id: "echoguard", name: "Echo Guard", slot: "armour", tag: "Iron", cls: ["crusader"], power: "echoBash", text: "Shield Bash strikes again a moment later, all the way round you" },
+  { id: "shieldbreaker", name: "Shieldbreaker", slot: "weapon", tag: "Iron", cls: ["crusader"], power: "breakBash", text: "Enemies struck by Shield Bash take 25% more damage from everything for 5 seconds" },
+  { id: "bloomstaff", name: "Staff of Last Light", slot: "weapon", tag: "Holy", cls: ["monk"], power: "lastLight", text: "When a Sanctuary ends it bursts: enemies in it are struck hard and friends in it healed 10%" },
+  { id: "twincircles", name: "Twin Circles", slot: "offhand", tag: "Holy", cls: ["monk"], power: "twinSanct", text: "A second, smaller Sanctuary is laid at your cursor" },
+  { id: "bellows", name: "The Bellows", slot: "offhand", tag: "Ember", cls: ["wizard"], power: "bellows", text: "The longer you hold Flame Thrower, the hotter it burns: up to 90% more" },
+  { id: "emberheart", name: "Emberheart", slot: "armour", tag: "Ember", cls: ["wizard"], power: "emberheart", text: "Flame Thrower heals you for a tenth of the damage it does" },
 ];
 
 export interface Item {
@@ -473,7 +486,7 @@ export function legendLevel(id: string): number {
 /** The Legendaries added in December 2026: each bends a basic attack or an ability, and all of them turn up from the first level. */
 export const WILD_DECEMBER = ["starforged", "orrery", "afterimage", "spitecoat", "deathbloom", "loadeddice", "mindovermatter", "hourglass2", "stormcoat", "spendthrift", "halo", "faultline", "wrathmadeflesh", "font", "cometsandals", "bellringer", "spiritlink", "quiverofstorms", "powderkegs", "ballista", "partinggift", "frozenorbit", "stormstep", "spellthirst"];
 /** More Legendaries of December 2026: each changes one of a class's abilities other than its basic attack and its ultimate. From the first level. */
-export const WILD_ABILITY = ["rimewalker", "lightningrod", "attunedstaff", "trapperboots", "caltroppouch", "herbalistflask", "thundershield", "bulwarkbanner", "twinhammer", "oathshield", "hallowedground", "echoingmend", "galepalm"];
+export const WILD_ABILITY = ["rimewalker", "lightningrod", "attunedstaff", "trapperboots", "caltroppouch", "herbalistflask", "thundershield", "bulwarkbanner", "twinhammer", "oathshield", "hallowedground", "echoingmend", "galepalm", "twinfangs", "festerbow", "echoguard", "shieldbreaker", "bloomstaff", "twincircles", "bellows", "emberheart"];
 /** The tag of a piece of gear, if it is a Legendary. */
 export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
 /** What each worn Legendary adds by its kind: one line apiece. (Once these were set bonuses that needed matching pieces.) */

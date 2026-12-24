@@ -541,9 +541,9 @@ describe("the Ranger, 24 December", () => {
 
 describe("Legendaries for the abilities in between", () => {
   const withPower = (cls: Cls, power: string) => { const t = one(cls); t.p.powers.add(power); return t; };
-  it("there are thirteen, at least three for every class, from the first level", () => {
-    expect(WILD_ABILITY.length).toBe(13);
-    for (const cls of CLASS_IDS) expect(WILD_ABILITY.filter((id) => LEGENDS.find((x) => x.id === id)!.cls!.includes(cls)).length).toBeGreaterThanOrEqual(3);
+  it("there are twenty-one, at least five for every class, from the first level", () => {
+    expect(WILD_ABILITY.length).toBe(21);
+    for (const cls of CLASS_IDS) expect(WILD_ABILITY.filter((id) => LEGENDS.find((x) => x.id === id)!.cls!.includes(cls)).length).toBeGreaterThanOrEqual(5);
     for (const id of WILD_ABILITY) expect(legendLevel(id)).toBe(1);
   });
 
@@ -571,5 +571,35 @@ describe("Legendaries for the abilities in between", () => {
     t.w.cast("p0", "attune", 0, t.p.x, t.p.y, 0); expect(t.w.A(t.p) / before).toBeCloseTo(1.25);
     t = withPower("ranger", "venomCaltrops"); const a = t.dummy(0.5);
     t.w.cast("p0", "backflip", 0, 0, 0, 0); t.step(20); expect(a.st.poison.length).toBeGreaterThan(0);
+  });
+
+  it("for the second attack: Twin Fangs looses two seeking arrows with half the poison; a Festering Bow bursts the poisoned; Echo Guard bashes twice; Shieldbreaker weakens", () => {
+    let t = withPower("ranger", "twinFangs"); let a = t.dummy(5, 3);
+    t.w.cast("p0", "venom", 0, t.p.x + 8, t.p.y, 0);
+    const fangs = t.w.shots.filter((s: any) => s.weak);
+    expect(t.w.shots.length).toBe(3); expect(fangs.length).toBe(2); expect(fangs.every((s: any) => s.home && s.weak === 0.5)).toBe(true);
+    t.step(30); expect(a.st.poison.length).toBe(1);
+    const full = one("ranger"); const b0 = full.dummy(5); full.w.cast("p0", "venom", 0, b0.x, b0.y, 0); full.step(10);
+    expect(a.st.poison[0].dps / b0.st.poison[0].dps).toBeCloseTo(0.5);
+    t = withPower("ranger", "fester"); a = t.dummy(5); const near = t.dummy(6, 1.5);
+    t.w.cast("p0", "venom", 0, a.x, a.y, 0); t.step(10); const before = t.lost(near); expect(before).toBe(0);
+    t.p.ready = {}; t.w.cast("p0", "venom", 0, a.x, a.y, 0); t.step(10);
+    expect(t.lost(near)).toBeGreaterThan(0); expect(a.st.poison.length).toBe(1);
+    t = withPower("crusader", "echoBash"); a = t.dummy(-2);
+    t.w.cast("p0", "bash", 0, t.p.x + 2, t.p.y, 0); expect(t.lost(a)).toBe(0); t.step(10); expect(t.lost(a)).toBeGreaterThan(0);
+    t = withPower("crusader", "breakBash"); a = t.dummy(2);
+    t.w.cast("p0", "bash", 0, a.x, a.y, 0); expect(a.exposedUntil).toBeGreaterThan(t.w.time + 4);
+  });
+
+  it("for the second attack: a Staff of Last Light bursts at the end; Twin Circles lays a second Sanctuary; the Bellows grow hotter; Emberheart heals", () => {
+    let t = withPower("monk", "lastLight"); let a = t.dummy(2); t.w.cast("p0", "sanctuary", 0, 0, 0, 0); t.step(120); const withBurst = t.lost(a);
+    t = one("monk"); a = t.dummy(2); t.w.cast("p0", "sanctuary", 0, 0, 0, 0); t.step(120); expect(withBurst).toBeGreaterThan(t.lost(a) * 1.5);
+    t = withPower("monk", "twinSanct"); a = t.dummy(6); t.w.cast("p0", "sanctuary", 0, a.x, a.y, 0);
+    expect(t.w.zones.filter((z: any) => z.kind === "sanctuary").length).toBe(2); t.step(40); expect(t.lost(a)).toBeGreaterThan(0);
+    const burn = (power?: string) => { const x = power ? withPower("wizard", power) : one("wizard"); const d = x.dummy(3); x.p.aim = 0; x.p.mana = 1e4; x.w.channel("p0", "flame", true); x.step(20); const early = x.lost(d); x.step(100); return { early, late: x.lost(d) - early, p: x.p }; };
+    const plain = burn(), hot = burn("bellows");
+    expect(hot.late / plain.late).toBeGreaterThan(1.25); expect(hot.early / plain.early).toBeLessThan(1.2);
+    t = withPower("wizard", "emberheart"); t.p.maxHp = 1000; t.p.hp = 500; t.dummy(3); t.p.aim = 0; t.w.channel("p0", "flame", true); t.step(40);
+    expect(t.p.hp).toBeGreaterThan(500);
   });
 });

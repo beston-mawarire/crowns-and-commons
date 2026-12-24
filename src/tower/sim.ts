@@ -900,6 +900,8 @@ export interface Player {
   starHits?: number; faultHits?: number; haloUntil?: number; haloNext?: number; haloDmg?: number; satNext?: number; satTold?: number; iceRing?: number; iceDmg?: number; iceNext?: number; stormNext?: number;
   /** Staff of Communion: abilities hit harder until this time. Trapper's Boots: metres walked since the last trap. Lightning Rod: when the next bolt falls. */
   empowerUntil?: number; walked?: number; rodNext?: number;
+  /** The Bellows: when Flame Thrower last burned, and since when it has burned without a break. */
+  flameTick?: number; flameSince?: number;
   /** Wears a Spell Charm, and which of its five ways is chosen. */
   charm?: boolean; charmPick?: string;
   /** The charm's clocks: a Fire Spirit, a Pilgrim's Path, a Mending Staff, a Titan's Blessing, drawing a Focus Shot. */
@@ -1096,6 +1098,8 @@ interface Projectile {
   id: number; kind: "shot" | "venom" | "icicle" | "focus" | "wave" | "shield"; owner: string; x: number; y: number; vx: number; vy: number; left: number; r: number; dmg: number; hit: Set<number>;
   /** Bursting reforges on it (see REFORGES.burst). */
   burst?: number;
+  /** A lesser venom arrow (Twin Fangs): its poison is this share of the usual. */
+  weak?: number;
   /** How many more enemies it goes through, walls it bounces off and enemies it jumps to; whether it still splits or flies back. */
   pierce: number; bounce: number; chain: number; split: boolean; ret: boolean;
   /** The cast it came from, so one cast never has too many projectiles alive. */
@@ -2207,6 +2211,15 @@ export class World {
     };
 
     // Legendaries that add to an ability whatever else it does.
+    if (k === "bash" && (p.powers.has("breakBash") || p.powers.has("echoBash"))) {
+      const again = (c.power * BASH.weapon + this.armourOf(p) * BASH.armour) * A * POWER.echoBash.dmg;
+      if (p.powers.has("breakBash")) for (const e of this.nearest(p.x, p.y, POWER.breakBash.r, 99)) if (angDiff(Math.atan2(e.y - p.y, e.x - p.x), aim) <= POWER.breakBash.half) e.exposedUntil = Math.max(e.exposedUntil ?? 0, this.time + POWER.breakBash.secs);
+      if (p.powers.has("echoBash")) this.timers.push({ at: this.time + POWER.echoBash.wait, run: () => {
+        if (p.state !== "alive") return;
+        for (const e of this.nearest(p.x, p.y, POWER.echoBash.r, 99)) { this.stun(e, POWER.echoBash.stun); this.hitEnemy(e, again, p, 7); }
+        this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: POWER.echoBash.r, c: 1 });
+      } });
+    }
     if (k === "bash" && p.powers.has("thunderShield")) this.lineStrike(p, aim, POWER.thunderShield.reach, POWER.thunderShield.width, c.power * POWER.thunderShield.dmg * A, 6, "190, 160, 255");
     if (k === "aegis" && p.powers.has("tauntAegis")) for (const e of this.nearest(p.x, p.y, POWER.tauntAegis.reach, 99)) { e.taunt = p.id; e.tauntUntil = this.time + POWER.tauntAegis.secs; }
     if (k === "palm" && p.powers.has("palmLine")) this.lineStrike(p, aim, leapOf(k, p.forks), 1, c.power * PALM.dmg * A * POWER.palmLine, 0, "123, 224, 138");
@@ -2464,6 +2477,18 @@ export class World {
         z.root = p.powers.has("thorns");
         z.next = this.time + 1; z.left = pulses; z.dmg = (p.powers.has("scorch") ? POWER.scorch : c.power * SANCTUARY.dmg) * A;
         if (p.powers.has("sanctPull")) z.pullIn = true;
+        if (p.powers.has("lastLight")) this.timers.push({ at: z.until - 0.05, run: () => {
+          // Staff of Last Light: it goes out with a burst.
+          this.blast(p, z.x, z.y, z.r, c.power * POWER.lastLight.dmg * A, 1);
+          for (const o of this.players.values()) if (o.state === "alive" && Math.hypot(o.x - z.x, o.y - z.y) <= z.r) this.heal(o, o.maxHp * POWER.lastLight.heal, p);
+        } });
+        if (p.powers.has("twinSanct")) {
+          // Twin Circles: a smaller one at the cursor, in every way like the first.
+          const T = POWER.twinSanct, far = Math.hypot(tx - p.x, ty - p.y), cut = far > T.reach ? T.reach / far : 1;
+          const z2 = this.addZone("sanctuary", p.x + (tx - p.x) * cut, p.y + (ty - p.y) * cut, z.r * T.size, z.until - this.time, p);
+          z2.next = z.next; z2.left = z.left; z2.dmg = z.dmg; z2.root = z.root; z2.pullIn = z.pullIn;
+          this.timers.push({ at: this.time, run: () => { z2.healTimes = z.healTimes; z2.ward = z.ward; z2.times = z.times; z2.left = z.left; z2.next = z.next; if (z.dmg === 0) z2.dmg = 0; } });
+        }
         if (fork === "fire") z.healTimes = FORK.holyFireHeal;
         if (fork === "ward") { z.dmg = 0; z.ward = FORK.ward; }
         // Bloom: every pulse at once, and nothing left on the ground.
@@ -2639,6 +2664,11 @@ export class World {
             this.events.push({ k: "burst", x: round2(x), y: round2(y), r: N.r, c: 2 });
           } });
           return;
+        }
+        if (k === "venom" && p.powers.has("twinFangs")) for (const side of [-1, 1]) {
+          // Twin Fangs: two lesser arrows that seek.
+          const T = POWER.twinFangs, id2 = this.fire(p, k, aim + side * T.angle, ARROW.speed * T.speed, ARROW.range * T.range, ARROW.r, dmg * T.share, false, 0);
+          const fang = this.shots.find((x) => x.cast === id2); if (fang) { fang.home = true; fang.weak = T.share; }
         }
         if (k === "shot" && p.powers.has("ballista") && !art) {
           // The Ballista: one great slow bolt that stops for nothing.
@@ -3092,7 +3122,12 @@ export class World {
     const c = CLASSES[by.cls];
     if (s.kind === "venom") {
       const path = by.forks.venom, most = by.powers.has("venomStacks") ? POWER.venomStacks : VENOM.stacks;
-      const dps = (c.power * VENOM.total * this.A(by) * (1 + RANK.power * (by.ranks.venom ?? 0)) * (path === "weak" ? FORK.weakVenom.poison : path === "deep" ? FORK.deepVenom : 1)) / VENOM.time;
+      const dps = (c.power * VENOM.total * this.A(by) * (1 + RANK.power * (by.ranks.venom ?? 0)) * (path === "weak" ? FORK.weakVenom.poison : path === "deep" ? FORK.deepVenom : 1) * (s.weak ?? 1)) / VENOM.time;
+      // Festering Bow: an enemy already poisoned bursts with all the poison left in it.
+      if (by.powers.has("fester") && !s.weak) {
+        const left = e.st.poison.reduce((n, q) => n + q.dps * Math.max(0, q.until - this.time), 0);
+        if (left > 0) { e.st.poison = []; for (const o of [e, ...this.nearest(e.x, e.y, POWER.fester.r, 99, (x) => x === e)]) this.hitEnemy(o, left, by, 2, true); this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: POWER.fester.r, c: 2 }); }
+      }
       // Venom Cloud: the same poison on everything close to where it lands.
       const all = path === "cloud" ? [e, ...this.nearest(e.x, e.y, FORK.cloud, 99, (x) => x === e)] : [e];
       for (const o of all) { o.st.poison.push({ dps, until: this.time + VENOM.time * this.D(by) }); if (o.st.poison.length > most) o.st.poison.shift(); o.st.by = by.id; }
@@ -3700,6 +3735,10 @@ export class World {
     } else if (ch.k === "flame") {
       if (this.time < ch.next) return;
       ch.next += 1 / TICKS_PER_SEC;
+      // The Bellows: hotter the longer it is held without a break.
+      if (this.time - (p.flameTick ?? -9) > 0.3) p.flameSince = this.time;
+      p.flameTick = this.time;
+      const hotter = p.powers.has("bellows") ? 1 + Math.min(POWER.bellows.most, POWER.bellows.per * (this.time - (p.flameSince ?? this.time))) : 1;
       const jet = p.powers.has("dragonBreath"), wide = p.forks.flame === "wide";
       const reach = FLAME.range * this.W(p) * (jet ? POWER.dragonBreath.range : 1) * (wide ? FORK.wideFlame.range : 1), half = FLAME.half * (jet ? POWER.dragonBreath.half : 1) * (wide ? FORK.wideFlame.half : 1);
       // Warming Flame: friends in the cone are healed.
@@ -3712,7 +3751,9 @@ export class World {
         const frozen = this.time < e.st.frozenUntil;
         // Frostfire chills on every other lick of flame.
         if (p.powers.has("frostfire") && Math.round((this.time - ch.since) * TICKS_PER_SEC) % 2 === 0) this.chill(e);
-        this.hitEnemy(e, (FLAME.dps / TICKS_PER_SEC) * this.A(p) * (1 + RANK.power * (p.ranks.flame ?? 0)) * strength * (frozen && p.powers.has("meltdown") ? POWER.meltdown : 1), p, 4, true);
+        const heat = (FLAME.dps / TICKS_PER_SEC) * this.A(p) * (1 + RANK.power * (p.ranks.flame ?? 0)) * strength * (frozen && p.powers.has("meltdown") ? POWER.meltdown : 1) * hotter;
+        this.hitEnemy(e, heat, p, 4, true);
+        if (p.powers.has("emberheart")) this.trickle(p, heat * POWER.emberheart);
       }
     }
   }
