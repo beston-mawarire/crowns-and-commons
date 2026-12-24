@@ -1154,6 +1154,19 @@ const PIX: Record<string, { rows: string[]; ink: Record<string, string> }> = {
     "..oLLMMMMMMDDo..", "...oLMMMMMDDo...", "....oLMMMMDo....", ".....oMMMDo.....", "......oMDo......", ".......oo.......", "................", "................",
   ] },
 };
+// The pickaxe, a crate of new stock, and a lump of ore.
+PIX.pick = { ink: { o: "#2b1d3a", S: "#9fa3bb", L: "#e6e6f2", H: "#a8642a" }, rows: [
+    "................", "....ooooooo.....", "...oLLLSSSSo....", "..oLSSoooSSSo...", "..oSo...oHSSo...", "...o...oHHoSSo..", "......oHHo.oSo..", ".....oHHo..oSo..",
+    "....oHHo....o...", "...oHHo.........", "..oHHo..........", ".oHHo...........", ".oHo............", "..o.............", "................", "................",
+  ] };
+PIX.crate = { ink: { o: "#3a2412", B: "#c98a45", L: "#e8b878", D: "#8a5524" }, rows: [
+    "................", ".oooooooooooooo.", ".oLLLLLLLLLLLLo.", ".oBooooooooooBo.", ".oBoDBBBBBBDoBo.", ".oBoBDBBBBDBoBo.", ".oBoBBDBBDBBoBo.", ".oBoBBBDDBBBoBo.",
+    ".oBoBBBDDBBBoBo.", ".oBoBBDBBDBBoBo.", ".oBoBDBBBBDBoBo.", ".oBoDBBBBBBDoBo.", ".oBooooooooooBo.", ".oBBBBBBBBBBBBo.", ".oooooooooooooo.", "................",
+  ] };
+PIX.ore = { ink: { o: "#2b1d3a", G: "#8d8577", D: "#5f584e", C: "#3aa0e6", c: "#3aa0e6", W: "#d6f0ff" }, rows: [
+    "................", "................", "......oooo......", "....ooGGGGoo....", "...oGGCGGGGGo...", "..oGGCWGGGcGGo..", "..oGGCGGGcWGGo..", ".oGGGGGGGGcGGGo.",
+    ".oGDGGCGGGGGGDo.", ".oGDGCWGGGGGDDo.", ".oDDGGCGGGDDDDo.", "..oDDDDDDDDDDo..", "...oooooooooo...", "................", "................", "................",
+  ] };
 const pixUrl = new Map<string, string>();
 /** The picture as a small square of page, `size` pixels wide. */
 function pixHtml(id: string, size: number): string {
@@ -1223,7 +1236,7 @@ function renderShop() {
         const fee = Math.round(w.price * MERCHANT.hold), owe = w.price - w.paid;
         return `<div class="ware"><button class="btn buy gearbuy" data-item="ware:${i}" ${w.sold || you.gold < owe ? "disabled" : ""}><span class="lootcard r${w.item.rarity}">${itemCard(w.item, true)}</span><em>${w.sold ? "Sold" : owe}</em></button>` +
           (w.sold ? "" : w.paid ? `<small class="held">Held for you. ${w.paid} gold paid, ${owe} to go.</small>` : `<button class="btn buy hold" data-item="hold:${i}" ${you.gold < fee ? "disabled" : ""}>Hold it for me: ${fee} gold now, off the price later</button>`) + `</div>`;
-      }).join("") + (() => { const price = rerollPrice(S.tier, (you as any).rr ?? 0); return `<button class="btn buy" data-item="wares:new" ${you.gold < price ? "disabled" : ""}><span class="flask blue"></span><span><b>Show me other wares</b><small>Three new pieces. What is held for you stays.</small></span><em>${price}</em></button>`; })() +
+      }).join("") + (() => { const price = rerollPrice(S.tier, (you as any).rr ?? 0); return `<button class="btn buy" data-item="wares:new" ${you.gold < price ? "disabled" : ""}>${pixHtml("crate", 48)}<span><b>Show me other wares</b><small>Three new pieces. What is held for you stays.</small></span><em>${price}</em></button>`; })() +
       `<p class="note">What is not held will be gone when you next meet. Walk away or press F to close.</p>`;
     if (html === shopHtml) return;
     $("#shop").innerHTML = shopHtml = html;
@@ -1254,10 +1267,10 @@ function renderShop() {
     }).join("") +
     (shop.kind === "peddler" ? "" + (Object.keys(SERVICES) as ServiceId[]).map((id) => {
       const price = servicePrice(id, S.tier, (you as any).svc?.[id] ?? 0);
-      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask blue"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
+      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}>${pixHtml("crate", 48)}<span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
     }).join("") : "") +
-    (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}><span class="flask yellow"></span><span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
-    (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore"><span class="flask blue"></span><span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
+    (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}>${pixHtml("pick", 48)}<span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
+    (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore">${pixHtml("ore", 48)}<span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
     S.stock.map((o, i) => `<button class="btn buy gearbuy" data-item="gear:${i}" ${o.sold || you.gold < o.price ? "disabled" : ""}><span class="lootcard r${o.item.rarity}">${itemCard(o.item, true)}</span><em>${o.sold ? "Sold" : o.price}</em></button>`).join("") +
     `<p class="note">Walk away or press F to close.</p>`;
   if (html === shopHtml) return;
