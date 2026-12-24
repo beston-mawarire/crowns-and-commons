@@ -144,6 +144,32 @@ export function synth(kind: "blink" | "boom" | "frost", volume = 0.5) {
 }
 
 /**
+ * The party levels up: a short trumpet call. Three quick rising notes and a long high one held with a little shake,
+ * each note two bright reeds a hair apart through a filter that opens as it sounds, with a third below for body.
+ */
+export function levelUp(volume = 0.32) {
+  if (!ctx || muted) return;
+  const c = ctx, t0 = c.currentTime + 0.03, v = volume * loud.sound;
+  // G4, C5, E5, then G5 held: semitones above G4, when each starts, and how long it sounds.
+  const call: [number, number, number][] = [[0, 0, 0.13], [5, 0.13, 0.13], [9, 0.26, 0.13], [12, 0.39, 0.75]];
+  for (const [semi, at, len] of call) {
+    const start = t0 + at, hz = 392 * Math.pow(2, semi / 12), last = len > 0.3;
+    const filter = c.createBiquadFilter(), gain = c.createGain();
+    filter.type = "lowpass"; filter.Q.value = 2.5;
+    filter.frequency.setValueAtTime(700, start); filter.frequency.linearRampToValueAtTime(3600, start + 0.05); filter.frequency.linearRampToValueAtTime(last ? 2200 : 2600, start + len);
+    gain.gain.setValueAtTime(0.0001, start); gain.gain.linearRampToValueAtTime(v, start + 0.025);
+    gain.gain.setValueAtTime(v, start + len * (last ? 0.6 : 0.8)); gain.gain.exponentialRampToValueAtTime(0.001, start + len + 0.06);
+    for (const [mult, detune, share] of [[1, -5, 1], [1, 6, 0.8], [0.5, 0, 0.35], [last ? 1.26 : 1, 0, last ? 0.5 : 0]] as const) {
+      if (!share) continue;
+      const osc = c.createOscillator(), part = c.createGain();
+      osc.type = "sawtooth"; osc.frequency.value = hz * mult; osc.detune.value = detune; part.gain.value = share;
+      if (last) { const shake = c.createOscillator(), depth = c.createGain(); shake.frequency.value = 5.5; depth.gain.setValueAtTime(0, start); depth.gain.linearRampToValueAtTime(hz * 0.008, start + 0.3); shake.connect(depth).connect(osc.frequency); shake.start(start); shake.stop(start + len + 0.1); }
+      osc.connect(part).connect(filter); osc.start(start); osc.stop(start + len + 0.1);
+    }
+    filter.connect(gain).connect(c.destination);
+  }
+}
+/**
  * The fanfare for finding a Legendary: a bell and a rising run of notes ending on a held chord.
  * A Mythic's is lower, longer and has one more step.
  */
