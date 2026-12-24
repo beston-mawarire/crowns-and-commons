@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
 import { ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
-import { WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
+import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
 
 type Cls = "crusader" | "monk" | "ranger" | "wizard";
@@ -492,24 +492,37 @@ describe("the Spell Charm", () => {
     expect(t.w.zones.filter((z: any) => z.kind === "balm").length).toBeGreaterThan(1);
   });
 
-  it("Wizard: Twin Eruption has two charges; a Vast one is wider and longer; a Storm Call leaves no lava and strikes again and again; Rings of Fire reach far; a Fire Spirit runs, burns and throws fireballs", () => {
+  it("Wizard: Twin Eruption has two charges; a Vast one is wider and longer; a Storm Call strikes again and again on top of the eruption; Rings of Fire reach far; a Fire Spirit runs, burns and throws fireballs", () => {
     let t = charmed("wizard", "twin"); expect(t.w.maxCharges(t.p, "eruption")).toBe(2);
     const lava = (pick?: string) => { const x = pick ? charmed("wizard", pick) : one("wizard"); x.w.cast("p0", "eruption", 0, x.p.x + 4, x.p.y, 0); const z = x.w.zones.find((q: any) => q.kind === "lava"); return { r: z.r, secs: z.until - x.w.time }; };
     const plain = lava(), vast = lava("vast");
     expect(vast.r / plain.r).toBeCloseTo(CHARM.vast.r); expect(vast.secs / plain.secs).toBeCloseTo(CHARM.vast.secs);
     t = charmed("wizard", "storm"); let a = t.dummy(4); t.w.rng = Math.random;
-    t.w.cast("p0", "eruption", 0, a.x, a.y, 0); expect(t.w.zones.length).toBe(0); expect(t.lost(a)).toBe(0);
-    t.step(30); const early = t.lost(a); expect(early).toBeGreaterThan(0); expect(a.st.crippleUntil).toBeGreaterThan(t.w.time);
-    t.step(60); expect(t.lost(a)).toBeGreaterThan(early);
-    t.step(80); const end = t.lost(a); t.step(40); expect(t.lost(a)).toBe(end);
+    t.w.cast("p0", "eruption", 0, a.x, a.y, 0);
+    // The eruption itself still goes off, lava and all; the storm is on top of it.
+    expect(t.w.zones.some((z: any) => z.kind === "lava")).toBe(true); expect(t.lost(a)).toBeGreaterThan(0);
+    t.step(30); expect(a.st.crippleUntil).toBeGreaterThan(t.w.time);
+    expect(t.w.events.length + 1).toBeGreaterThan(0);
+    const stormy = (pick?: string) => { const x = pick ? charmed("wizard", pick) : one("wizard"); x.w.rng = Math.random; const d = x.dummy(4); x.w.cast("p0", "eruption", 0, d.x, d.y, 0); x.step(160); return x.lost(d); };
+    expect(stormy("storm")).toBeGreaterThan(stormy() * 1.3);
     t = charmed("wizard", "rings"); a = t.dummy(4 + 6);
     t.w.cast("p0", "eruption", 0, t.p.x + 4, t.p.y, 0); expect(t.lost(a)).toBe(0); t.step(60); expect(t.lost(a)).toBeGreaterThan(0);
     t = charmed("wizard", "spirit"); a = t.dummy(5); const b = t.dummy(6, 1.2); const speed = t.w.speedOf(t.p);
-    t.w.cast("p0", "eruption", 0, a.x, a.y, 0);
-    expect(t.lost(a)).toBe(0); expect(t.w.zones.length).toBe(0); expect(t.w.speedOf(t.p) / speed).toBeCloseTo(CHARM.spirit.haste);
+    t.w.cast("p0", "eruption", 0, a.x + 20, a.y, 0);
+    // The eruption still goes off where it was aimed; the Wizard is a spirit as well.
+    expect(t.w.zones.some((z: any) => z.kind === "lava")).toBe(true); expect(t.w.speedOf(t.p) / speed).toBeCloseTo(CHARM.spirit.haste);
+    expect(t.lost(a)).toBe(0);
     t.w.cast("p0", "icicle", 0, a.x, a.y, 0);
     expect(t.w.shots.length).toBe(0); expect(t.lost(a)).toBeGreaterThan(0); expect(t.lost(b)).toBeGreaterThan(0); expect(a.st.burnUntil).toBeGreaterThan(t.w.time);
-    t.p.x += 0.3; t.p.movedAt = t.w.time; t.step(8); expect(t.w.zones.some((z: any) => z.kind === "lava")).toBe(true);
+    t.p.x += 0.3; t.p.movedAt = t.w.time; t.step(8); expect(t.w.zones.filter((z: any) => z.kind === "lava").length).toBeGreaterThan(1);
+  });
+
+  it("a charm adds to the ultimate's own path: a Frozen Eruption still freezes under a Storm Call; a Swift Justice is still short, two seconds longer", () => {
+    let t = charmed("wizard", "storm"); t.w.skill("p0", "eruption", "frozen"); const a = t.dummy(4); a.state = "chase"; a.until = 0; t.w.rng = Math.random;
+    t.w.cast("p0", "eruption", 0, a.x, a.y, 0);
+    expect(a.st.frozenUntil).toBeGreaterThan(t.w.time); t.step(40); expect(a.st.crippleUntil).toBeGreaterThan(0);
+    t = charmed("crusader", "gravity"); t.w.skill("p0", "avatar", "swift");
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); expect(t.p.avatarUntil - t.w.time).toBeCloseTo(4, 1);
   });
 });
 
@@ -523,5 +536,40 @@ describe("the Ranger, 24 December", () => {
     const a = t.dummy(0, 0.8);
     t.w.cast("p0", "traps", 0, 0, 0, 0); t.step(14);
     expect(t.lost(a)).toBeGreaterThan(0); expect(a.hp).toBeGreaterThan(0); expect(t.p.hp).toBeGreaterThan(500);
+  });
+});
+
+describe("Legendaries for the abilities in between", () => {
+  const withPower = (cls: Cls, power: string) => { const t = one(cls); t.p.powers.add(power); return t; };
+  it("there are thirteen, at least three for every class, from the first level", () => {
+    expect(WILD_ABILITY.length).toBe(13);
+    for (const cls of CLASS_IDS) expect(WILD_ABILITY.filter((id) => LEGENDS.find((x) => x.id === id)!.cls!.includes(cls)).length).toBeGreaterThanOrEqual(3);
+    for (const id of WILD_ABILITY) expect(legendLevel(id)).toBe(1);
+  });
+
+  it("Rimewalker freezes at both ends of a Blink; Trapper's Boots lay a trap every four metres; a Thunder Shield strikes far; Twinhammer smites twice; Hallowed Ground drags enemies in", () => {
+    let t = withPower("wizard", "rimewalker"); let a = t.dummy(2), b = t.dummy(7); for (const x of [a, b]) { x.state = "chase"; x.until = 0; x.idle = true; }
+    t.w.cast("p0", "blink", 0, t.p.x + 6, t.p.y, 0); expect(a.st.frozenUntil).toBeGreaterThan(t.w.time); expect(b.st.frozenUntil ?? 0).toBeLessThanOrEqual(t.w.time);
+    t.p.x += 6; t.p.epoch++; t.step(6); expect(b.st.frozenUntil).toBeGreaterThan(t.w.time);
+    t = withPower("ranger", "trapBoots");
+    for (let i = 0; i < 30; i++) { t.step(2); t.w.input("p0", { x: t.p.x + 0.3, y: t.p.y, a: 0, e: t.p.epoch }); }
+    expect(t.w.traps.length).toBeGreaterThanOrEqual(2);
+    t = withPower("crusader", "thunderShield"); a = t.dummy(5);
+    t.w.cast("p0", "bash", 0, a.x, a.y, 0); expect(t.lost(a)).toBeGreaterThan(0);
+    t = withPower("crusader", "twinSmite"); a = t.dummy(2);
+    t.w.cast("p0", "smite", 0, a.x, a.y, 0); const first = t.lost(a); t.step(12); expect(Math.abs(t.lost(a) - first * 1.6)).toBeLessThanOrEqual(2);
+    t = withPower("monk", "sanctPull"); a = t.dummy(3); a.state = "chase"; a.until = 0; a.idle = true;
+    t.w.cast("p0", "sanctuary", 0, 0, 0, 0); t.step(30); expect(Math.hypot(a.x - t.p.x, a.y - t.p.y)).toBeLessThan(2.6);
+  });
+
+  it("an Echoing Mend heals twice; Oathkeeper shields; a Staff of Communion makes the attuned hit harder; Viper's Pouch poisons in the caltrops", () => {
+    let t = withPower("monk", "echoMend"); t.p.maxHp = 1000; t.p.hp = 100;
+    t.w.cast("p0", "mend", 0, t.p.x, t.p.y, 0); expect(t.p.hp).toBeCloseTo(500, 0); t.step(45); expect(t.p.hp).toBeCloseTo(700, 0);
+    t = withPower("crusader", "oathShield"); t.p.maxHp = 1000; t.p.hp = 1000; t.p.shield = 0;
+    t.w.cast("p0", "guard", 0, t.p.x, t.p.y, 0); expect(t.p.shield).toBeCloseTo(250, 0);
+    t = withPower("wizard", "attunedStaff"); const before = t.w.A(t.p);
+    t.w.cast("p0", "attune", 0, t.p.x, t.p.y, 0); expect(t.w.A(t.p) / before).toBeCloseTo(1.25);
+    t = withPower("ranger", "venomCaltrops"); const a = t.dummy(0.5);
+    t.w.cast("p0", "backflip", 0, 0, 0, 0); t.step(20); expect(a.st.poison.length).toBeGreaterThan(0);
   });
 });

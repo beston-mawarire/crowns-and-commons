@@ -117,6 +117,7 @@ export type PowerId =
   | "thorns" | "wanderSanct" | "martyr" | "thousandPalms" | "phoenixRite" | "staffEchoes" | "ironVigil" | "mendJump" | "palmEcho" | "selfRes" | "healHurts" | "charge:sanctuary"
   | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
   | "star" | "satellites" | "afterimage" | "spite" | "deathbloom" | "dice" | "mindOverMatter" | "timeLoop" | "stormcoat" | "spendthrift" | "haloSmite" | "faultline" | "avatarStorm" | "mendBurst" | "cometPalm" | "bell" | "spiritLink" | "arrowRain" | "mineTraps" | "ballista" | "partingGift" | "frozenOrbit" | "stormstep" | "spellthirst"
+  | "rimewalker" | "lightningRod" | "attunedStaff" | "trapBoots" | "venomCaltrops" | "herbalist" | "thunderShield" | "tauntAegis" | "twinSmite" | "oathShield" | "sanctPull" | "echoMend" | "palmLine"
   | "singularity" | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
   | "tauntingOath" | "twinPurge" | "purgeBlast" | "rebound" | "harmony" | "smiteMark" | "homing" | "turret" | "aegisReflect" | "blinkSwap" | "orbit" | "chi" | "pogo" | "dualCast" | "zapAllies";
 
@@ -133,6 +134,10 @@ export const TAGS: Record<TagId, { stat: StatId; two: number; three: number }> =
 };
 /** The numbers behind the powers, so the fight and the cards agree. */
 export const POWER = {
+  // Those that change the abilities in between.
+  rimewalker: 3, lightningRod: { every: 1, dmg: 1.5, stun: 0.3 }, attunedStaff: 1.25, trapBoots: 4, herbalist: { heal: 0.2, beats: 5 },
+  thunderShield: { reach: 6, width: 0.9, dmg: 1.2 }, tauntAegis: { reach: 8, secs: 3 }, twinSmite: { wait: 0.5, dmg: 0.6 }, oathShield: 0.25,
+  sanctPull: 2, echoMend: { wait: 2, share: 0.5 }, palmLine: 1,
   // The wild ones of December.
   star: { every: 4, rays: 5, reach: 4.5, half: 0.2, dmg: 1.5 }, satellites: { r: 2.2, dmg: 0.4, every: 0.5 }, afterimage: { secs: 1, r: 2.5, dmg: 2.5 },
   spite: 2, deathbloom: { r: 2.5, dmg: 1.6 }, dice: [0.5, 2.8], mindOverMatter: 0.5, stormcoat: { still: 0.5, every: 1, reach: 7, dmg: 1.4 }, spendthrift: 1.4,
@@ -339,6 +344,20 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "frozenorbit", name: "Frozen Orbit", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "frozenOrbit", text: "Icicles do not fly: up to six circle you, and each bursts on the first enemy it touches, 60% harder" },
   { id: "stormstep", name: "Stormstep", slot: "armour", tag: "Storm", cls: ["wizard"], power: "stormstep", text: "Blink strikes every enemy between where you left and where you land with lightning" },
   { id: "spellthirst", name: "Spellthirst", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "spellthirst", text: "Icicle costs 4 mana and hits 80% harder" },
+  // More of December: these change the abilities between the basic attack and the ultimate.
+  { id: "rimewalker", name: "Rimewalker", slot: "armour", tag: "Frost", cls: ["wizard"], power: "rimewalker", text: "Blink freezes the enemies near where you left and near where you land" },
+  { id: "lightningrod", name: "Lightning Rod", slot: "offhand", tag: "Storm", cls: ["wizard"], power: "lightningRod", text: "While you hold Zip Zap, a bolt from the sky strikes its first target every second and stuns it for a moment" },
+  { id: "attunedstaff", name: "Staff of Communion", slot: "weapon", tag: "Storm", cls: ["wizard"], power: "attunedStaff", text: "Whoever your Attunement is on also hits 25% harder with abilities while it lasts" },
+  { id: "trapperboots", name: "Trapper's Boots", slot: "armour", tag: "Iron", cls: ["ranger"], power: "trapBoots", text: "You drop a Spike Trap for every 4 metres you walk" },
+  { id: "caltroppouch", name: "Viper's Pouch", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "venomCaltrops", text: "Swift Dash's caltrops also poison the enemies that stand in them" },
+  { id: "herbalistflask", name: "Herbalist's Flask", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "herbalist", text: "Haste Tonic also cures what ails whoever drinks it and heals them 20% over its time" },
+  { id: "thundershield", name: "Thunder Shield", slot: "offhand", tag: "Storm", cls: ["crusader"], power: "thunderShield", text: "Shield Bash sends lightning 6 metres straight on from the blow" },
+  { id: "bulwarkbanner", name: "Bulwark Banner", slot: "armour", tag: "Iron", cls: ["crusader"], power: "tauntAegis", text: "Raising an Aegis makes every enemy within 8 metres attack you for 3 seconds" },
+  { id: "twinhammer", name: "Twinhammer", slot: "weapon", tag: "Holy", cls: ["crusader"], power: "twinSmite", text: "Smite strikes twice: the second blow lands half a second later for 60%" },
+  { id: "oathshield", name: "Oathkeeper", slot: "offhand", tag: "Holy", cls: ["crusader"], power: "oathShield", text: "Guardian's Blessing also gives a shield worth 25% of their health" },
+  { id: "hallowedground", name: "Hallowed Ground", slot: "armour", tag: "Holy", cls: ["monk"], power: "sanctPull", text: "Each pulse of Sanctuary drags the enemies in it toward its middle" },
+  { id: "echoingmend", name: "Echoing Mend", slot: "offhand", tag: "Holy", cls: ["monk"], power: "echoMend", text: "Mend heals again 2 seconds later, for half as much" },
+  { id: "galepalm", name: "Palm of the Gale", slot: "weapon", tag: "Storm", cls: ["monk"], power: "palmLine", text: "Cleansing Palm strikes every enemy along the dash, not only where it lands" },
 ];
 
 export interface Item {
@@ -444,7 +463,7 @@ export function tagLine(tag: TagId): string {
  * icicles that bounce, jump, split and return. Level 3: the fifteen strangest.
  */
 export function legendLevel(id: string): number {
-  if (WILD_DECEMBER.includes(id)) return 1;
+  if (WILD_DECEMBER.includes(id) || WILD_ABILITY.includes(id)) return 1;
   const i = LEGENDS.findIndex((l) => l.id === id);
   const wild = LEGENDS.findIndex((l) => l.id === "tauntingoath"), second = LEGENDS.findIndex((l) => l.id === "midastouch");
   if (i >= wild && i < wild + 15) return 3;
@@ -453,6 +472,8 @@ export function legendLevel(id: string): number {
 }
 /** The Legendaries added in December 2026: each bends a basic attack or an ability, and all of them turn up from the first level. */
 export const WILD_DECEMBER = ["starforged", "orrery", "afterimage", "spitecoat", "deathbloom", "loadeddice", "mindovermatter", "hourglass2", "stormcoat", "spendthrift", "halo", "faultline", "wrathmadeflesh", "font", "cometsandals", "bellringer", "spiritlink", "quiverofstorms", "powderkegs", "ballista", "partinggift", "frozenorbit", "stormstep", "spellthirst"];
+/** More Legendaries of December 2026: each changes one of a class's abilities other than its basic attack and its ultimate. From the first level. */
+export const WILD_ABILITY = ["rimewalker", "lightningrod", "attunedstaff", "trapperboots", "caltroppouch", "herbalistflask", "thundershield", "bulwarkbanner", "twinhammer", "oathshield", "hallowedground", "echoingmend", "galepalm"];
 /** The tag of a piece of gear, if it is a Legendary. */
 export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
 /** What each worn Legendary adds by its kind: one line apiece. (Once these were set bonuses that needed matching pieces.) */

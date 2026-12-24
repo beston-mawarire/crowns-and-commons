@@ -275,7 +275,7 @@ export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked
 }
 /**
  * The Spell Charm: a fourth thing to wear, won from the Mad Sorcerer. Wearing it betters your ultimate a little (`bonus`)
- * and lets you choose one of five ways to change it. The choice is made once: the other four are closed for the rest of the run.
+ * and lets you choose one of five ways to change it. Each adds to whatever path the ultimate already has. The choice is made once: the other four are closed for the rest of the run.
  */
 export const CHARMS: Record<ClassId, { bonus: string; picks: Record<string, { name: string; text: string }> }> = {
   crusader: { bonus: "Justice Avatar lasts 2 seconds longer.", picks: {
@@ -302,9 +302,9 @@ export const CHARMS: Record<ClassId, { bonus: string; picks: Record<string, { na
   wizard: { bonus: "Eruption costs 25 less mana.", picks: {
     twin: { name: "Twin Eruption", text: "Two charges." },
     rings: { name: "Rings of Fire", text: "Every 1.5 seconds a ring of fire runs outward from it and burns what it passes." },
-    storm: { name: "Storm Call", text: "No lava: lightning comes down on the place again and again, and slows what it strikes." },
+    storm: { name: "Storm Call", text: "Lightning comes down on the place again and again, and slows what it strikes." },
     vast: { name: "Vast Eruption", text: "Half as wide again, and it lasts twice as long." },
-    spirit: { name: "Fire Spirit", text: "No eruption: for 8 seconds you are a spirit of fire. You run fast, leave fire behind you, and your basic attacks are fireballs." },
+    spirit: { name: "Fire Spirit", text: "After it, for 8 seconds you are a spirit of fire. You run fast, leave fire behind you, and your basic attacks are fireballs." },
   } },
 };
 /** The Spell Charm's numbers, by class and choice. */
@@ -898,6 +898,8 @@ export interface Player {
   guardUntil: number; tonicUntil: number; attuneUntil: number;
   /** The wild Legendaries: counts of basic attacks, the Halo's and the Orrery's clocks, the ring of icicles, and when the Stormcoat next strikes. */
   starHits?: number; faultHits?: number; haloUntil?: number; haloNext?: number; haloDmg?: number; satNext?: number; satTold?: number; iceRing?: number; iceDmg?: number; iceNext?: number; stormNext?: number;
+  /** Staff of Communion: abilities hit harder until this time. Trapper's Boots: metres walked since the last trap. Lightning Rod: when the next bolt falls. */
+  empowerUntil?: number; walked?: number; rodNext?: number;
   /** Wears a Spell Charm, and which of its five ways is chosen. */
   charm?: boolean; charmPick?: string;
   /** The charm's clocks: a Fire Spirit, a Pilgrim's Path, a Mending Staff, a Titan's Blessing, drawing a Focus Shot. */
@@ -1086,8 +1088,8 @@ interface Zone {
   blood?: boolean; react?: boolean;
   /** From a path: enemy shots that touch it fly back; heals this many times as much; players inside take this share of damage; this many pulses at once; heals players this share of health a second. */
   mirror?: boolean; healTimes?: number; ward?: number; times?: number; warm?: number;
-  /** A Glacier's lava also chills and slows. */
-  cold?: boolean;
+  /** Hallowed Ground: each pulse drags enemies to the middle. Viper's Pouch: caltrops that poison. */
+  pullIn?: boolean; venom?: boolean; cold?: boolean;
 }
 interface Trap { id: number; x: number; y: number; armed: number; until: number; owner: string; r: number; turret?: boolean; next?: number; /** Freezes, no bleed. */ frost?: boolean; /** Hits this many times as hard. */ weak?: number }
 interface Projectile {
@@ -1425,7 +1427,7 @@ export class World {
   private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
   private B(p: Player) { return 1 + p.st.basic / 100; }
-  private A(p: Player) { return 1 + p.st.ability / 100; }
+  private A(p: Player) { return (1 + p.st.ability / 100) * (this.time < (p.empowerUntil ?? 0) ? POWER.attunedStaff : 1); }
   private R(p: Player) { return 1 + p.st.reach / 100; }
   /** Multipliers from level-ups on how much ground an ability covers and how long it lasts. */
   private W(p: Player) { return 1 + (UP_STEP * p.ups.area) / 100; }
@@ -1765,6 +1767,8 @@ export class World {
       return;
     }
     if (moved > 0.02) p.movedAt = this.time;
+    // Trapper's Boots: a trap for every few metres walked.
+    if (p.powers.has("trapBoots") && p.state === "alive" && (p.walked = (p.walked ?? 0) + moved) >= POWER.trapBoots) { p.walked = 0; this.layTrap(p, m.x, m.y); }
     p.x = m.x; p.y = m.y; p.aim = m.a; p.moving = !!m.mv; p.lastInput = this.time;
   }
 
@@ -2202,6 +2206,15 @@ export class World {
       return d <= range + ENEMIES[e.type].r + GENEROUS && (d < 0.8 + ENEMIES[e.type].r || angDiff(Math.atan2(e.y - p.y, e.x - p.x), aim) <= half + 0.15);
     };
 
+    // Legendaries that add to an ability whatever else it does.
+    if (k === "bash" && p.powers.has("thunderShield")) this.lineStrike(p, aim, POWER.thunderShield.reach, POWER.thunderShield.width, c.power * POWER.thunderShield.dmg * A, 6, "190, 160, 255");
+    if (k === "aegis" && p.powers.has("tauntAegis")) for (const e of this.nearest(p.x, p.y, POWER.tauntAegis.reach, 99)) { e.taunt = p.id; e.tauntUntil = this.time + POWER.tauntAegis.secs; }
+    if (k === "palm" && p.powers.has("palmLine")) this.lineStrike(p, aim, leapOf(k, p.forks), 1, c.power * PALM.dmg * A * POWER.palmLine, 0, "123, 224, 138");
+    if (k === "blink" && p.powers.has("rimewalker")) {
+      // Rimewalker: frost where the Wizard leaves, and a moment later where they land.
+      const frost = () => { for (const e of this.nearest(p.x, p.y, POWER.rimewalker, 99)) this.freezeNow(e); this.events.push({ k: "burst", x: round2(p.x), y: round2(p.y), r: POWER.rimewalker, c: 5 }); };
+      frost(); this.timers.push({ at: this.time + 0.25, run: () => { if (p.state === "alive") frost(); } });
+    }
     switch (k) {
       case "smite": {
         if (p.powers.has("haloSmite")) {
@@ -2225,6 +2238,7 @@ export class World {
         // Judgement: harder the more hurt the enemy is.
         const at = { x: best.x, y: best.y }, smite = c.power * SMITE.mult * A * (fork === "judge" ? 1 + FORK.judge * (1 - best.hp / best.maxHp) : 1);
         if (fork === "shield") p.shield = Math.min((p.maxHp * CAPS.shield) / 100, p.shield + p.maxHp * FORK.smiteShield);
+        if (p.powers.has("twinSmite")) { const again = best; this.timers.push({ at: this.time + POWER.twinSmite.wait, run: () => { if (this.enemies.includes(again)) { this.events.push({ k: "smitefx", x: round2(again.x), y: round2(again.y) }); this.hitEnemy(again, smite * POWER.twinSmite.dmg, p, 7, false, false, true); } } }); }
         if (fork === "hammer") {
           // Hammerfall: the blow lands on everything round the target too.
           for (const o of this.nearest(at.x, at.y, FORK.hammer.r, 99, (x) => x === best)) this.hitEnemy(o, smite * FORK.hammer.dmg, p, 7);
@@ -2449,6 +2463,7 @@ export class World {
         const z = this.addZone("sanctuary", p.x, p.y, SANCTUARY.r * this.W(p) * (wander ? POWER.wanderSanct : 1) * (full ? POWER.chi.size : 1), fork === "bloom" ? 0.7 : pulses + 0.2, p, wander ? { follow: p.id } : {});
         z.root = p.powers.has("thorns");
         z.next = this.time + 1; z.left = pulses; z.dmg = (p.powers.has("scorch") ? POWER.scorch : c.power * SANCTUARY.dmg) * A;
+        if (p.powers.has("sanctPull")) z.pullIn = true;
         if (fork === "fire") z.healTimes = FORK.holyFireHeal;
         if (fork === "ward") { z.dmg = 0; z.ward = FORK.ward; }
         // Bloom: every pulse at once, and nothing left on the ground.
@@ -2494,12 +2509,15 @@ export class World {
           if (k === "guard") {
             o.guardUntil = this.time + AID.guard.secs * this.D(p);
             if (fork === "mend") this.heal(o, o.maxHp * FORK.guardMend, p);
+            if (p.powers.has("oathShield")) o.shield = Math.min((o.maxHp * CAPS.shield) / 100, o.shield + o.maxHp * POWER.oathShield);
             if (fork === "pure" && this.cleanse(o)) this.events.push({ k: "cure", id: o.id });
           } else if (k === "tonic") {
             o.tonicUntil = this.time + AID.tonic.secs * (fork === "long" ? FORK.longTonic : 1) * this.D(p);
             if (fork === "sweet" && o !== p) o.mana = Math.min(this.manaOf(o), o.mana + FORK.sweet);
+            if (p.powers.has("herbalist")) { if (this.cleanse(o)) this.events.push({ k: "cure", id: o.id }); for (let i = 1; i <= POWER.herbalist.beats; i++) this.timers.push({ at: this.time + i, run: () => this.trickle(o, (o.maxHp * POWER.herbalist.heal) / POWER.herbalist.beats) }); }
           } else if (fork === "font") o.mana = Math.min(this.manaOf(o), o.mana + FORK.font);
           else o.attuneUntil = this.time + AID.attune.secs * (fork === "long" ? FORK.longAttune : 1) * this.D(p);
+          if (k === "attune" && p.powers.has("attunedStaff")) o.empowerUntil = this.time + AID.attune.secs * (fork === "long" ? FORK.longAttune : 1) * this.D(p);
           this.events.push({ k: "aid", t: k, id: p.id, to: o.id, x: round2(o.x), y: round2(o.y) });
         }
         return;
@@ -2526,6 +2544,7 @@ export class World {
         const spare = who.hp + who.maxHp * share - who.maxHp;
         if (spare > 0 && p.powers.has("overheal")) who.shield = Math.min((who.maxHp * POWER.overheal) / 100, (who.maxHp * CAPS.shield) / 100, who.shield + spare);
         this.heal(who, who.maxHp * share, p);
+        if (p.powers.has("echoMend")) this.timers.push({ at: this.time + POWER.echoMend.wait, run: () => this.heal(who, who.maxHp * share * POWER.echoMend.share, p) });
         if (p.powers.has("mendBurst")) this.blast(p, who.x, who.y, POWER.mendBurst.r, c.power * POWER.mendBurst.dmg * A, 1);
         // Lasting Mend: the rest comes a second at a time.
         if (fork === "lasting") for (let i = 1; i <= FORK.lasting.secs; i++) this.timers.push({ at: this.time + i, run: () => this.trickle(who, (who.maxHp * FORK.lasting.later) / FORK.lasting.secs) });
@@ -2646,6 +2665,7 @@ export class World {
           const wide = fork === "wide";
           const z = this.addZone("caltrops", p.x, p.y, BACKFLIP.r * this.W(p) * (wide ? FORK.caltropField.r : 1), (BACKFLIP.dur + (wide ? FORK.caltropField.secs : 0)) * this.D(p), p);
           z.dmg = (c.power * BACKFLIP.bleed * A) / BLEED.time;
+          if (p.powers.has("venomCaltrops")) z.venom = true;
         }
         p.sharp = fork === "wide" ? 0 : fork === "sharp" ? FORK.hunterDash.arrows : BACKFLIP.arrows;
         if (p.powers.has("windRunner")) p.double = POWER.windRunner;
@@ -2731,16 +2751,15 @@ export class World {
         const x = p.x + (tx - p.x) * cut, y = p.y + (ty - p.y) * cut;
         this.spend(p, k);
         if (charm === "spirit") {
-          // Fire Spirit: no eruption. The Wizard burns instead.
+          // Fire Spirit: the eruption goes off as ever, and the Wizard burns as well.
           p.spiritUntil = this.time + CHARM.spirit.secs * this.D(p);
           this.events.push({ k: "aura", id, r: 1.1, secs: CHARM.spirit.secs * this.D(p), c: "#ff8a2e", fire: 1 });
-          return;
         }
         say({ x: round2(x), y: round2(y) });
         const er = ERUPTION.r * this.W(p) * (fork === "great" ? FORK.great : 1) * (charm === "vast" ? CHARM.vast.r : 1), burst = c.power * ERUPTION.burst * A, ice = fork === "frozen";
         const lasts = ERUPTION.dur * this.D(p) * (charm === "vast" ? CHARM.vast.secs : 1);
         if (charm === "storm") {
-          // Storm Call: no blast and no lava. Lightning comes down on the place for as long as it lasts.
+          // Storm Call: on top of the eruption, lightning comes down on the place for as long as the storm lasts.
           const St = CHARM.storm, sr = er * St.size, secs = St.secs * this.D(p);
           this.events.push({ k: "storm", x: round2(x), y: round2(y), r: round2(sr), secs });
           for (let n = 0; n * St.every < secs; n++) this.timers.push({ at: this.time + 0.25 + n * St.every, run: () => {
@@ -2750,7 +2769,6 @@ export class World {
             this.events.push({ k: "skybolt", x: round2(bx), y: round2(by2) });
             for (const e of inside) if (Math.hypot(e.x - bx, e.y - by2) <= St.r + ENEMIES[e.type].r) { this.cripple(e); e.st.chillUntil = Math.max(e.st.chillUntil, this.time + 1.5); this.hitEnemy(e, c.power * St.dmg * A, p, 6); }
           } });
-          return;
         }
         if (charm === "rings") for (let n = 1; n * CHARM.rings.every <= lasts + 0.01; n++) {
           // A ring of fire runs out from the middle, and burns each enemy it passes once.
@@ -3641,6 +3659,11 @@ export class World {
     if (ch.k === "zap") {
       // The beam stops at the first wall or the first enemy.
       let len = 0;
+      // Lightning Rod: every second a bolt from the sky on the first enemy in the beam.
+      if (p.powers.has("lightningRod") && this.time >= (p.rodNext ?? 0)) {
+        const { first } = this.firstInLine(p, p.aim, ZAP.range, 0.6, (e) => [e.x, e.y]);
+        if (first) { p.rodNext = this.time + POWER.lightningRod.every; this.events.push({ k: "skybolt", x: round2(first.x), y: round2(first.y) }); this.stun(first, POWER.lightningRod.stun); this.hitEnemy(first, CLASSES[p.cls].power * POWER.lightningRod.dmg * this.A(p), p, 6); }
+      }
       while (len < ZAP.range && !blocked(this.floor, this.shut, p.x + Math.cos(p.aim) * (len + 0.25), p.y + Math.sin(p.aim) * (len + 0.25))) len += 0.25;
       let first: Enemy | null = null;
       for (const e of this.enemies) {
@@ -4889,11 +4912,11 @@ export class World {
         z.next += 1; z.left--;
         const times = z.times ?? 1;
         for (const p of this.players.values()) if (inside(p)) { this.heal(p, p.maxHp * SANCTUARY.heal * (z.healTimes ?? 1) * times, owner); if (z.ward && p.state === "alive") { p.taken = z.ward; p.takenUntil = this.time + 1.1; } }
-        for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { if (z.root) this.stun(e, POWER.thorns); if (z.dmg > 0) this.hitEnemy(e, z.dmg * times, owner); }
+        for (const e of [...this.enemies]) if (inside(e, ENEMIES[e.type].r)) { if (z.root) this.stun(e, POWER.thorns); if (z.pullIn) this.pull(e, z.x, z.y, POWER.sanctPull); if (z.dmg > 0) this.hitEnemy(e, z.dmg * times, owner); }
         this.events.push({ k: "pulse", id: z.id });
       } else if (z.kind === "caltrops") {
         z.next += 0.5;
-        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); if (!z.blood) this.cripple(e); }
+        if (owner) for (const e of this.enemies) if (inside(e, ENEMIES[e.type].r)) { this.bleed(e, z.dmg, owner); if (!z.blood) this.cripple(e); if (z.venom && !e.st.poison.some((q) => q.until > this.time + 3)) this.envenom(e, owner); }
       } else if (z.kind === "venom" || z.kind === "balm") {
         // Poison on the ground (Viper Shot), or healing ground that slows enemies (Pilgrim's Path): twice a second.
         if (this.time < z.next) continue;

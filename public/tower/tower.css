@@ -498,3 +498,6 @@ button.lootcard:hover .choose { background: #ffd062; }
 #bag .charm .way.shut { opacity: .4; cursor: default; }
 #bag .charm .way:disabled { cursor: default; }
 #bag .charm .way em { font-style: normal; font-weight: 700; color: #1b5fae; }
+#bag .charm .ways.one { grid-template-columns: 1fr; }
+#bag .charm .ways.one .way { cursor: default; font-size: 15px; }
+#bag .pg-charm .charm { margin-top: 0; }

@@ -686,7 +686,7 @@ function onSnapshot(m: any) {
     } else if (ev.k === "hap") {
       const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
       if (ev.t === "sorcerer") { summonerHere = false; banner("The Mad Sorcerer", 4.5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#3a0a4a" }; S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: performance.now(), life: 900, r: 1.4, colour: "200, 90, 255" }); toast(`The party paid ${ev.gold} gold.`); }
-      else if (ev.t === "sorcDead") { banner("A Spell Charm!", 5); fanfare?.(); toast("Press I: your Spell Charm is on the Gear page."); }
+      else if (ev.t === "sorcDead") { banner("A Spell Charm!", 5); fanfare?.(); toast("Press I and open Spell Charm to choose how to wear it."); }
       else if (ev.t === "napper") { banner("Something reaches out of the dark", 5); synth("boom", 0.6); synth("frost", 0.3); S.flash = { t0: performance.now(), colour: "#12062a" }; }
       else if (ev.t === "grab") { banner(ev.id === S.me ? "It has you!" : `It has ${who(ev.id)}!`, 4); synth("boom", 0.5); jolt(6); if (ev.id === S.me) grabbedUntil = performance.now() + ev.secs * 1000; }
       else if (ev.t === "freed") { if (ev.id === S.me) grabbedUntil = 0; }
@@ -1260,7 +1260,7 @@ const GUIDE: [string, string][] = [
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
   ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
-  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Gear page you choose one of five ways it changes. You choose once: the other four are then closed for the rest of the run."],
+  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Spell Charm page (press I) you choose one of five things it adds to your ultimate, on top of the ultimate's own path. You choose once for the run."],
   ["Selling gear", "At a peddler's stall or beside the travelling merchant, press I: each piece in your backpack can be sold for three times what scrapping it pays."],
   ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
@@ -1717,7 +1717,7 @@ function openBag(open: boolean, tab?: typeof bagTab) {
 }
 
 /** Which page of the character screen is open, and the path the player has clicked on but not yet taken. */
-let bagTab: "gear" | "skills" | "hero" = "gear";
+let bagTab: "gear" | "skills" | "charm" | "hero" = "gear";
 let pathPick: { k: AbilityId; f: string } | null = null;
 
 /** What the next rank of an ability gives, in a few words. */
@@ -1763,12 +1763,15 @@ function skillsHtml(): string {
 let charmMarked = "";
 /** The Spell Charm's place on the Gear page: empty, or the five ways to wear it with the chosen one marked. */
 function charmHtml(): string {
-  const mine = S.you?.charm, set = CHARMS[S.cls], ult = ABILITY[kit()[4]].name;
-  if (mine === undefined) return `<div class="charm empty"><span class="gem"></span><div><b>Spell Charm</b><small>Empty. Nothing in a chest fills this.</small></div></div>`;
+  const mine = S.you?.charm, set = CHARMS[S.cls], ult = ABILITY[kit()[4]].name, path = S.forks[kit()[4]];
+  if (mine === undefined) return `<div class="charm empty"><span class="gem"></span><div><b>Spell Charm</b><small>You have none. Nothing in a chest fills this.</small></div></div>`;
+  const chosen = mine ? set.picks[mine] : undefined;
+  // Once a way is chosen, only that one is shown.
+  if (chosen) return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm: ${chosen.name}</b><small>${set.bonus}</small></div>
+    <div class="ways one"><div class="way on"><b>${chosen.name}</b><span>${chosen.text}</span><span>It adds to ${ult}${path ? ` and to its path, ${FORKS[kit()[4]]?.[path]?.name ?? ""}` : ""}. Chosen for this run.</span></div></div></div>`;
   // One way is chosen, once: a first click marks it, a second takes it, and the rest are closed for the run.
-  const note = mine ? `${set.bonus} You chose ${set.picks[mine]?.name ?? "a way"}: the others are closed for this run.` : `${set.bonus} Choose one way to wear it: it changes ${ult}. You choose once. The other four are then closed for the rest of this run.`;
-  return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm</b><small>${note}</small></div>
-    <div class="ways">${Object.entries(set.picks).map(([id, w]) => `<button class="way${mine === id ? " on" : mine ? " shut" : charmMarked === id ? " sel" : ""}" data-way="${id}" ${mine ? "disabled" : ""}><b>${w.name}</b><span>${w.text}</span>${!mine && charmMarked === id ? "<em>Click again to choose it for this run</em>" : ""}</button>`).join("")}</div></div>`;
+  return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm</b><small>${set.bonus} Choose one way to wear it. It adds to ${ult}, on top of whatever path ${ult} has. You choose once for this run.</small></div>
+    <div class="ways">${Object.entries(set.picks).map(([id, w]) => `<button class="way${charmMarked === id ? " sel" : ""}" data-way="${id}"><b>${w.name}</b><span>${w.text}</span>${charmMarked === id ? "<em>Click again to choose it for this run</em>" : ""}</button>`).join("")}</div></div>`;
 }
 
 function renderBag() {
@@ -1777,12 +1780,11 @@ function renderBag() {
   // Armour first, with what it does: the class's own and the gear's together, and the share of each hit it stops on this floor.
   const guard = S.you?.arm !== undefined ? `<li><b>${S.you.arm} armour</b>: enemy hits do ${S.you.cut}% less on this floor</li>` : "";
   const totals = guard + (st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k] && k !== "armour").map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "");
-  const tabs = `<nav class="tabs">${([["gear", "Gear"], ["skills", `Skills${S.pts > 0 ? ` <em>${S.pts}</em>` : ""}`], ["hero", "Hero"]] as const).map(([id, label]) => `<button class="tab${bagTab === id ? " on" : ""}" data-tab="${id}">${label}</button>`).join("")}<span class="note">Press I to close.</span></nav>`;
+  const tabs = `<nav class="tabs">${([["gear", "Gear"], ["skills", `Skills${S.pts > 0 ? ` <em>${S.pts}</em>` : ""}`], ["charm", `Spell Charm${S.you?.charm === "" ? " <em>!</em>" : ""}`], ["hero", "Hero"]] as const).map(([id, label]) => `<button class="tab${bagTab === id ? " on" : ""}" data-tab="${id}">${label}</button>`).join("")}<span class="note">Press I to close.</span></nav>`;
   const gear = `<div class="cards">${slots.map((sl) => {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
-  ${charmHtml()}
   <h3>Backpack, ${S.pack.length} of ${BAG_SLOTS}</h3>
   <div class="pack">${Array.from({ length: BAG_SLOTS }, (_, i) => {
     const it = S.pack[i];
@@ -1799,7 +1801,7 @@ function renderBag() {
   ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>
   <h3>Give a potion</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> <button class="btn" data-to="${o.id}" data-pot="hp"${(S.you?.pot ?? 0) < 1 ? " disabled" : ""}>Health</button><button class="btn" data-to="${o.id}" data-pot="mp"${(S.you?.mpot ?? 0) < 1 ? " disabled" : ""}>Mana</button></span>`).join("")}</p>` : ""}`;
   const keep = $("#bag").scrollTop;
-  $("#bag").innerHTML = tabs + `<div class="page pg-${bagTab}">${bagTab === "gear" ? gear : bagTab === "skills" ? skillsHtml() : hero}</div>`;
+  $("#bag").innerHTML = tabs + `<div class="page pg-${bagTab}">${bagTab === "gear" ? gear : bagTab === "skills" ? skillsHtml() : bagTab === "charm" ? charmHtml() : hero}</div>`;
   $("#bag").scrollTop = keep;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .tab")) b.onclick = () => { bagTab = b.dataset.tab as typeof bagTab; sfx("page", 0.5); renderBag(); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" || b.dataset.a === "sell" ? "coins" : "loot", 0.6, 1.2); };
@@ -1949,8 +1951,7 @@ function tryCast(k: AbilityId) {
     // Where the server will put it: at the cursor, no further than its reach.
     const [tx, ty] = toWorld(S.mouse.x, S.mouse.y);
     const d = Math.hypot(tx - S.x, ty - S.y), cut = d > ERUPTION.reach ? ERUPTION.reach / d : 1;
-    // A Storm Call or a Fire Spirit is no eruption: the floor does not break open.
-    if (S.you?.charm !== "storm" && S.you?.charm !== "spirit") ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
+    ultimateFx("eruption", S.x + (tx - S.x) * cut, S.y + (ty - S.y) * cut, now);
   } else if (k === "icicle") sfx("ice", 0.4, 1.5);
   else if (k === "venom") { sfx("swing", 0.4, 1.1); synth("blink", 0.12); venomFx(S.x, S.y, S.aim); }
   else if (k in SHOT) sfx("swing", 0.35, 1.5);
