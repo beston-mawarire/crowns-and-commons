@@ -327,6 +327,30 @@ const glows = new Map<string, HTMLCanvasElement>();
  * A soft round light in one colour, bright in the middle and gone at the edge, painted once and kept.
  * The game adds these on top of the picture for fire, lightning, lava and the like (see drawBloom).
  */
+/**
+ * A lump of rock for a quake, cut from this level's own floor: the floor tile's stones in the level's light, in a rough
+ * shape with a dark edge, lit from above. `level` is 0, 1 or 2.
+ */
+export function rockSprite(level: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = c.height = 24;
+  const g = c.getContext("2d")!;
+  const shape = () => { g.beginPath(); [[7, 1], [15, 0], [21, 5], [23, 13], [19, 21], [10, 23], [3, 19], [0, 10], [2, 4]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  g.save(); shape(); g.clip();
+  const s = A["floor_1"], s2 = A["floor_3"] ?? s;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(atlas, s[0], s[1], s[2], s[3], 0, 0, 16, 16); g.drawImage(atlas, s2[0], s2[1], s2[2], s2[3], 16, 0, 16, 16);
+  g.drawImage(atlas, s2[0], s2[1], s2[2], s2[3], 0, 16, 16, 16); g.drawImage(atlas, s[0], s[1], s[2], s[3], 16, 16, 16, 16);
+  g.fillStyle = LEVEL_LIGHT[Math.min(2, Math.max(0, level))]; g.fillRect(0, 0, 24, 24);
+  // Light on the top left, shadow underneath, and two cracks.
+  g.fillStyle = "rgba(255, 255, 255, 0.2)"; g.fillRect(0, 0, 15, 6);
+  g.fillStyle = "rgba(40, 26, 20, 0.2)"; g.fillRect(0, 17, 24, 7); g.fillRect(19, 7, 5, 17);
+  g.fillStyle = "rgba(40, 26, 20, 0.5)"; g.fillRect(9, 6, 1, 6); g.fillRect(10, 11, 4, 1); g.fillRect(14, 12, 1, 5);
+  g.restore();
+  shape(); g.lineWidth = 1.5; g.strokeStyle = "#3a2c22"; g.stroke();
+  return c;
+}
+
 export function glowSprite(colour: string): HTMLCanvasElement {
   let c = glows.get(colour);
   if (c) return c;

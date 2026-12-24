@@ -1103,7 +1103,7 @@ export const HAP = {
   guardian: { chance: 0.3, secs: 150, hp: 2 },
   pools: { dmg: 6, every: 0.5 },
   // A quake: on fewer floors and further apart than before; it goes on for `secs`, and every `every` seconds `rocks` rocks fall near each player.
-  quake: { chance: 0.35, first: [90, 210], again: [200, 340], secs: 6, every: 0.65, rocks: 2, r: 1.5, warn: 1.25, dmg: 34, near: 1.6, spread: 6 },
+  quake: { chance: 0.35, first: [90, 210], again: [200, 340], secs: 6, every: 0.75, rocks: 2, r: 1.5, warn: 1.25, dmg: 28, near: 1.6, spread: 6 },
   haunt: { chance: 0.08, after: [40, 110], calm: 30, from: [16, 22] },
   vein: { secs: 14, every: 4, gang: 3, reach: 2.4, pick: 60, ore: 3, value: 30, valuePerTier: 6 },
   horde: { sizes: [4, 5, 6, 7, 8], secs: 120 },

@@ -337,3 +337,39 @@ Measured on 300 seeds of each kind: none failed.
   not enough the nave can be barred part way.
 - The labyrinth is 62% floor, more corridor than wall. It may want thicker walls or bigger rooms once it is seen in play.
 - How the walls will be drawn with the game's tile set. The viewer draws flat colours.
+
+## Paths for every ability, the character screen, the Mystic, long quakes (as built, 24 December 2026)
+
+**Words.** Players never see the word "fork". The code keeps `FORKS`; the screen calls them paths.
+
+**Paths.** Every one of the 24 abilities has three (`FORKS` in `sim.ts`; numbers in `FORK` and `FORK_DMG`). One path
+per ability, one skill point, for the rest of the run. `test/paths.test.ts` checks that each ability has three, that no
+name is used twice, and a sample of the rules for each class. Held abilities now gain from ranks too (Flame Thrower,
+Lifeline, Venom's poison and Spike Traps did not before).
+
+**Character screen (I).** Three tabs: Gear, Skills, Hero. K no longer does anything. Skills draws one branch per
+ability: a trunk through three numbered ranks, then a split into three paths. A click on the next rank learns it. A
+click on a path shows it at the foot of the page; a second click, or "Take this path", takes it.
+
+**Mana bar.** A striped pale piece shows what the ability under the mouse would cost (red if you cannot pay); a pale
+piece that fades shows what a cast just took; the bar jumps when you press something you cannot pay for.
+
+**Bosses and stuns** (`BOSS_STUN`). A stun on a boss is a stagger of half its length. Each one within ten seconds of
+the last is half as long again; under 0.12 seconds it does nothing. Before this, bosses ignored stuns altogether.
+
+**The Mystic** (`MYSTIC`, `mysticPrice`). On every open floor (`Floor.open.mystic`, placed last so no older map
+changes). Sells Wider, Quicker and Longer (the old level-up picks, 5% each) for 90 gold plus 12 a tier, 35% of that more
+for each one already bought. Marked ✦ on the map once seen.
+
+**Quakes** (`HAP.quake`). On 35% of floors (was 50%), first after 90 to 210 seconds, again after 200 to 340. Each lasts
+6 seconds: every 0.75 seconds two rocks fall near each player (one within 1.6 metres), 28 damage each before scaling.
+The browser shakes for the whole time, drops grit down the screen, and draws each rock, cut from the floor's own tile,
+falling from the top of the screen onto its mark.
+
+**Looks.** Aegis is a dome with ribs, turning marks and rising motes, and goes up with a column of light. Cleansing
+Palm leaves a jade streak and bursts jade where it lands. Caltrops are four-pointed steel spikes thrown out from the
+middle, inside a dashed red ring. Guardian's Blessing has its own icon (a winged shield under a halo). Secret keys,
+herald keys and the chaos orb have drawn pictures (`PIX` in `main.ts`) in shops, beside your gold and on the Hero tab.
+
+**Not seen on screen:** most of the new paths (tests only), a quake with four players, the Mystic's fallback spot on a
+crowded floor. All numbers are first guesses.

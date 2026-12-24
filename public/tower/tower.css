@@ -400,27 +400,76 @@ button.lootcard:hover .choose { background: #ffd062; }
 #shop .ware .hold { width: 100%; margin-top: 4px; font-size: 14px; padding: 6px 10px; }
 #shop .ware .held { display: block; margin-top: 4px; color: #6b3fa0; font-weight: 700; }
 
-/* What an ability costs, on its button. Red when you cannot pay. A forked ability has a gold corner. */
+/* What an ability costs, on its button. Red when you cannot pay. An ability with a path taken has a gold corner. */
 .slot .cost { position: absolute; left: 4px; bottom: 0; font: 700 12px "Baloo 2", sans-serif; color: #2f6fd6; z-index: 1; }
 .slot.short .cost { color: #c0392b; }
 .slot.forked::after { content: ""; position: absolute; right: -2px; top: -2px; width: 0; height: 0; border-top: 12px solid var(--gold); border-left: 12px solid transparent; border-top-right-radius: 8px; }
-/* The skills part of the gear screen. */
-#bag h2 .pts { float: right; font: 700 16px "Baloo 2", sans-serif; padding: 2px 12px; border-radius: 999px; background: #d9cfb8; color: var(--ink); }
-#bag h2 .pts.have { background: var(--gold); }
-#bag .skills { display: grid; gap: 8px; }
-#bag .skill { display: grid; grid-template-columns: 56px 220px 1fr; gap: 10px; align-items: center; }
-#bag .skill > .slot { position: relative; width: 52px; height: 52px; }
-#bag .rankbox { display: grid; gap: 2px; }
-#bag .rankbox .pips { display: inline-flex; gap: 4px; }
-#bag .rankbox .pips i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; }
-#bag .rankbox .pips i.on { background: #1b84e6; }
-#bag .rankup { padding: 2px 8px; font-size: 13px; text-align: left; }
-#bag .forks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-#bag .fork { display: grid; gap: 2px; padding: 6px 8px; text-align: left; font-size: 14px; }
-#bag .fork small { font-weight: 600; line-height: 1.2; }
-#bag .fork .chips { display: flex; flex-wrap: wrap; gap: 3px; }
-#bag .fork .chips em { font: 700 11px "Baloo 2", sans-serif; padding: 0 6px; border-radius: 999px; background: #e7dcc3; color: var(--ink); }
-#bag .fork.mine { background: var(--gold); opacity: 1; }
-#bag .fork.armed { outline: 3px solid #1b84e6; }
-#bag .fork.armed::after { content: "Click again to choose"; font: 700 12px "Baloo 2", sans-serif; color: #1b84e6; }
-#bag .forks .none { opacity: .6; }
+/* The character screen: three pages, picked by the tabs along its top. */
+#bag .tabs { display: flex; gap: 6px; align-items: flex-end; margin: 0 0 14px; border-bottom: 3px solid var(--ink); }
+#bag .tab { font: 700 18px "Baloo 2", sans-serif; padding: 3px 20px; margin-bottom: -3px; border: 3px solid var(--ink); border-radius: 12px 12px 0 0; background: #d9cfb8; color: var(--ink); cursor: pointer; }
+#bag .tab:hover { background: #e7dcc3; }
+#bag .tab.on { background: var(--parchment); border-bottom-color: var(--parchment); padding-top: 6px; cursor: default; }
+#bag .tab:focus-visible, #bag .leaf:focus-visible, #bag .pip:focus-visible { outline: 3px solid #1b84e6; outline-offset: 2px; }
+#bag .tab em { font-style: normal; font-size: 14px; margin-left: 4px; padding: 0 7px; border: 2px solid var(--ink); border-radius: 999px; background: var(--gold); }
+#bag .tabs .note { margin: 0 0 6px auto; }
+#bag .carried { display: flex; gap: 18px; }
+#bag .carried span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The skills page. Each ability is a branch: a trunk through three ranks, then a split into three paths. */
+#bag .treehead { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; font-size: 15px; }
+#bag .treehead .pts { font: 700 16px "Baloo 2", sans-serif; padding: 2px 14px; border: 3px solid var(--ink); border-radius: 999px; background: #d9cfb8; white-space: nowrap; }
+#bag .treehead .pts.have { background: var(--gold); }
+#bag .tree { display: grid; }
+#bag .branch { display: grid; grid-template-columns: 56px 136px 250px 1fr; align-items: center; height: 96px; }
+#bag .branch + .branch { border-top: 2px dashed #d9cfb8; }
+#bag .branch > .slot { position: relative; width: 52px; height: 52px; }
+#bag .aname { display: grid; padding-left: 10px; line-height: 1.15; }
+#bag .aname b { font-size: 16px; }
+#bag .aname small { font-weight: 700; color: #9a6400; min-height: 1em; }
+#bag .trunkbox { position: relative; width: 250px; height: 96px; }
+#bag .lines { position: absolute; inset: 0; }
+#bag .lines path { fill: none; stroke: #c4b89e; stroke-width: 6; stroke-linecap: round; }
+#bag .lines path.on { stroke: #e0a81e; }
+#bag .lines .twig.shut { stroke: #d9cfb8; stroke-width: 4; stroke-dasharray: 1 9; }
+#bag .lines .knot { fill: #c4b89e; stroke: var(--ink); stroke-width: 2.5; }
+#bag .lines .knot.on { fill: #e0a81e; }
+#bag .pip { position: absolute; top: 48px; transform: translate(-50%, -50%); width: 32px; height: 32px; padding: 0; border: 3px solid var(--ink); border-radius: 50%; background: #efe6d2; color: var(--ink); font: 700 15px "Baloo 2", sans-serif; }
+#bag .pip.off, #bag .pip.next:disabled { color: #9c917d; border-color: #9c917d; }
+#bag .pip.on { background: var(--gold); }
+#bag .pip.next:not(:disabled) { background: #fff; cursor: pointer; box-shadow: 0 0 0 4px rgba(27, 132, 230, .35); }
+#bag .pip.next:not(:disabled):hover { background: #dff0ff; box-shadow: 0 0 0 6px rgba(27, 132, 230, .45); }
+#bag .leaves { display: grid; gap: 4px; }
+#bag .leaf { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border: 3px solid var(--ink); border-radius: 10px; background: #efe6d2; color: var(--ink); font: 700 14px "Baloo 2", sans-serif; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+#bag .leaf:hover { background: #fff8e6; }
+#bag .leaf b { flex: none; }
+#bag .leaf span { display: flex; gap: 4px; overflow: hidden; }
+#bag .leaf em, #bag .detail em { flex: none; font: 700 11px "Baloo 2", sans-serif; padding: 0 7px; border-radius: 999px; background: #d9cfb8; }
+#bag .leaf.sel { background: #dff0ff; box-shadow: 0 0 0 3px #1b84e6; }
+#bag .leaf.mine { background: var(--gold); }
+#bag .leaf.mine em { background: #fff3c4; }
+#bag .leaf.shut { opacity: .42; }
+#bag .detail { position: sticky; bottom: -2px; display: flex; gap: 14px; align-items: center; justify-content: space-between; min-height: 62px; margin-top: 8px; padding: 8px 14px; border: 3px solid var(--ink); border-radius: 12px; background: #fff8e6; }
+#bag .detail div { display: grid; gap: 2px; }
+#bag .detail b { font-size: 17px; }
+#bag .detail .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#bag .detail .btn { flex: none; }
+#bag .detail small { flex: none; font-weight: 700; color: #6b5d50; }
+
+/* Small pictures drawn by the game itself: keys and the chaos orb's gem. */
+.pix { display: inline-block; flex: none; background-size: 100% 100%; image-rendering: pixelated; vertical-align: middle; }
+#carry { display: inline-flex; gap: 8px; opacity: 1; }
+#carry span { display: inline-flex; align-items: center; gap: 2px; font-weight: 700; }
+/* The Mystic's three wares. */
+#shop .rune { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: 3px solid var(--ink); border-radius: 50%; background: #1f4f7a; }
+#shop .rune svg { width: 28px; height: 28px; fill: none; stroke: #bff2ff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Two pale pieces on the mana bar: what the ability under the mouse would take, and what a cast has just taken. */
+.meter i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+#managhost { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .9) 0 3px, rgba(255, 255, 255, .4) 3px 6px); }
+#managhost.short { background: rgba(232, 72, 60, .85); }
+#manaspent { background: #e6f4ff; opacity: 0; }
+#manaspent.go { animation: manaspent .7s ease-out; }
+@keyframes manaspent { from { opacity: .95; } to { opacity: 0; } }
+.meter.nomana { animation: nomana .35s; }
+@keyframes nomana { 20% { transform: translateX(-4px); border-color: #e8483c; } 60% { transform: translateX(4px); border-color: #e8483c; } }
+@media (prefers-reduced-motion: reduce) { .meter.nomana, #manaspent.go { animation-duration: .01s; } }
