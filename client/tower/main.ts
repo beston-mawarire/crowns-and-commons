@@ -8,7 +8,7 @@ import { OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTI
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
-import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound } from "./sound";
+import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound, windUp, windFull } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -131,7 +131,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -699,7 +699,7 @@ function onSnapshot(m: any) {
 
 /** Shield Bash: its whole reach lights up on the floor, the way an enemy's warning does, in the Crusader's blue. */
 function bashFx(x: number, y: number, ang: number, now: number, wide = 1) {
-  S.fx.push({ kind: "cone", x, y, t0: now, life: 300, a: ang, half: 0.79, r: 2.5 * wide, colour: "111, 182, 255" });
+  S.fx.push({ kind: "bash", x, y, t0: now, life: 420, a: ang, r: 2.2 * wide, colour: "111, 182, 255" });
   emit(DUST, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2 + 0.3, 7, "#d9cdb8", { dir: ang, spread: 1.4, speed: 4, z: 0.1 });
   emit(SPARK, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2, 6, "#bfe0ff", { dir: ang, spread: 1.2, speed: 7 });
   jolt(4, ang + Math.PI); if (Math.hypot(x - S.x, y - S.y) < 1) hitstop(40);
@@ -860,7 +860,14 @@ function playEvent(ev: any, now: number) {
       emit(DUST, ev.x, ev.y + 0.2, 12, "#cfd8e6", { ring: r * 0.9, speed: 2.5, z: 0.05 });
       jolt(mine ? 4 : 2);
     }
-    else if (ev.a === "sanctuary") sfx("aegis", 0.6);
+    else if (ev.a === "sanctuary") {
+      // Holy ground is laid: a shaft of green light, a ring running out to the edge, and motes thrown up along it.
+      const r = 3.5 * (S.areas.get(ev.id) ?? 1);
+      sfx("aegis", 0.6, 1.25); sfx("loot", 0.3, 1.7);
+      S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 560, r: 1.1, colour: "150, 240, 170" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 420, r: r * 1.05, colour: "#eaffd6" }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 520, r: r * 1.5, colour: "#5fd97a", n: 1 });
+      emit(SPARK, ev.x, ev.y, 28, "#d4ffd9", { ring: r * 0.95, speed: 1.2, up: 3.5, z: 0.1, life: 0.8 });
+      emit(SPARK, ev.x, ev.y, 10, "#ffe58a", { ring: r * 0.5, speed: 1, up: 4, z: 0.1, life: 0.7 });
+    }
     else if (ev.a === "palm") {
       // A streak of jade light along the dash, and a burst of it where the palm lands.
       const c = Math.cos(ev.ang), s2 = Math.sin(ev.ang), L = 4;
@@ -891,7 +898,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "avatar" || ev.a === "eruption") { if (!mine) ultimateFx(ev.a, ev.x, ev.y, now); }
     else if (ev.a === "focus") { if (!mine) ultimateFx("focus", ev.x, ev.y, now, ev.ang, ev.n); }
     else if (ev.a === "resurrect") { const [x, y] = where(ev.to); ultimateFx("resurrect", x, y, now); }
-    else if (ev.a === "bash") { if (!mine) { S.swings.set(ev.id, now); bashFx(ev.x, ev.y, ev.ang, now, S.areas.get(ev.id) ?? 1); } }
+    else if (ev.a === "bash") { if (!mine) { bashFx(ev.x, ev.y, ev.ang, now, S.areas.get(ev.id) ?? 1); } }
     else if (ev.a === "mend") { const [x, y] = where(ev.to); S.fx.push({ kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }); sfx("loot", 0.6, 1.5); }
     else if (ev.a === "blink") { S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }); synth("blink", mine ? 0.45 : 0.25); }
     else if (!mine && (ev.a === "swing" || ev.a === "staff")) meleeFx(ev.id, ev.a, ev.x, ev.y, ev.ang, ev.v, now, !!((S.snaps.at(-1)?.p.get(ev.id)?.[7] ?? 0) & 2));
@@ -1653,6 +1660,15 @@ function press(slot: number) {
   }
 }
 
+/** Whether the wind-up sound is playing, and whether it has reached the top. */
+let winding = false, woundUp = false;
+/** Once a frame: the hum of an ability being wound up starts with the hold, pings at full, and stops when it is let go or broken off. */
+function windSound(now: number) {
+  if (S.charge && !winding) { winding = true; woundUp = false; windUp(focusSecs()); }
+  else if (!S.charge && winding) { winding = false; windUp(0); }
+  if (S.charge && !woundUp && now - S.charge.t0 >= focusSecs() * 1000) { woundUp = true; windFull(); }
+}
+
 /** A slot's key or button comes up: a held ability stops, a charged one fires. */
 function release(slot: number) {
   if (!S.held.delete(slot)) return;
@@ -1726,7 +1742,7 @@ function tryCast(k: AbilityId) {
     if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; }
   }
   fire(k);
-  if (k === "bash") { S.swingAt = now; bashFx(S.x, S.y, S.aim, now, S.areas.get(S.me) ?? 1); }
+  if (k === "bash") { bashFx(S.x, S.y, S.aim, now, S.areas.get(S.me) ?? 1); }
   else if (k === "swing" || k === "staff") {
     const avatar = ((myRow()?.[7] ?? 0) & 2) !== 0, art = myArt(), aim = S.aim;
     S.swingAt = now + (art?.lunge && !avatar ? art.delay! * 1000 : 0);
@@ -1796,6 +1812,7 @@ function loop(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const f = S.floor;
+  windSound(now);
   if (!f || $("#game").hidden) return;
   const me = myRow();
   const state = me?.[6] ?? 0;
@@ -2925,10 +2942,33 @@ function drawZones(sNow: number, now: number) {
       glow(wx, wy, z.r * 1.45, "#8ec8ff", (0.34 + 0.1 * beat) * fade);
       if (Math.random() < 0.3) { const an = Math.random() * 6.283, d = Math.random() * z.r * 0.9; emit(SPARK, wx + Math.cos(an) * d, wy + Math.sin(an) * d, 1, "#e6f4ff", { up: 2.6, speed: 0.3, life: 0.7, z: 0.1 }); }
     } else if (z.kd === "sanctuary") {
-      const pulse = z.pulse ? Math.max(0, 1 - (now - z.pulse) / 400) : 0;
-      if (pulse > 0) glow(wx, wy, z.r * 1.3, "#8ff0a0", 0.5 * pulse);
-      circle(z.r); ctx.fillStyle = `rgba(123, 224, 138, ${0.14 + 0.25 * pulse})`; ctx.fill();
-      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#c8f7c0"; ctx.setLineDash([scale * 4, scale * 3]); ctx.lineDashOffset = now / 80; ctx.stroke(); ctx.setLineDash([]);
+      const pulse = z.pulse ? Math.min(1, Math.max(0, 1 - (now - z.pulse) / 400)) : 0;
+      // Holy ground: a soft green field, brightest at its rim, with a turning flower of eight petals, a ring of gold marks,
+      // motes that rise from it, and a wave that runs from the middle to the edge each time it pulses.
+      const R = z.r * px, fade = Math.min(1, left * z.dur * 2.5), turn = now / 2600;
+      glow(wx, wy, z.r * 1.3, "#8ff0a0", (0.16 + 0.4 * pulse) * fade);
+      ctx.globalAlpha = fade;
+      const field = ctx.createRadialGradient(zx, zy, R * 0.1, zx, zy, R);
+      field.addColorStop(0, `rgba(190, 255, 200, ${0.22 + 0.2 * pulse})`); field.addColorStop(0.7, `rgba(123, 224, 138, ${0.12 + 0.15 * pulse})`); field.addColorStop(1, `rgba(123, 224, 138, ${0.3 + 0.2 * pulse})`);
+      circle(z.r); ctx.fillStyle = field; ctx.fill();
+      ctx.lineWidth = scale * 2; ctx.strokeStyle = `rgba(222, 255, 214, ${0.75 + 0.25 * pulse})`; ctx.stroke();
+      circle(z.r * 0.86); ctx.lineWidth = scale; ctx.strokeStyle = "rgba(255, 229, 138, 0.55)"; ctx.setLineDash([scale * 2, scale * 5]); ctx.lineDashOffset = -now / 70; ctx.stroke(); ctx.setLineDash([]);
+      // The flower: eight petals, each two arcs that meet at a point.
+      ctx.lineWidth = scale * 1.3; ctx.strokeStyle = `rgba(214, 255, 217, ${0.5 + 0.4 * pulse})`; ctx.fillStyle = `rgba(160, 240, 175, ${0.1 + 0.12 * pulse})`;
+      for (let i = 0; i < 8; i++) {
+        const an = turn + (i * Math.PI) / 4, tipX = zx + Math.cos(an) * R * 0.7, tipY = zy + Math.sin(an) * R * 0.7, side = R * 0.2;
+        const mx = zx + Math.cos(an) * R * 0.38, my = zy + Math.sin(an) * R * 0.38;
+        ctx.beginPath(); ctx.moveTo(zx, zy);
+        ctx.quadraticCurveTo(mx - Math.sin(an) * side, my + Math.cos(an) * side, tipX, tipY);
+        ctx.quadraticCurveTo(mx + Math.sin(an) * side, my - Math.cos(an) * side, zx, zy);
+        ctx.fill(); ctx.stroke();
+      }
+      // Gold marks round the rim, turning the other way.
+      for (let i = 0; i < 12; i++) { const an = -turn * 1.6 + (i * Math.PI) / 6, s = scale * (i % 3 ? 2 : 3.5); ctx.save(); ctx.translate(zx + Math.cos(an) * R * 0.93, zy + Math.sin(an) * R * 0.93); ctx.rotate(Math.PI / 4); ctx.fillStyle = i % 3 ? "rgba(234, 255, 214, 0.85)" : "rgba(255, 229, 138, 0.95)"; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.restore(); }
+      // The pulse: a bright wave from the middle to the edge.
+      if (pulse > 0) { circle(z.r * (1 - pulse)); ctx.lineWidth = scale * 4 * pulse; ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * pulse})`; ctx.stroke(); }
+      ctx.globalAlpha = 1;
+      if (Math.random() < 0.35) { const an = Math.random() * 6.283, d = Math.random() * z.r * 0.9; emit(SPARK, wx + Math.cos(an) * d, wy + Math.sin(an) * d, 1, Math.random() < 0.25 ? "#ffe58a" : "#c9ffd0", { up: 2.2, speed: 0.3, life: 0.9, z: 0.1 }); }
     } else if (z.kd === "caltrops" && z.v === 1) {
       // Rupture: blood on the floor, spreading from where the enemy stood.
       const grow = Math.min(1, 0.3 + (1 - left) * 6);
@@ -3410,6 +3450,34 @@ function drawFx(now: number) {
     } else if (e.kind === "ring") {
       if (k < 0) continue;
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * (0.6 + 0.4 * k), 0, 7); ctx.lineWidth = scale * 3 * (1 - k); ctx.strokeStyle = e.colour!; ctx.globalAlpha = 1 - k; ctx.stroke(); ctx.globalAlpha = 1;
+    } else if (e.kind === "bash") {
+      if (k < 0) continue;
+      // A shield driven forward: its face rushes out along the aim, stops hard, and the shock of it spreads ahead in blunt bars.
+      const a = e.a!, out = Math.min(1, k * 2.6), d = e.r! * px * (0.2 + 0.6 * out), fade = 1 - k;
+      const cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d, s = px * (0.75 + 0.35 * out);
+      // Lines of speed behind it.
+      ctx.lineCap = "round"; ctx.lineWidth = scale * 2; ctx.strokeStyle = `rgba(190, 224, 255, ${0.7 * fade})`;
+      for (const side of [-0.45, 0, 0.45]) {
+        const ox = -Math.sin(a) * side * s, oy = Math.cos(a) * side * s;
+        ctx.beginPath(); ctx.moveTo(cx + ox - Math.cos(a) * s * 0.7, cy + oy - Math.sin(a) * s * 0.7); ctx.lineTo(cx + ox - Math.cos(a) * s * (1.3 + 0.5 * out), cy + oy - Math.sin(a) * s * (1.3 + 0.5 * out)); ctx.stroke();
+      }
+      // The shield itself, upright so it reads as a shield: a heater's shape, a pale rim, a gold boss and bar.
+      ctx.save(); ctx.translate(cx, cy - px * 0.35); ctx.globalAlpha = Math.min(1, fade * 1.6);
+      ctx.beginPath(); ctx.moveTo(-s * 0.5, -s * 0.55); ctx.lineTo(s * 0.5, -s * 0.55); ctx.lineTo(s * 0.5, s * 0.05); ctx.quadraticCurveTo(s * 0.45, s * 0.5, 0, s * 0.7); ctx.quadraticCurveTo(-s * 0.45, s * 0.5, -s * 0.5, s * 0.05); ctx.closePath();
+      ctx.fillStyle = `rgba(${e.colour}, 0.8)`; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2faff"; ctx.stroke();
+      ctx.fillStyle = "#f2b33d"; ctx.fillRect(-scale, -s * 0.4, scale * 2, s * 0.85); ctx.fillRect(-s * 0.32, -s * 0.12, s * 0.64, scale * 2);
+      ctx.restore();
+      // The shock ahead: three short thick bars, one behind the other, pushed out as it lands.
+      if (k > 0.25) {
+        const j = (k - 0.25) / 0.75;
+        ctx.lineCap = "butt";
+        for (let i = 0; i < 3; i++) {
+          const rr = s * (0.8 + i * 0.45 + j * 1.1), half = 0.55 - i * 0.12;
+          ctx.beginPath(); ctx.arc(cx - Math.cos(a) * s * 0.3, cy - Math.sin(a) * s * 0.3, rr, a - half, a + half);
+          ctx.lineWidth = scale * (5 - i * 1.3) * (1 - j); ctx.strokeStyle = `rgba(255, 255, 255, ${(0.9 - i * 0.2) * (1 - j)})`; ctx.stroke();
+        }
+      }
+      ctx.lineCap = "butt";
     } else if (e.kind === "cone") {
       if (k < 0) continue;
       // The whole reach, filled, with a bright front edge sweeping out.

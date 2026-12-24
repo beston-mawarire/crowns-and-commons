@@ -89,6 +89,40 @@ export function holdSound(kind: "flame" | "zap" | null) {
   held = { kind, stop: () => { gain.gain.cancelScheduledValues(c.currentTime); gain.gain.setTargetAtTime(0, c.currentTime, 0.05); src.stop(c.currentTime + 0.25); for (const o of extra) o.stop(); } };
 }
 
+let wind: { stop: () => void } | null = null;
+/**
+ * An ability being wound up: a taut hum that climbs and tightens for `secs` seconds and then holds at the top.
+ * `windUp(0)` stops it (the shot is loosed, or the wind-up is broken off).
+ */
+export function windUp(secs: number, volume = 0.22) {
+  wind?.stop(); wind = null;
+  if (!ctx || muted || secs <= 0) return;
+  const c = ctx, t = c.currentTime, v = volume * loud.sound;
+  const low = c.createOscillator(), high = c.createOscillator(), shake = c.createOscillator(), depth = c.createGain(), filter = c.createBiquadFilter(), gain = c.createGain();
+  low.type = "sawtooth"; high.type = "triangle";
+  low.frequency.setValueAtTime(110, t); low.frequency.exponentialRampToValueAtTime(440, t + secs);
+  high.frequency.setValueAtTime(165, t); high.frequency.exponentialRampToValueAtTime(660, t + secs);
+  filter.type = "lowpass"; filter.frequency.setValueAtTime(380, t); filter.frequency.exponentialRampToValueAtTime(2400, t + secs);
+  gain.gain.setValueAtTime(v * 0.15, t); gain.gain.linearRampToValueAtTime(v, t + secs);
+  // A quiver that quickens as it nears the top, like a string pulled tighter.
+  shake.frequency.setValueAtTime(6, t); shake.frequency.linearRampToValueAtTime(24, t + secs); depth.gain.value = v * 0.3;
+  shake.connect(depth).connect(gain.gain);
+  low.connect(filter); high.connect(filter); filter.connect(gain).connect(c.destination);
+  for (const o of [low, high, shake]) o.start(t);
+  wind = { stop: () => { gain.gain.cancelScheduledValues(c.currentTime); gain.gain.setTargetAtTime(0, c.currentTime, 0.03); for (const o of [low, high, shake]) o.stop(c.currentTime + 0.2); } };
+}
+/** The wind-up has reached the top: two bright pings, the second higher. */
+export function windFull(volume = 0.3) {
+  if (!ctx || muted) return;
+  const t = ctx.currentTime, v = volume * loud.sound;
+  [1320, 1980].forEach((hz, i) => {
+    const osc = ctx!.createOscillator(), gain = ctx!.createGain();
+    osc.type = "sine"; osc.frequency.value = hz;
+    gain.gain.setValueAtTime(v, t + i * 0.07); gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.07 + 0.25);
+    osc.connect(gain).connect(ctx!.destination); osc.start(t + i * 0.07); osc.stop(t + i * 0.07 + 0.3);
+  });
+}
+
 /** Short made-up sounds with no file: "blink" is a quick falling whoosh, "boom" a deep thump, "frost" a bright shatter. */
 export function synth(kind: "blink" | "boom" | "frost", volume = 0.5) {
   if (!ctx || muted) return;
