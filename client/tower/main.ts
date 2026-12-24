@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, HAP, MERCHANT, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, HAP, MERCHANT, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -233,6 +233,10 @@ const S = {
   sigils: [] as string[],
   /** Reforges taken at the forge, and how many times each. */
   forges: {} as Forges,
+  /** My ability ranks, the fork chosen for each ability, and skill points left to spend. */
+  ranks: {} as Ranks,
+  forks: {} as Forked,
+  pts: 0,
   /** Pools I have drunk from on this run, as "floor:pool". */
   wells: [] as string[],
   /** Veins already mined on this floor, and the one being mined now (its number, the seconds left, who by). */
@@ -351,7 +355,7 @@ function keyList() {
   const k = kit();
   const rows = [["<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>", "Move"], ["<kbd>Mouse</kbd>", "Aim"],
     ["<kbd>Left click</kbd>", ABILITY[k[0]].name], ["<kbd>Right click</kbd>", ABILITY[k[1]].name], ["<kbd>Q</kbd>", ABILITY[k[2]].name], ["<kbd>E</kbd>", ABILITY[k[3]].name], ["<kbd>R</kbd>", ABILITY[k[4]].name],
-    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>C</kbd>", ABILITY[k[5]].name], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>L</kbd>", "Choose a level-up"], ["<kbd>M</kbd>", "Open or close the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>N</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
+    ["<kbd>Space</kbd>", "Dodge roll"], ["<kbd>1</kbd> <kbd>2</kbd>", "Health potion, mana potion"], ["<kbd>F</kbd>", "Open a chest, trade"], ["<kbd>G</kbd>", "Use a chaos orb or a herald key"], ["<kbd>C</kbd>", ABILITY[k[5]].name], ["<kbd>I</kbd>", "Your gear and Lesser Blessings"], ["<kbd>K</kbd>", "Your skills: spend skill points"], ["<kbd>M</kbd>", "Open or close the big map"], ["<kbd>T</kbd>", "Teleport to the way out, once found"], ["<kbd>N</kbd>", "Sound on or off"], ["<kbd>Esc</kbd>", "Menu"]];
   return rows.map(([key, what]) => `<li>${key} ${what}</li>`).join("");
 }
 
@@ -642,6 +646,9 @@ function onSnapshot(m: any) {
   while (S.snaps.length > 40) S.snaps.shift();
   if (m.y) {
     S.you = { ...m.y, at: performance.now() };
+    // Ranks, forks and points come with every update, so a reload or a late join has them at once.
+    if (m.y.ranks && (JSON.stringify(m.y.ranks) !== JSON.stringify(S.ranks) || JSON.stringify(m.y.forks) !== JSON.stringify(S.forks))) { S.ranks = m.y.ranks; S.forks = m.y.forks; if ($("#bar").children.length) buildBar(); }
+    if (typeof m.y.pts === "number" && m.y.pts !== S.pts) { S.pts = m.y.pts; if (S.bag) renderBag(); }
     for (const ev of m.y.ev) {
       if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
@@ -664,6 +671,12 @@ function onSnapshot(m: any) {
       else if (ev.k === "stock") { S.stock = ev.list; if (S.shop) renderShop(); }
       else if (ev.k === "wares") { S.wares = ev.list; if (S.shop) renderShop(); }
       else if (ev.k === "wells") S.wells = ev.list;
+      else if (ev.k === "skills") {
+        S.ranks = ev.ranks; S.forks = ev.forks; S.pts = ev.pts;
+        if (ev.level) { sfx("page", 0.8); toast("A skill point. Press K to spend it."); }
+        buildBar();
+        if (S.bag) renderBag();
+      }
       else if (ev.k === "gear") { S.forges = ev.forges ?? {}; S.wells = ev.wells ?? S.wells; S.gear = ev.gear; S.sigils = ev.sigils; S.st = ev.st; S.pack = ev.bag ?? []; if (S.bag) renderBag(); if (S.picking) renderPick(); }
       else if (ev.k === "pending") {
         S.pending = ev.list;
@@ -894,7 +907,7 @@ addEventListener("keydown", (e) => {
   else if (k === "g") special();
   else if (k === "`" || k === "~") openDev();
   else if (k === "i") openBag(!S.bag);
-  else if (k === "l") openPick(!(S.picking && S.pickLevel), true);
+  else if (k === "k" || k === "l") openBag(!S.bag);
   else if (k === "t") { if (S.floor?.open) send({ t: "recall" }); }
   else if (k === "n") toast(toggleMute() ? "Sound off" : "Sound on");
 });
@@ -1016,7 +1029,8 @@ const GUIDE: [string, string][] = [
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
   ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
-  ["Spending gold", "A peddler does work for gold as well as selling things: tempering a piece you wear, a mystery box, and new stock on the stall. Each costs more every time you buy it. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price."],
+  ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time."],
+  ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press K. A point buys a rank of an ability (three at most: stronger, but it costs more mana) or one of its forks. A fork changes how the ability works and is for the rest of the run, so it takes two clicks. The number on each ability button is its mana cost."],
   ["Giving gold", "With friends, open your gear with I and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
@@ -1121,7 +1135,8 @@ function renderShop() {
         const fee = Math.round(w.price * MERCHANT.hold), owe = w.price - w.paid;
         return `<div class="ware"><button class="btn buy gearbuy" data-item="ware:${i}" ${w.sold || you.gold < owe ? "disabled" : ""}><span class="lootcard r${w.item.rarity}">${itemCard(w.item, true)}</span><em>${w.sold ? "Sold" : owe}</em></button>` +
           (w.sold ? "" : w.paid ? `<small class="held">Held for you. ${w.paid} gold paid, ${owe} to go.</small>` : `<button class="btn buy hold" data-item="hold:${i}" ${you.gold < fee ? "disabled" : ""}>Hold it for me: ${fee} gold now, off the price later</button>`) + `</div>`;
-      }).join("") + `<p class="note">What is not held will be gone when you next meet. Walk away or press F to close.</p>`;
+      }).join("") + (() => { const price = rerollPrice(S.tier, (you as any).rr ?? 0); return `<button class="btn buy" data-item="wares:new" ${you.gold < price ? "disabled" : ""}><span class="flask blue"></span><span><b>Show me other wares</b><small>Three new pieces. What is held for you stays.</small></span><em>${price}</em></button>`; })() +
+      `<p class="note">What is not held will be gone when you next meet. Walk away or press F to close.</p>`;
     if (html === shopHtml) return;
     $("#shop").innerHTML = shopHtml = html;
     for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => send({ t: "buy", item: b.dataset.item });
@@ -1149,9 +1164,9 @@ function renderShop() {
       const it = SHOP_ITEMS[item];
       return `<button class="btn buy" data-item="${item}" ${you.gold < price ? "disabled" : ""}><span class="${it.icon}"></span><span><b>${it.name}</b><small>${it.text} You carry ${have[item]}.</small></span><em>${price}</em></button>`;
     }).join("") +
-    (shop.kind === "peddler" ? `<p class="note">The peddler's work. Each costs more the more of it you have had.</p>` + (Object.keys(SERVICES) as ServiceId[]).map((id) => {
+    (shop.kind === "peddler" ? "" + (Object.keys(SERVICES) as ServiceId[]).map((id) => {
       const price = servicePrice(id, S.tier, (you as any).svc?.[id] ?? 0);
-      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask ${id === "temper" ? "yellow" : id === "restock" ? "blue" : "red"}"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
+      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask blue"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
     }).join("") : "") +
     (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}><span class="flask yellow"></span><span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
     (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore"><span class="flask blue"></span><span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
@@ -1425,7 +1440,18 @@ function renderBag() {
   // Armour first, with what it does: the class's own and the gear's together, and the share of each hit it stops on this floor.
   const guard = S.you?.arm !== undefined ? `<li><b>${S.you.arm} armour</b>: enemy hits do ${S.you.cut}% less on this floor</li>` : "";
   const totals = guard + (st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k] && k !== "armour").map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "");
-  $("#bag").innerHTML = `<h2>Your gear</h2><div class="cards">${slots.map((sl) => {
+  const skills = `<h2>Your skills <span class="pts${S.pts > 0 ? " have" : ""}">${S.pts} skill point${S.pts === 1 ? "" : "s"}</span></h2><div class="skills">${kit().map((k, i) => {
+    const def = ABILITY[k], rank = S.ranks[k] ?? 0, forks = FORKS[k], mine = S.forks[k];
+    const held = howOf(k, S.forks) === "hold";
+    const now = held ? `${Math.round(drainOf(k, S.ranks, S.forks) * 10) / 10}/s` : String(manaCost(k, S.cls, S.ranks, S.forks));
+    const next = held ? `${Math.round(drainOf(k, { ...S.ranks, [k]: rank + 1 }, S.forks) * 10) / 10}/s` : String(manaCost(k, S.cls, { ...S.ranks, [k]: rank + 1 }, S.forks));
+    const gain = RANK_UTILITY.includes(k) ? `${Math.round(RANK.cd * 100)}% shorter cooldown` : i === 0 ? `${Math.round(RANK.basic * 100)}% stronger` : `${Math.round(RANK.power * 100)}% stronger`;
+    return `<div class="skill"><span class="slot"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span>
+      <div class="rankbox"><b>${mine && forks ? forks[mine].name : def.name}</b><span class="pips">${Array.from({ length: RANK.max }, (_, n) => `<i${n < rank ? ' class="on"' : ""}></i>`).join("")}</span>
+        ${rank < RANK.max ? `<button class="btn rankup" data-k="${k}" ${S.pts < 1 ? "disabled" : ""}>Rank ${rank + 1}: ${gain}${now !== next ? `, mana ${now} → ${next}` : ""}</button>` : `<small>Rank ${RANK.max}: as strong as it gets.</small>`}</div>
+      <div class="forks">${forks ? Object.entries(forks).map(([id, f]) => `<button class="btn fork${mine === id ? " mine" : ""}" data-k="${k}" data-f="${id}" ${mine || S.pts < 1 ? "disabled" : ""}><b>${f.name}</b><small>${f.text}</small><span class="chips">${f.chips.map((c) => `<em>${c}</em>`).join("")}</span></button>`).join("") : `<small class="none">No forks for this one yet.</small>`}</div></div>`;
+  }).join("")}</div><p class="note">A point buys one rank or one fork. A fork changes how the ability works, and is for the rest of the run.</p>`;
+  $("#bag").innerHTML = skills + `<h2>Your gear</h2><div class="cards">${slots.map((sl) => {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
@@ -1443,6 +1469,13 @@ function renderBag() {
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}<p class="note">Press I to close.</p>`;
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" ? "coins" : "loot", 0.6, 1.2); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag .rankup")) b.onclick = () => { send({ t: "skill", k: b.dataset.k, what: "rank" }); sfx("page", 0.7); };
+  // A fork is for the rest of the run, so it takes two clicks: the first arms the button, the second chooses.
+  for (const b of document.querySelectorAll<HTMLElement>("#bag .fork")) b.onclick = () => {
+    if (b.classList.contains("armed")) { send({ t: "skill", k: b.dataset.k, what: b.dataset.f }); sfx("loot", 0.8, 1.2); return; }
+    for (const o of document.querySelectorAll("#bag .fork.armed")) o.classList.remove("armed");
+    b.classList.add("armed");
+  };
   for (const b of document.querySelectorAll<HTMLElement>("#bag .givegold button")) b.onclick = () => { send({ t: "give", to: b.dataset.to, n: b.dataset.n === "all" ? S.you?.gold ?? 0 : +b.dataset.n! }); sfx("coins", 0.7); setTimeout(() => { if (S.bag) renderBag(); }, 250); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag .give")) b.onclick = () => { send({ t: "drop", slot: b.dataset.slot }); openBag(false); };
 }
@@ -1463,16 +1496,17 @@ function press(slot: number) {
   S.held.add(slot);
   const k = kit()[slot], def = ABILITY[k];
   const now = performance.now();
-  if (def.how === "press") return tryCast(k);
+  const how = howOf(k, S.forks);
+  if (how === "press") return tryCast(k);
   if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 300) return;
   if ((myRow()?.[7] ?? 0) & 1280) return;
-  if (def.how === "hold") {
+  if (how === "hold") {
     if (S.you.mana < 4) return void toast("Not enough mana");
     S.chan = k; S.charge = null;
     const [cx, cy] = toWorld(S.mouse.x, S.mouse.y);
     send({ t: "chan", k, on: true, x: cx, y: cy });
   } else {
-    if (S.you.mana < def.mana) return void toast("Not enough mana");
+    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks)) return void toast("Not enough mana");
     S.charge = { k, t0: now };
   }
 }
@@ -1545,7 +1579,7 @@ function tryCast(k: AbilityId) {
     S.lastBasic = now;
   } else {
     if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 400) return;
-    if (S.you.mana < def.mana) return void toast("Not enough mana");
+    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks)) return void toast("Not enough mana");
     S.lastCast[k] = now;
     if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; }
   }
@@ -1644,7 +1678,7 @@ function loop(now: number) {
     // If a door shut on top of us, the server will move us; do not fight it.
     if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
     if (state !== 0) { S.chan = null; S.charge = null; S.held.clear(); }
-    if (S.held.has(0) && ABILITY[kit()[0]].how === "press") tryCast(kit()[0]);
+    if (S.held.has(0) && howOf(kit()[0], S.forks) === "press") tryCast(kit()[0]);
     // The server ends a held spell when the mana is gone.
     if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
     if (S.shop && !nearShop() && !nearShrine() && !nearMerchant()) openShop(false);
@@ -3347,8 +3381,11 @@ function drawMinimap(f: Floor, players: Drawn[]) {
 function buildBar() {
   const slots = kit().map((k, i) => {
     const def = ABILITY[k];
-    const cost = def.how === "hold" ? `${def.drain} mana a second` : def.mana ? `${def.mana} mana` : "";
-    return `<div class="slot${i === 4 ? " ult" : ""}" id="s-${i}" title="${def.name}${cost ? ": " + cost : ""}. ${def.text}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd><i></i><em></em></div>`;
+    // What it costs is written on the button: mana for a press, mana a second for a hold. Ranks and forks change it.
+    const held = howOf(k, S.forks) === "hold", fk = S.forks[k] ? FORKS[k]?.[S.forks[k]!] : undefined;
+    const n = held ? Math.round(drainOf(k, S.ranks, S.forks) * 10) / 10 : manaCost(k, S.cls, S.ranks, S.forks);
+    const cost = held ? (n ? `${n} mana a second` : "") : n ? `${n} mana` : "";
+    return `<div class="slot${i === 4 ? " ult" : ""}${fk ? " forked" : ""}" id="s-${i}" title="${fk ? fk.name : def.name}${cost ? ": " + cost : ""}. ${fk ? fk.text : def.text}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd><i></i><em></em>${n ? `<b class="cost">${n}${held ? "/s" : ""}</b>` : ""}</div>`;
   });
   $("#bar").innerHTML = slots.join("") +
     `<div class="slot gap" id="s-roll" title="Dodge roll: nothing can hit you during it"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1112 6.9 M16 14v5h5"/></svg><kbd>Space</kbd><i></i></div>
@@ -3371,8 +3408,9 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   $("#manatext").textContent = `${you.mana} / ${you.mm || c.mana}`;
   const badge = $("#reward");
   const levels = S.pending.filter((x) => x.what === "level").length, loot = S.pending.length - levels;
-  badge.hidden = !S.pending.length || S.picking;
-  badge.textContent = levels ? (levels > 1 ? `${levels} level-ups: press L` : "Level up: press L") + (loot ? `, and ${loot} unclaimed` : "") : loot > 1 ? `${loot} rewards unclaimed: click to choose` : "A reward unclaimed: click to choose";
+  // Rewards waiting to be chosen come first; otherwise, skill points waiting to be spent.
+  badge.hidden = S.picking || S.bag || (!S.pending.length && S.pts < 1);
+  badge.textContent = S.pending.length ? (S.pending.length > 1 ? `${S.pending.length} rewards unclaimed: click to choose` : "A reward unclaimed: click to choose") : S.pts > 1 ? `${S.pts} skill points: press K` : "A skill point: press K";
   $("#gold").textContent = String(you.gold);
   $("#feather").hidden = !you.feather;
   $("#timer").textContent = fmtTime(Math.max(0, serverNow() - S.ms0));
@@ -3446,7 +3484,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     const was = el.dataset.busy === "1", busy = left > 0.05;
     if (was && !busy) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
     if (was !== busy) el.dataset.busy = busy ? "1" : "0";
-    el.classList.toggle("short", you.mana < (def.how === "hold" ? 4 : def.mana));
+    el.classList.toggle("short", you.mana < (howOf(k, S.forks) === "hold" ? (k === "bash" ? manaCost(k, S.cls, S.ranks, S.forks) : 4) : manaCost(k, S.cls, S.ranks, S.forks)));
     el.classList.toggle("active", active);
     el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
     if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : (you.chi ?? -1) >= 0 ? `Chi ${you.chi}` : "";
@@ -3547,7 +3585,7 @@ function start() {
     try { await navigator.clipboard.writeText(location.href); toast("Link copied. Send it to your friends."); } catch { toast(location.href); }
   };
   $("#leave").onclick = leaveRoom;
-  $("#reward").onclick = () => openPick(true, !S.pending.some((x) => x.what !== "level"));
+  $("#reward").onclick = () => (S.pending.length ? openPick(true) : openBag(true));
   $("#menu-resume").onclick = () => openMenu(false);
   $("#menu-help").onclick = () => { openMenu(false); openHelp(S.cls); };
   $("#lobby-help").onclick = () => openHelp(S.cls);

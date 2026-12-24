@@ -272,6 +272,34 @@ Rules in `HAP` and `World.stepHappenings`. **None of these is explained in the g
   there at the next meeting and what was paid comes off the price. Everything not held is new at each meeting.
 - Which floors he stands on was not said; half of them is a guess.
 
+## Skills: points, ranks and forks (24 December 2026)
+
+Design from the research report "Tower Raid: Skill Forks Design and Build Plan". Built so far: its steps 1 to 3.
+
+- **Skill points** (`World.pointsOf`): one for each party level after the first and one for each boss beaten before the
+  last, the same for every player. They replace the level-up pick of "wider, quicker or longer" (the old `ups` stay at
+  nought). K opens the skills, at the top of the gear screen.
+- **Ranks** (`RANK`): three for each ability, a point each. 20% more damage and healing from that ability (10% for the
+  basic attack) and 5 more mana (1 more a second if held). Abilities that cost nothing stay free. Abilities that neither
+  hurt nor heal come back 8% sooner a rank.
+- **Forks** (`FORKS`, `FORK`): one for each ability, a point, for the rest of the run, two clicks to choose. So far:
+  - Zip Zap: **Chain Zap** (jumps to 2 more for 60%; 3 more mana a second), **Thunderbolt** (a press: 30 mana, 6 s; one
+    bolt worth 45% of six seconds of holding; stuns 1 s; the target takes 25% more for 4 s), **Thrifty Zap** (40% less
+    mana, 20% less damage).
+  - Shield Bash: **Deflector** (cooldown 40% shorter, damage 40% less, stun halved; enemy shots within 3.6 tiles in
+    front fly back and hit enemies for four times their damage), **Shield Charge** (a 5-tile lunge first; 10 more
+    mana), **Bulwark** (held up to 2 s: every hit from the front is stopped; let go, or time up, and the bash goes out).
+- **Mana cost on each ability button**, red when you cannot pay. A forked ability has a gold corner.
+- **Not built yet:** forks for the other 22 abilities; changing a fork between levels of the tower; stuns wearing off
+  on bosses when stacked; the full character screen with tabs; the cost shown on the mana bar when hovering.
+
+## Shops and chests (24 December 2026)
+
+- The peddler's only work is new stock. The merchant shows other wares for 60 gold plus 10 a tier, half as much again
+  each time; held pieces stay.
+- A chest of gear holds one piece, sometimes two (one in five; a rich chest nearly half the time), never three. A boss
+  chest and a herald's chest give one pick, not two.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

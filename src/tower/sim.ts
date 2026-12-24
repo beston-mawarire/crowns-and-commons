@@ -122,7 +122,8 @@ export const howOf = (k: AbilityId, forks: Forked) => forkOf(k, forks)?.how ?? A
 export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked): number {
   const f = forkOf(k, forks), basic = k === CLASSES[cls].kit[0];
   const base = f?.how === "press" ? f.mana ?? 0 : ABILITY[k].mana + (f?.how ? 0 : f?.mana ?? 0);
-  return basic ? base : base + RANK.mana * (ranks[k] ?? 0);
+  // An ability that costs nothing (a basic attack, an ultimate) stays free at every rank.
+  return basic || base === 0 ? base : base + RANK.mana * (ranks[k] ?? 0);
 }
 /** What holding the ability costs a second. */
 export function drainOf(k: AbilityId, ranks: Ranks, forks: Forked): number {

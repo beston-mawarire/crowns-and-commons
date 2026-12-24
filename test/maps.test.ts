@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { AID, HAP, KNACK, LEAP, OPEN, World, TICK, MERCHANT, servicePrice } from "../src/tower/sim";
+import { AID, HAP, KNACK, LEAP, OPEN, World, TICK, MERCHANT, howOf, drainOf, rerollPrice, servicePrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -862,7 +862,97 @@ describe("playing on an open floor", () => {
       q.x = again.x + 1; q.y = again.y; q.gold = 5000;
       back.buy("p0", "ware:0");
       expect(q.gold).toBe(5000 - (held.price - fee));
+      // Other wares, for gold: the price rises, and nothing held is lost.
+      const names = q.wares.map((w: any) => w.item.name).join();
+      q.gold = 5000; q.wares[1].paid = 10;
+      const keep = q.wares[1].item.name;
+      back.buy("p0", "wares:new");
+      expect(q.gold).toBe(5000 - rerollPrice(back.tier, 0)); expect(q.rerolls).toBe(1);
+      expect(q.wares.map((w: any) => w.item.name).join()).not.toBe(names);
+      expect(q.wares.some((w: any) => w.item.name === keep && w.paid === 10)).toBe(true);
+      expect(rerollPrice(back.tier, 1)).toBe(Math.round(rerollPrice(back.tier, 0) * 1.5));
     }
     expect(met).toBe(1);
+  });
+
+  it("forks: Chain Zap jumps, Thunderbolt is one press that stuns and exposes, Thrifty Zap is cheap; a Deflector sends shots back, a Shield Charge lunges, a Bulwark blocks until let go", () => {
+    const one = (cls: "crusader" | "wizard", fork: [any, string] | null) => {
+      const w = new World(5, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", cls); let ms = 0; const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); }; step(2);
+      p.hp = p.maxHp = 1e6; p.mana = 500; w.partyLevel = 5;
+      if (fork) w.skill("p0", fork[0], fork[1]);
+      w.rng = () => 0.99; // no lucky hits, so the numbers can be compared
+      w.enemies.splice(0); w.packs.forEach((x: any) => (x.met = true)); // nobody else about
+      const dummy = (dx: number, dy = 0) => { const e = w.spawnEnemy(w.foes.big, p.x + dx, p.y + dy, 0); e.hp = e.maxHp = 1e6; e.idle = true; e.state = "stun"; e.until = 1e9; return e; };
+      return { w, p, step, dummy, lost: (e: any) => 1e6 - e.hp };
+    };
+    // Zip Zap, plain: held, one target.
+    let t = one("wizard", null);
+    let a = t.dummy(4), b = t.dummy(6, 2);
+    t.p.aim = 0; t.w.channel("p0", "zap", true); t.step(20);
+    const plain = t.lost(a), plainDrain = drainOf("zap", t.p.ranks, t.p.forks);
+    expect(plain).toBeGreaterThan(0); expect(t.lost(b)).toBe(0);
+    // Chain: the second is hit too, for less, and it costs more to hold.
+    t = one("wizard", ["zap", "chain"]);
+    a = t.dummy(4); b = t.dummy(6, 2);
+    t.p.aim = 0; t.w.channel("p0", "zap", true); t.step(20);
+    expect(t.lost(b)).toBeGreaterThan(0); expect(t.lost(b)).toBeLessThan(t.lost(a));
+    expect(drainOf("zap", t.p.ranks, t.p.forks)).toBe(plainDrain + 3);
+    // Thrifty: less mana, less damage.
+    t = one("wizard", ["zap", "thrifty"]);
+    a = t.dummy(4);
+    t.p.aim = 0; t.w.channel("p0", "zap", true); t.step(20);
+    expect(drainOf("zap", t.p.ranks, t.p.forks)).toBeCloseTo(plainDrain * 0.6); expect(t.lost(a)).toBeCloseTo(plain * 0.8, 0);
+    // Thunderbolt: cannot be held; one press, a stun, more damage taken after, and a cooldown.
+    t = one("wizard", ["zap", "bolt"]);
+    a = t.dummy(4); a.state = "chase"; a.until = 0;
+    expect(howOf("zap", t.p.forks)).toBe("press");
+    t.w.channel("p0", "zap", true);
+    expect(t.p.chan).toBe(null);
+    t.p.mana = 80;
+    t.w.cast("p0", "zap", 0, t.p.x + 4, t.p.y, 0);
+    expect(t.p.mana).toBe(50);
+    expect(t.lost(a)).toBeGreaterThan(plain * 0.5);
+    expect(a.st.stunUntil ?? a.until).toBeGreaterThan(t.w.time);
+    expect(a.exposedUntil).toBeGreaterThan(t.w.time);
+    const before = t.lost(a);
+    t.w.cast("p0", "zap", 0, t.p.x + 4, t.p.y, 0);
+    expect(t.lost(a)).toBe(before);
+    expect(t.w.cdOf(t.p, "zap")).toBeCloseTo(6, 0);
+    // Deflector: an enemy shot in front flies back and hurts an enemy; the bash itself is weaker and comes back sooner.
+    t = one("crusader", null);
+    const cd = t.w.cdOf(t.p, "bash");
+    t = one("crusader", ["bash", "deflect"]);
+    expect(t.w.cdOf(t.p, "bash")).toBeCloseTo(cd * 0.6);
+    a = t.dummy(6);
+    t.w.launchBolt(a, t.p.x + 2.5, t.p.y, Math.PI, "glob", 10);
+    t.w.cast("p0", "bash", 0, t.p.x + 3, t.p.y, 0);
+    const shot = t.w.bolts[0];
+    expect(shot.friendly).toBe("p0"); expect(shot.vx).toBeGreaterThan(0);
+    t.step(30);
+    expect(t.lost(a)).toBeGreaterThan(0); expect(t.w.bolts.length).toBe(0);
+    // Shield Charge: you end up some metres on.
+    t = one("crusader", ["bash", "charge"]);
+    const x0 = t.p.x;
+    t.w.cast("p0", "bash", 0, t.p.x + 6, t.p.y, 0);
+    expect(t.p.x - x0).toBeGreaterThan(1);
+    // Bulwark: held, it stops hits from the front and not from behind; let go, the bash goes out; it comes down by itself.
+    t = one("crusader", ["bash", "bulwark"]);
+    a = t.dummy(1.6);
+    t.p.aim = 0;
+    t.w.cast("p0", "bash", 0, t.p.x + 2, t.p.y, 0);
+    expect(t.lost(a)).toBe(0);
+    t.w.channel("p0", "bash", true);
+    expect(t.p.chan.k).toBe("bash");
+    expect((t.w.common(0) as any).p[0][10]).toBe(8);
+    t.p.hp = 1000;
+    expect(t.w.hurt(t.p, 50, t.p.x + 2, t.p.y)).toBe(false);
+    expect(t.p.hp).toBe(1000);
+    t.w.rng = () => 0.99; t.w.hurt(t.p, 50, t.p.x - 2, t.p.y);
+    expect(t.p.hp).toBeLessThan(1000);
+    t.w.channel("p0", "bash", false);
+    expect(t.p.chan).toBe(null); expect(t.lost(a)).toBeGreaterThan(0);
+    t.p.ready = {};
+    t.w.channel("p0", "bash", true); t.step(Math.ceil(2 / 0.05) + 3);
+    expect(t.p.chan).toBe(null);
   });
 });
