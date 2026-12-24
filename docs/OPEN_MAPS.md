@@ -373,3 +373,31 @@ herald keys and the chaos orb have drawn pictures (`PIX` in `main.ts`) in shops,
 
 **Not seen on screen:** most of the new paths (tests only), a quake with four players, the Mystic's fallback spot on a
 crowded floor. All numbers are first guesses.
+
+## The Voidnapper, the void, and a batch of smaller changes (as built, 24 December 2026, evening)
+
+**The Voidnapper** (`HAP.napper`, `stepNapper`). At most once a run (`World.napped`, saved), 6% on each floor that
+has no boss until then, 50 to 150 seconds in. It runs one player down, seizes them and drags them away from the rest.
+Killed within 10 seconds, it lets go and every player gets a void weapon to take or leave. Otherwise that player is
+taken to the void and it is gone. It gives up after 40 seconds without a catch. It never deals damage.
+
+**The void.** A new player state, `void`: nothing on the floor can touch or target them, and they cannot act. They
+stand at a place far off the map (`HAP.napper.at`) with no walls; the door back is 45 to 60 metres away in a random
+direction, and stepping within 1.6 metres of it puts them beside the nearest living friend (or where they were taken
+from). A run is not lost while someone is in the void. The browser draws a night sky in three sliding layers, a faint
+glimmer toward the door when it is off screen, and the door as an arch of light. Taking the lift brings them along.
+
+**Void weapons** (`voidWeapon`, power `singularity`). A Legendary weapon per class, found no other way. A basic attack
+that lands opens a singularity (at most every 5 seconds) that drags enemies within 3.2 metres to its middle for 1.5
+seconds; each takes 25% more damage from everything for 6 seconds. Bosses are weakened but not dragged.
+
+**Smaller changes.** The slot machine's jackpot pays 12 spins' worth (was 8). The Mystic's upgrades are 10% each (was
+5%). The merchant asks 380 gold plus 35 a tier (was 520 plus 50). Legendaries roll three extra lines (was two), each
+35% bigger than a Rare's. Gear sells at a peddler's stall or the merchant for three times its scrap price. Potions can
+be handed to a friend from the Hero tab. A royal slot machine replaces the plain one on about a third of the floors
+that have one: four times the price, and three skulls (1.5%) pay a pick of Legendary gear, three sigils (4.5%) a pick
+of Rare or better. Cleansing Palm heals 8% to the Monk and anyone within 2.5 metres of where it lands. Resurrection
+heals the whole party to full wherever they are. Blink heals 8% and gives 6 more mana a second for 4 seconds.
+
+**Skills page.** Levels (1, 2, 3) now sit under the ability's name and the three paths fan straight out of the
+ability, with a line at the top saying a point can go either way in any order.

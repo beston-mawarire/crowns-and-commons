@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
@@ -74,7 +74,12 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "muddy", r: 0.42, zoom: 1.05, two: false, tint: "#8fe84a" },
   // The Haunt: drawn as a great black shape.
   { sprite: "big_demon", r: 0.9, zoom: 1.5, two: true },
+  // The Voidnapper: tall, thin and violet-black, trailing dark.
+  { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#7a4fd0" },
 ];
+const NAPPER_TYPE = ENEMY_ART.length - 1;
+/** Held by the Voidnapper until this time on this screen's clock (0: not held). */
+let grabbedUntil = 0;
 /** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
 /** For each player, when the Guardian's Blessing, Haste Tonic and Attunement on them end (this screen's clock), so each can be drawn on them. */
 const aidOn = new Map<string, number[]>();
@@ -133,7 +138,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -249,7 +254,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; ails?: number[]; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { void?: [number, number]; mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; ails?: number[]; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -590,7 +595,20 @@ function onSnapshot(m: any) {
       quakeUntil = performance.now() + (ev.secs ?? 1) * 1000; quakeBoom = 0;
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
-      if (ev.t === "haunt") { banner("Something is coming", 5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
+      const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
+      if (ev.t === "napper") { banner("Something reaches out of the dark", 5); synth("boom", 0.6); synth("frost", 0.3); S.flash = { t0: performance.now(), colour: "#12062a" }; }
+      else if (ev.t === "grab") { banner(ev.id === S.me ? "It has you!" : `It has ${who(ev.id)}!`, 4); synth("boom", 0.5); jolt(6); if (ev.id === S.me) grabbedUntil = performance.now() + ev.secs * 1000; }
+      else if (ev.t === "freed") { if (ev.id === S.me) grabbedUntil = 0; }
+      else if (ev.t === "taken") { if (ev.id === S.me) { grabbedUntil = 0; S.flash = { t0: performance.now(), colour: "#000000" }; banner("The void", 5); } else banner(`${who(ev.id)} is gone`, 5); synth("boom", 0.7); }
+      else if (ev.t === "back") {
+        const t = performance.now();
+        if (ev.id === S.me) S.flash = { t0: t, colour: "#b89cff" }; else banner(`${who(ev.id)} is back`, 4);
+        S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: t, life: 800, r: 1, colour: "190, 160, 255" }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 600, r: 3, colour: "#e6dcff" });
+        sfx("aegis", 0.7, 1.4);
+      }
+      else if (ev.t === "napperDead") { grabbedUntil = 0; banner("The Voidnapper is dead", 4.5); fanfare?.(); }
+      else if (ev.t === "napperGone") grabbedUntil = 0;
+      else if (ev.t === "haunt") { banner("Something is coming", 5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
       else if (ev.t === "hauntGone") banner("It has gone back to the dark", 4.5);
       else if (ev.t === "hauntDead") { banner("The Haunt is dead", 4.5); fanfare?.(); }
       else if (ev.t === "wardenGone") banner("The old thing has gone", 4.5);
@@ -671,7 +689,7 @@ function onSnapshot(m: any) {
     for (const ev of m.y.ev) {
       if (ev.k === "tp") { S.x = ev.x; S.y = ev.y; S.epoch = ev.e; S.rollUntil = 0; S.dash.until = 0; }
       else if (ev.k === "loot") { sfx("loot"); toast(`You found ${ev.text}.`); }
-      else if (ev.k === "shop") { if (ev.ok) sfx("coins", 0.7); else toast(ev.text); }
+      else if (ev.k === "shop") { if (ev.ok) { sfx("coins", 0.7); if (ev.text) toast(ev.text); } else toast(ev.text); }
       else if (ev.k === "opened") S.opened = new Set(ev.ids);
       else if (ev.k === "vault") startDash(Math.cos(S.aim), Math.sin(S.aim), ev.d, 0.2);
       else if (ev.k === "chaos") {
@@ -830,7 +848,8 @@ function playEvent(ev: any, now: number) {
   } else if (ev.k === "die" && ev.prop) {
     // A barrel: its blast is drawn by its own event.
   } else if (ev.k === "die") {
-    if (ev.fled) { toast("The imp got away!"); S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 }); sfx("die", 0.4); return; }
+    // Only the treasure imp is said to have got away: the guardian, the Haunt and the Voidnapper leave without a word.
+    if (ev.fled) { if (ENEMY_ART[ev.ty]?.sprite === "imp") toast("The imp got away!"); S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 350 }); sfx("die", 0.4); return; }
     // It does not vanish: it folds up where it stood, slides a little the way it was last hit, and leaves a stain.
     const row = lastRow(ev.e), rc = recoil.get(ev.e), art = ENEMY_ART[ev.ty];
     const boss = !!art && art.r >= 0.8 && ev.ty !== RIFT_TYPE, tone = STAIN_OF[art?.sprite ?? ""] ?? "#4a1d2c";
@@ -869,6 +888,10 @@ function playEvent(ev: any, now: number) {
     S.fx.push({ kind: "num", x, y: y - 1.4, t0: now, life: 800, text: "Cured", colour: "#7be08a" });
   } else if (ev.k === "burst") {
     S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
+  } else if (ev.k === "sing") {
+    // A void weapon's singularity.
+    S.fx.push({ kind: "sing", x: ev.x, y: ev.y, t0: now, life: ev.secs * 1000, r: ev.r });
+    synth("blink", 0.3); synth("boom", 0.25);
   } else if (ev.k === "react") {
     // A reaction: one effect on an enemy used up for a burst. Named over the spot, so players learn the pairs.
     const say = (text: string, colour: string) => S.fx.push({ kind: "num", x: ev.x, y: ev.y - 1.3, t0: now, life: 950, text, colour, big: true });
@@ -1150,6 +1173,7 @@ const GUIDE: [string, string][] = [
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
   ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
+  ["Selling gear", "At a peddler's stall or beside the travelling merchant, press I: each piece in your backpack can be sold for three times what scrapping it pays."],
   ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
@@ -1631,28 +1655,30 @@ function rankGain(k: AbilityId, i: number): string {
  * A click on the next rank learns it. A click on a path picks it out; a second click, or the button below, takes it.
  */
 function skillsHtml(): string {
-  const W = 250, H = 96, ys = [16, 48, 80], px = [36, 92, 148], split = 184;
+  const W = 110, H = 96, ys = [16, 48, 80];
   const rows = kit().map((k, i) => {
     const def = ABILITY[k], rank = S.ranks[k] ?? 0, paths = FORKS[k] ?? {}, mine = S.forks[k];
-    const lines = `<svg class="lines" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><path class="trunk" d="M0 48H${split}"/><path class="trunk on" d="M0 48H${rank ? px[rank - 1] : 0}"/>` +
-      Object.keys(paths).map((id, n) => `<path class="twig${mine === id ? " on" : mine ? " shut" : ""}" d="M${split} 48C${split + 36} 48 ${W - 40} ${ys[n]} ${W} ${ys[n]}"/>`).join("") + `<circle class="knot${mine ? " on" : ""}" cx="${split}" cy="48" r="5"/></svg>`;
-    const pips = px.map((x, n) => {
+    // The three paths fan straight out of the ability: they do not wait on its ranks.
+    const lines = `<svg class="lines" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      Object.keys(paths).map((id, n) => `<path class="twig${mine === id ? " on" : mine ? " shut" : ""}" d="M0 48C${W * 0.45} 48 ${W * 0.55} ${ys[n]} ${W} ${ys[n]}"/>`).join("") + `<circle class="knot${mine ? " on" : ""}" cx="6" cy="48" r="5"/></svg>`;
+    const pips = [0, 1, 2].map((n) => {
       const state = n < rank ? "on" : n === rank ? "next" : "off";
-      return `<button class="pip ${state}" style="left:${x}px" data-k="${k}" data-rank="${n + 1}" ${state === "next" && S.pts > 0 ? "" : "disabled"} title="Rank ${n + 1}${state === "next" ? ": " + rankGain(k, i) : ""}">${n + 1}</button>`;
+      return `<button class="pip ${state}" data-k="${k}" data-rank="${n + 1}" ${state === "next" && S.pts > 0 ? "" : "disabled"} title="Rank ${n + 1}${state === "next" ? ": " + rankGain(k, i) : ""}">${n + 1}</button>`;
     }).join("");
     const leaves = Object.entries(paths).map(([id, f]) => {
       const state = mine === id ? "mine" : mine ? "shut" : pathPick?.k === k && pathPick.f === id ? "sel" : "";
       return `<button class="leaf ${state}" data-k="${k}" data-f="${id}"><b>${f.name}</b><span>${f.chips.map((c) => `<em>${c}</em>`).join("")}</span></button>`;
     }).join("");
     return `<div class="branch"><span class="slot"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span>
-      <div class="aname"><b>${def.name}</b><small>${mine ? paths[mine].name : rank ? `Rank ${rank}` : ""}</small></div>
-      <div class="trunkbox">${lines}${pips}</div><div class="leaves">${leaves}</div></div>`;
+      <div class="aname"><b>${def.name}</b><div class="ranks" title="${rank < RANK.max ? rankGain(k, i) : "Fully levelled"}"><small>Level up</small>${pips}</div></div>
+      <div class="trunkbox">${lines}</div><div class="leaves">${leaves}</div></div>`;
   }).join("");
   const sel = pathPick ? FORKS[pathPick.k]?.[pathPick.f] : undefined, taken = pathPick ? !!S.forks[pathPick.k] : false;
   const detail = sel && pathPick
     ? `<div class="detail"><div><b>${sel.name}</b><span>${sel.text}</span><span class="chips">${sel.chips.map((c) => `<em>${c}</em>`).join("")}</span></div>${S.forks[pathPick.k] === pathPick.f ? `<small>You took this path.</small>` : taken ? `<small>You took another path for ${ABILITY[pathPick.k].name}.</small>` : `<button class="btn gold" id="takepath" ${S.pts < 1 ? "disabled" : ""}>${S.pts < 1 ? "No skill points" : "Take this path"}</button>`}</div>`
-    : `<div class="detail"><div><span>Click a number to learn that rank. Click a path to read it. A path changes how the ability works and is for the rest of the run.</span></div></div>`;
-  return `<header class="treehead"><b class="pts${S.pts > 0 ? " have" : ""}">${S.pts} skill point${S.pts === 1 ? "" : "s"}</b><span>One for each party level, one for each boss. A point buys a rank or a path.</span></header><div class="tree">${rows}</div>${detail}`;
+    : `<div class="detail"><div><span>Click a path to read what it does. A path changes how the ability works and is for the rest of the run.</span></div></div>`;
+  return `<header class="treehead"><b class="pts${S.pts > 0 ? " have" : ""}">${S.pts} skill point${S.pts === 1 ? "" : "s"}</b><span>Spend a point either way, in any order: <b>level an ability up</b> (the numbers 1, 2, 3 make it stronger), or <b>take one of its three paths</b> (they change how it works). You do not need the levels first.</span></header>
+    <div class="treecols"><span></span><span>Level up</span><span></span><span>Or take a path</span></div><div class="tree">${rows}</div>${detail}`;
 }
 
 function renderBag() {
@@ -1670,7 +1696,7 @@ function renderBag() {
   <div class="pack">${Array.from({ length: BAG_SLOTS }, (_, i) => {
     const it = S.pack[i];
     if (!it) return '<div class="lootcard r0 empty"><small class="kind">Empty</small></div>';
-    return `<div class="lootcard r${it.rarity}${it.legend2 ? " mythic" : ""}">${itemCard(it, true)}<div class="acts"><button class="btn gold" data-pack="${i}" data-a="wear">${S.gear[it.slot] ? "Swap" : "Wear"}</button><div class="two"><button class="btn" data-pack="${i}" data-a="scrap">Scrap, ${scrapGold(it)}</button>${S.seats.length > 1 && !fighting() ? `<button class="btn" data-pack="${i}" data-a="drop">Put down</button>` : ""}</div></div></div>`;
+    return `<div class="lootcard r${it.rarity}${it.legend2 ? " mythic" : ""}">${itemCard(it, true)}<div class="acts"><button class="btn gold" data-pack="${i}" data-a="wear">${S.gear[it.slot] ? "Swap" : "Wear"}</button><div class="two">${nearShop() || nearMerchant() ? `<button class="btn" data-pack="${i}" data-a="sell">Sell, ${sellGold(it)}</button>` : `<button class="btn" data-pack="${i}" data-a="scrap">Scrap, ${scrapGold(it)}</button>`}${S.seats.length > 1 && !fighting() ? `<button class="btn" data-pack="${i}" data-a="drop">Put down</button>` : ""}</div></div></div>`;
   }).join("")}</div>`;
   const carried = [[S.you?.keys ?? 0, "key", "Secret keys"], [S.you?.orbs ?? 0, "orb", "Chaos orbs"], [S.you?.hkeys ?? 0, "herald", "Herald keys"]] as const;
   const hero = `${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}
@@ -1680,12 +1706,14 @@ function renderBag() {
   ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   ${Object.keys(S.forges).length ? `<h3>Reforges</h3><p class="note">${(Object.keys(S.forges) as ReforgeId[]).map((id) => `${REFORGES[id].name}${S.forges[id]! > 1 ? " ×" + S.forges[id] : ""}`).join(", ")}.</p>` : ""}
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
-  ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>` : ""}`;
+  ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>
+  <h3>Give a potion</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> <button class="btn" data-to="${o.id}" data-pot="hp"${(S.you?.pot ?? 0) < 1 ? " disabled" : ""}>Health</button><button class="btn" data-to="${o.id}" data-pot="mp"${(S.you?.mpot ?? 0) < 1 ? " disabled" : ""}>Mana</button></span>`).join("")}</p>` : ""}`;
   const keep = $("#bag").scrollTop;
   $("#bag").innerHTML = tabs + `<div class="page pg-${bagTab}">${bagTab === "gear" ? gear : bagTab === "skills" ? skillsHtml() : hero}</div>`;
   $("#bag").scrollTop = keep;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .tab")) b.onclick = () => { bagTab = b.dataset.tab as typeof bagTab; sfx("page", 0.5); renderBag(); };
-  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" ? "coins" : "loot", 0.6, 1.2); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" || b.dataset.a === "sell" ? "coins" : "loot", 0.6, 1.2); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pot]")) b.onclick = () => send({ t: "givepot", to: b.dataset.to, kind: b.dataset.pot });
   for (const b of document.querySelectorAll<HTMLElement>("#bag .pip")) b.onclick = () => { send({ t: "skill", k: b.dataset.k, what: "rank" }); sfx("page", 0.7); };
   const take = () => { if (!pathPick || S.forks[pathPick.k] || S.pts < 1) return; send({ t: "skill", k: pathPick.k, what: pathPick.f }); sfx("loot", 0.8, 1.2); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag .leaf")) b.onclick = () => {
@@ -1899,7 +1927,10 @@ function loop(now: number) {
       moveCircle(f, S.locked, pos, S.dash.dx * S.dash.v * dt, S.dash.dy * S.dash.v * dt, 0.3);
       S.moving = true;
     } else {
-      const [dx, dy] = S.menu ? [0, 0] : moveKeys();
+      // Held by the Voidnapper: no steps of your own. In the void: nothing to walk into.
+      const held = performance.now() < grabbedUntil;
+      const [dx, dy] = S.menu || held ? [0, 0] : moveKeys();
+      if (state === 3) { const v3 = CLASSES[S.cls].speed * (S.you?.spd ?? 1); pos.x += dx * v3 * dt; pos.y += dy * v3 * dt; }
       // Half speed while holding a spell or drawing a charged shot; a crawl when downed.
       const v = CLASSES[S.cls].speed * (S.you?.spd ?? 1) * (state === 1 ? 0.3 : S.chan || S.charge ? 0.5 : 1);
       moveCircle(f, S.locked, pos, dx * v * dt, dy * v * dt, 0.3);
@@ -1908,7 +1939,7 @@ function loop(now: number) {
       if (S.moving && state === 0 && performance.now() - lastStep > 520 / (S.you?.spd || 1)) { lastStep = performance.now(); footstep(stepFoot++ % 2 === 0); }
     }
     // If a door shut on top of us, the server will move us; do not fight it.
-    if (!blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
+    if (state === 3 || !blocked(f, S.locked, pos.x, pos.y)) { S.x = pos.x; S.y = pos.y; }
     if (state !== 0) { S.chan = null; S.charge = null; S.held.clear(); }
     if (S.held.has(0) && howOf(kit()[0], S.forks) === "press") tryCast(kit()[0]);
     // The server ends a held spell when the mana is gone.
@@ -2201,6 +2232,8 @@ function draw(now: number, dt: number) {
 
   ctx.fillStyle = VOID;
   ctx.fillRect(0, 0, W, H);
+  // Carried off to the void: nothing of the floor is drawn, only the dark, the stars and the door.
+  if (meRow?.[6] === 3) { const mine = players.find((p) => p.mine); drawVoid(now, mine); updateHud(now, meRow, players, b); return; }
   ctx.save();
   ctx.translate(Math.round(shx), Math.round(shy));
 
@@ -2271,7 +2304,7 @@ function draw(now: number, dt: number) {
     const air = lift;
     things.push({ y, draw: () => { if (air > 0.05) shadow(...toScreen(x, y + 0.4), tilePx() * 0.35); drawEnemy(rb, ra, x, y - air, now); } });
   }
-  for (const p of players) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
+  for (const p of players) if (p.row[6] !== 3) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
   // The fallen, collapsing where they died, and everything in flight, each in its place from back to front.
   for (let i = corpses.length - 1; i >= 0; i--) if (now - corpses[i].t0 >= corpses[i].life) corpses.splice(i, 1);
   for (const c of corpses) things.push({ y: c.y - 0.05, draw: () => drawCorpse(c, now) });
@@ -2408,7 +2441,7 @@ function openDev() {
     <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
     <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
     <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid", "merchant", "mystic"])}</select><button data-c="at">Go</button></label>
-    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
+    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="napper">Call the Voidnapper</button><button data-c="void">To the void</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
     <small>Press \` to close. Anyone in the room can use this.</small>`;
   $("#game").append(el);
   el.addEventListener("click", (e) => {
@@ -2819,11 +2852,19 @@ function reelIcon(i: number, x: number, y: number, size: number) {
 const REEL_STOP = [500, 850, 1200];
 
 /** The slot machine: a red cabinet with three reels and a lever. The reels stop one after another. */
-function drawSlots(x: number, y: number, now: number) {
+function drawSlots(x: number, y: number, now: number, royal = false) {
   const px = tilePx(), w = px * 2.6, h = px * 2.4, left = x - w / 2, top = y - h + px * 0.5;
   ctx.beginPath(); ctx.ellipse(x, y + px * 0.5, w * 0.55, px * 0.3, 0, 0, 7); ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fill();
   ctx.lineWidth = scale; ctx.strokeStyle = "#3b2a4a";
-  ctx.fillStyle = "#d94b3d"; ctx.beginPath(); ctx.roundRect(left, top, w, h, px * 0.25); ctx.fill(); ctx.stroke();
+  // The royal machine is deep violet with a crown on top, and glows.
+  if (royal) {
+    const g = ctx.createRadialGradient(x, y - h / 2, 0, x, y - h / 2, px * 3.2); g.addColorStop(0, `rgba(184, 120, 255, ${0.32 + 0.1 * Math.sin(now / 300)})`); g.addColorStop(1, "rgba(184, 120, 255, 0)");
+    ctx.fillStyle = g; ctx.fillRect(x - px * 3.2, y - h / 2 - px * 3.2, px * 6.4, px * 6.4);
+    const cy = top - px * 0.05, cw = px * 0.9;
+    ctx.beginPath(); ctx.moveTo(x - cw / 2, cy); ctx.lineTo(x - cw / 2, cy - px * 0.4); ctx.lineTo(x - cw / 4, cy - px * 0.18); ctx.lineTo(x, cy - px * 0.5); ctx.lineTo(x + cw / 4, cy - px * 0.18); ctx.lineTo(x + cw / 2, cy - px * 0.4); ctx.lineTo(x + cw / 2, cy); ctx.closePath();
+    ctx.fillStyle = "#f2b33d"; ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = royal ? "#4a2a80" : "#d94b3d"; ctx.beginPath(); ctx.roundRect(left, top, w, h, px * 0.25); ctx.fill(); ctx.stroke();
   ctx.fillStyle = "#f2b33d"; ctx.beginPath(); ctx.roundRect(left + px * 0.2, top + px * 0.15, w - px * 0.4, px * 0.4, px * 0.1); ctx.fill(); ctx.stroke();
   for (let i = 0; i < 7; i++) { ctx.fillStyle = Math.floor(now / 300 + i) % 2 ? "#fff6d6" : "#b8741a"; ctx.fillRect(left + px * 0.35 + i * ((w - px * 0.8) / 6) - scale, top + px * 0.3, scale * 2, scale * 2); }
   const spin = S.slot, since = spin ? now - spin.t0 : 1e9;
@@ -2848,7 +2889,7 @@ function drawSlots(x: number, y: number, now: number) {
 
 function drawProps(f: Floor, now: number) {
   const px = tilePx();
-  if (f.slots && S.seen.has(f.slots.room)) { const [x, y] = toScreen(f.slots.x, f.slots.y); drawSlots(x, y, now); }
+  if (f.slots && S.seen.has(f.slots.room)) { const [x, y] = toScreen(f.slots.x, f.slots.y); drawSlots(x, y, now, !!f.slots.royal); }
   if (f.shrine && S.seen.has(f.shrine.room)) {
     // The shrine: a winged statue on a column, glowing until you have made your offering.
     const [x, y] = toScreen(f.shrine.x, f.shrine.y);
@@ -3166,6 +3207,61 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
   ctx.fillStyle = colour; ctx.fillRect(x - w / 2, y, Math.max(0, w * frac), h);
 }
 
+/**
+ * The void: black, with a night sky that slides past as you walk (far stars slowly, near ones faster), a faint ring
+ * under your feet, a pale glimmer far off toward the door, and the door itself, a tall arch of light, when you are near.
+ */
+function drawVoid(now: number, me: Drawn | undefined) {
+  const W = canvas.width, H = canvas.height, px = tilePx();
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#05030d"); sky.addColorStop(0.6, "#0a0618"); sky.addColorStop(1, "#040208");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // Two soft clouds of colour, very far away.
+  for (const [cx, cy, col] of [[0.3, 0.35, "70, 40, 140"], [0.75, 0.7, "30, 60, 130"]] as const) {
+    const ox = (((cx * W - S.x * px * 0.03) % W) + W) % W, oy = (((cy * H - S.y * px * 0.03) % H) + H) % H;
+    const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, H * 0.55); g.addColorStop(0, `rgba(${col}, 0.16)`); g.addColorStop(1, `rgba(${col}, 0)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  // Stars in three layers. Each star's place comes from its number, so the sky is the same every frame.
+  for (let layer = 0; layer < 3; layer++) {
+    const par = [0.05, 0.14, 0.32][layer], n = [150, 90, 45][layer], size = (layer + 1) * 0.5 * scale;
+    for (let i = 0; i < n; i++) {
+      const hx = Math.abs(Math.sin(i * 127.1 + layer * 311.7) * 43758.5453) % 1, hy = Math.abs(Math.sin(i * 269.5 + layer * 183.3) * 43758.5453) % 1;
+      const x = (((hx * W - S.x * px * par) % W) + W) % W, y = (((hy * H - S.y * px * par) % H) + H) % H;
+      const tw = 0.55 + 0.45 * Math.sin(now / (500 + (i % 7) * 130) + i);
+      ctx.fillStyle = i % 11 === 0 ? `rgba(190, 160, 255, ${tw})` : i % 7 === 0 ? `rgba(160, 210, 255, ${tw})` : `rgba(255, 255, 255, ${tw * (0.5 + layer * 0.25)})`;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(size)), Math.max(1, Math.round(size)));
+    }
+  }
+  const door = S.you?.void as [number, number] | undefined;
+  if (door) {
+    const d = Math.hypot(door[0] - S.x, door[1] - S.y), an = Math.atan2(door[1] - S.y, door[0] - S.x);
+    const [dx, dy] = toScreen(door[0], door[1]);
+    if (dx < -px * 3 || dy < -px * 3 || dx > W + px * 3 || dy > H + px * 3) {
+      // Too far to see: a pale glimmer low in the dark, the way the door lies. Brighter the nearer you come.
+      const [cx, cy] = toScreen(S.x, S.y), reach = Math.min(W, H) * 0.44, gx = cx + Math.cos(an) * reach, gy = cy + Math.sin(an) * reach * 0.8;
+      const a = (0.12 + 0.3 * Math.max(0, 1 - d / 60)) * (0.75 + 0.25 * Math.sin(now / 700));
+      const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, px * 2.2); g.addColorStop(0, `rgba(210, 195, 255, ${a})`); g.addColorStop(1, "rgba(210, 195, 255, 0)");
+      ctx.fillStyle = g; ctx.fillRect(gx - px * 2.2, gy - px * 2.2, px * 4.4, px * 4.4);
+    } else {
+      // The door: an arch of light standing on nothing, with light pouring down from it.
+      const w = px * 1.3, h = px * 2.6, beat = 0.8 + 0.2 * Math.sin(now / 300);
+      const g = ctx.createRadialGradient(dx, dy - h / 2, 0, dx, dy - h / 2, px * 6); g.addColorStop(0, `rgba(200, 180, 255, ${0.5 * beat})`); g.addColorStop(1, "rgba(200, 180, 255, 0)");
+      ctx.fillStyle = g; ctx.fillRect(dx - px * 6, dy - h / 2 - px * 6, px * 12, px * 12);
+      ctx.beginPath(); ctx.moveTo(dx - w / 2, dy); ctx.lineTo(dx - w / 2, dy - h + w / 2); ctx.arc(dx, dy - h + w / 2, w / 2, Math.PI, 0); ctx.lineTo(dx + w / 2, dy); ctx.closePath();
+      const fill = ctx.createLinearGradient(0, dy - h, 0, dy); fill.addColorStop(0, "#ffffff"); fill.addColorStop(1, "#b89cff");
+      ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#e6dcff"; ctx.stroke();
+      ctx.save(); ctx.translate(dx, dy); ctx.scale(1, 0.35); ctx.beginPath(); ctx.arc(0, 0, w * (1.1 + 0.15 * beat), 0, 7); ctx.fillStyle = `rgba(200, 180, 255, ${0.35 * beat})`; ctx.fill(); ctx.restore();
+      for (let i = 0; i < 6; i++) { const u = (now / 900 + i / 6) % 1; ctx.fillStyle = `rgba(255, 255, 255, ${1 - u})`; ctx.fillRect(dx + Math.sin(i * 2.1) * w * 0.4, dy - h * u, scale * 2, scale * 2); }
+    }
+  }
+  if (me) {
+    const [mx, my] = toScreen(S.x, S.y + 0.4);
+    ctx.save(); ctx.translate(mx, my); ctx.scale(1, 0.4); ctx.beginPath(); ctx.arc(0, 0, px * (0.9 + 0.1 * Math.sin(now / 400)), 0, 7); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "rgba(184, 156, 255, 0.5)"; ctx.stroke(); ctx.restore();
+    drawPlayer(me, now);
+  }
+}
+
 function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: number) {
   const px = tilePx();
   // Struck: knocked a little way along the blow, and straight back.
@@ -3227,6 +3323,12 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
   // The floor's guardian shines gold. The Haunt is a black shape with a skull over its name.
   if (role & 16) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffd23a", 0.4); glow(x, y - 0.6, 2.2, "#ffd23a", 0.35 + 0.1 * Math.sin(now / 250)); }
+  if (rb[1] === NAPPER_TYPE) {
+    // The Voidnapper: a violet glow, dark motes falling from it, and its name.
+    glow(x, y - 0.8, 2.4, "#7a3cff", 0.4 + 0.15 * Math.sin(now / 140));
+    if (Math.random() < 0.5) emit(DUST, x + (Math.random() - 0.5) * 1.1, y - 0.6, 1, Math.random() < 0.5 ? "#1a0a2e" : "#7a3cff", { z: 1.4, up: -0.6, life: 0.8, speed: 0.4 });
+    label("The Voidnapper", sx, feet - tall - scale * 9, "#b89cff", 0.9);
+  }
   if (role & 32) {
     spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#0c0612", 0.85);
     glow(x, y - 0.8, 2.6, "#8e4fd0", 0.4 + 0.15 * Math.sin(now / 180));
@@ -3600,6 +3702,22 @@ function drawFx(now: number) {
       ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "sing") {
+      if (k < 0) continue;
+      // A singularity: a black heart with a violet rim, arms of light winding into it, and specks falling in from all round.
+      const R = e.r! * px, grow = Math.min(1, k * 6) * (1 - Math.max(0, (k - 0.8) / 0.2)), core = R * 0.22 * grow;
+      const haze = ctx.createRadialGradient(x, y, core, x, y, R * grow + 1);
+      haze.addColorStop(0, "rgba(20, 6, 40, 0.75)"); haze.addColorStop(0.5, "rgba(90, 40, 190, 0.28)"); haze.addColorStop(1, "rgba(90, 40, 190, 0)");
+      ctx.fillStyle = haze; ctx.beginPath(); ctx.arc(x, y, R * grow + 1, 0, 7); ctx.fill();
+      ctx.lineCap = "round";
+      for (let arm = 0; arm < 4; arm++) {
+        ctx.beginPath();
+        for (let s2 = 0; s2 <= 14; s2++) { const u = s2 / 14, an = arm * 1.571 + now / 140 + u * 3.2, rr = core + (R * grow - core) * u; if (s2) ctx.lineTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr * 0.85); else ctx.moveTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr * 0.85); }
+        ctx.lineWidth = scale * 1.6; ctx.strokeStyle = `rgba(190, 160, 255, ${0.75 * grow})`; ctx.stroke();
+      }
+      ctx.lineCap = "butt";
+      for (let i = 0; i < 16; i++) { const u = 1 - ((now / 420 + i / 16) % 1), an = i * 2.399 + u * 2.5, rr = core + (R * grow - core) * u; ctx.fillStyle = `rgba(230, 220, 255, ${1 - u})`; ctx.fillRect(x + Math.cos(an) * rr - scale, y + Math.sin(an) * rr * 0.85 - scale, scale * 2, scale * 2); }
+      ctx.beginPath(); ctx.arc(x, y, core, 0, 7); ctx.fillStyle = "#07020f"; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = `rgba(184, 156, 255, ${grow})`; ctx.stroke();
     } else if (e.kind === "wings") {
       if (k < 0) continue;
       // Wings of light that open fast and fade slowly.
@@ -4009,7 +4127,9 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   const f = S.floor!;
   const near = (o: { x: number; y: number } | null, d = 1.8) => !!o && Math.hypot(S.x - o.x, S.y - o.y) < d;
   let text = "";
-  if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
+  if (state === 3) text = "Find the door";
+  else if (performance.now() < grabbedUntil) text = `It will take you in ${Math.ceil((grabbedUntil - performance.now()) / 1000)}. Fight it!`;
+  else if (state === 1) text = `You are down. A friend can revive you by standing next to you. ${me[9]}`;
   else if (state === 2) text = S.seats.length > 1 ? `You have fallen. The lift brings you back for ${S.reviveCost} gold from the party, or a Monk can raise you.` : "You have fallen.";
   else if (S.shop || S.picking) text = "";
   else if (nearDrop() && !fighting()) text = `Press F to take ${nearDrop()!.item.name}`;
@@ -4022,7 +4142,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
   else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
-  else if (nearSlots()) text = `Press F to spin for ${slotPrice(S.tier)} gold`;
+  else if (nearSlots()) text = S.floor?.slots?.royal ? `Press F to spin the royal machine for ${slotPrice(S.tier) * ROYAL.price} gold. Three skulls pay Legendary gear.` : `Press F to spin for ${slotPrice(S.tier)} gold`;
   else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";
   else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";

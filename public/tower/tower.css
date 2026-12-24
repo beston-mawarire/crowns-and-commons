@@ -416,24 +416,28 @@ button.lootcard:hover .choose { background: #ffd062; }
 #bag .carried span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* The skills page. Each ability is a branch: a trunk through three ranks, then a split into three paths. */
-#bag .treehead { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; font-size: 15px; }
+#bag .treehead { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; font-size: 15px; line-height: 1.3; }
 #bag .treehead .pts { font: 700 16px "Baloo 2", sans-serif; padding: 2px 14px; border: 3px solid var(--ink); border-radius: 999px; background: #d9cfb8; white-space: nowrap; }
 #bag .treehead .pts.have { background: var(--gold); }
 #bag .tree { display: grid; }
-#bag .branch { display: grid; grid-template-columns: 56px 136px 250px 1fr; align-items: center; height: 96px; }
+#bag .branch { display: grid; grid-template-columns: 56px 190px 110px 1fr; align-items: center; height: 96px; }
+#bag .treecols { display: grid; grid-template-columns: 56px 190px 110px 1fr; font: 700 13px "Baloo 2", sans-serif; color: #6b5d50; margin-top: 6px; }
+#bag .treecols span:nth-child(2) { padding-left: 10px; }
+#bag .ranks { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+#bag .ranks small { display: none; }
 #bag .branch + .branch { border-top: 2px dashed #d9cfb8; }
 #bag .branch > .slot { position: relative; width: 52px; height: 52px; }
 #bag .aname { display: grid; padding-left: 10px; line-height: 1.15; }
 #bag .aname b { font-size: 16px; }
 #bag .aname small { font-weight: 700; color: #9a6400; min-height: 1em; }
-#bag .trunkbox { position: relative; width: 250px; height: 96px; }
+#bag .trunkbox { position: relative; width: 110px; height: 96px; }
 #bag .lines { position: absolute; inset: 0; }
 #bag .lines path { fill: none; stroke: #c4b89e; stroke-width: 6; stroke-linecap: round; }
 #bag .lines path.on { stroke: #e0a81e; }
 #bag .lines .twig.shut { stroke: #d9cfb8; stroke-width: 4; stroke-dasharray: 1 9; }
 #bag .lines .knot { fill: #c4b89e; stroke: var(--ink); stroke-width: 2.5; }
 #bag .lines .knot.on { fill: #e0a81e; }
-#bag .pip { position: absolute; top: 48px; transform: translate(-50%, -50%); width: 32px; height: 32px; padding: 0; border: 3px solid var(--ink); border-radius: 50%; background: #efe6d2; color: var(--ink); font: 700 15px "Baloo 2", sans-serif; }
+#bag .pip { width: 32px; height: 32px; padding: 0; border: 3px solid var(--ink); border-radius: 50%; background: #efe6d2; color: var(--ink); font: 700 15px "Baloo 2", sans-serif; }
 #bag .pip.off, #bag .pip.next:disabled { color: #9c917d; border-color: #9c917d; }
 #bag .pip.on { background: var(--gold); }
 #bag .pip.next:not(:disabled) { background: #fff; cursor: pointer; box-shadow: 0 0 0 4px rgba(27, 132, 230, .35); }
