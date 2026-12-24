@@ -515,8 +515,8 @@ describe("the Ranger, 24 December", () => {
     expect(t.w.speedOf(t.p)).toBeGreaterThan(speed * 1.2);
     t.step(45); expect(t.w.speedOf(t.p)).toBeCloseTo(speed);
     t = one("ranger"); t.p.maxHp = 1000; t.p.hp = 500;
-    const a = t.dummy(0, 0.8); a.state = "chase"; a.until = 0; a.idle = true;
+    const a = t.dummy(0, 0.8);
     t.w.cast("p0", "traps", 0, 0, 0, 0); t.step(14);
-    expect(a.hp).toBeGreaterThan(0); expect(t.p.hp).toBeGreaterThan(500);
+    expect(t.lost(a)).toBeGreaterThan(0); expect(a.hp).toBeGreaterThan(0); expect(t.p.hp).toBeGreaterThan(500);
   });
 });
