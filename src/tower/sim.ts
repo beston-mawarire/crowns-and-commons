@@ -78,6 +78,58 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   lifeline: { name: "Lifeline", mana: 0, cd: 6, how: "hold", drain: 14, text: "Hold on a player up to 12 metres away, or on yourself: heals 3% of their health four times a second and keeps clearing poison, bleeds, stuns, roots, slows and silences." },
   attune: { name: "Attunement", mana: 20, cd: 20, how: "press", text: "The player under your cursor, or you, gets mana back ten times as fast for 8 seconds." },
 };
+/**
+ * Skill points. One for each party level after the first and one for each boss beaten before the last. A point buys a
+ * rank of an ability (three at most) or one of its forks.
+ * A rank: 20% more damage and healing from that ability (10% for the basic attack) and `mana` more to cast (`drain`
+ * more a second if it is held; the basic attack costs nothing). Abilities that do neither come back `cd` sooner.
+ */
+export const RANK = { max: 3, power: 0.2, basic: 0.1, mana: 5, drain: 1, cd: 0.08 };
+/** Abilities whose ranks shorten the cooldown, because they deal no damage and heal nobody. */
+export const RANK_UTILITY: AbilityId[] = ["aegis", "backflip", "blink", "guard", "tonic", "attune", "resurrect", "avatar"];
+/**
+ * Forks: one per ability, chosen once, changing how the ability works. `how` changes how it is used (held or pressed).
+ * `mana`, `drain` and `cd` replace or change the cost; `chips` are the trade-offs shown on its card.
+ */
+export interface Fork { name: string; text: string; chips: string[]; how?: "press" | "hold"; mana?: number; drainBy?: number; drainTimes?: number; cdTimes?: number; cd?: number }
+export const FORKS: Partial<Record<AbilityId, Record<string, Fork>>> = {
+  zap: {
+    chain: { name: "Chain Zap", text: "The lightning also jumps to 2 more enemies nearby.", chips: ["+3 mana a second", "jumps hit for 60%"], drainBy: 3 },
+    bolt: { name: "Thunderbolt", text: "Press once: one bolt that stuns. The target takes 25% more damage for 4 seconds.", chips: ["hold becomes press", "30 mana", "6 second cooldown"], how: "press", mana: 30, cd: 6 },
+    thrifty: { name: "Thrifty Zap", text: "The same lightning, much cheaper to hold.", chips: ["40% less mana", "20% less damage"], drainTimes: 0.6 },
+  },
+  bash: {
+    deflect: { name: "Deflector", text: "A quick bash that knocks enemy shots back where they came from.", chips: ["40% shorter cooldown", "40% less damage", "shorter stun"], cdTimes: 0.6 },
+    charge: { name: "Shield Charge", text: "Lunge 5 metres toward your cursor, then bash.", chips: ["+10 mana"], mana: 10 },
+    bulwark: { name: "Bulwark", text: "Hold for up to 2 seconds to block every hit from the front. Let go to bash.", chips: ["press becomes hold", "you walk slowly"], how: "hold" },
+  },
+};
+export type Ranks = Partial<Record<AbilityId, number>>;
+export type Forked = Partial<Record<AbilityId, string>>;
+/** The numbers behind the forks above. */
+export const FORK = {
+  chain: { n: 2, reach: 5, dmg: 0.6 },
+  bolt: { secs: 6, share: 0.45, stun: 1, exposed: 4, taken: 1.25 },
+  thrifty: { dmg: 0.8 },
+  deflect: { dmg: 0.6, stun: 0.3, range: 3.6, half: 1.1, back: 4 },
+  charge: { dist: 5 },
+  bulwark: { secs: 2 },
+};
+const forkOf = (k: AbilityId, forks: Forked): Fork | undefined => (forks[k] ? FORKS[k]?.[forks[k]!] : undefined);
+/** Is the ability held down or pressed, with this player's forks? */
+export const howOf = (k: AbilityId, forks: Forked) => forkOf(k, forks)?.how ?? ABILITY[k].how;
+/** What a press of the ability costs, with this player's ranks and forks. */
+export function manaCost(k: AbilityId, cls: ClassId, ranks: Ranks, forks: Forked): number {
+  const f = forkOf(k, forks), basic = k === CLASSES[cls].kit[0];
+  const base = f?.how === "press" ? f.mana ?? 0 : ABILITY[k].mana + (f?.how ? 0 : f?.mana ?? 0);
+  return basic ? base : base + RANK.mana * (ranks[k] ?? 0);
+}
+/** What holding the ability costs a second. */
+export function drainOf(k: AbilityId, ranks: Ranks, forks: Forked): number {
+  const f = forkOf(k, forks);
+  if (howOf(k, forks) !== "hold" || !ABILITY[k].drain) return 0;
+  return (ABILITY[k].drain! + (f?.drainBy ?? 0) + RANK.drain * (ranks[k] ?? 0)) * (f?.drainTimes ?? 1);
+}
 /** The numbers of the four helping abilities above. `pick`: how near the cursor a friend must be. `reach`: how far from you. */
 export const AID = {
   pick: 2.5, reach: 12,
@@ -184,11 +236,9 @@ export const START_GOLD = 60;
  * Work a peddler does for gold, beyond what is on the stall. Each costs `base` plus `perTier` for each tier of the
  * floor, and half as much again every time that player has bought it before on this run (`rise`), so there is always
  * something to spend on and it never gets cheap.
- * Temper: one piece you wear made better. Mystery: a mystery chest's luck. Restock: three new pieces of gear on the stall.
+ * Restock: three new pieces of gear on the stall. (Reforges, blessings, tempering and mystery boxes are not sold.)
  */
 export const SERVICES = {
-  temper: { name: "Temper", text: "Choose one piece you wear. It is made better.", base: 120, perTier: 12 },
-  mystery: { name: "Mystery box", text: "Gear, a Lesser Blessing, or a heap of gold.", base: 60, perTier: 8 },
   restock: { name: "New stock", text: "Three other pieces of gear on the stall.", base: 25, perTier: 4 },
 } as const;
 export type ServiceId = keyof typeof SERVICES;
@@ -198,7 +248,9 @@ export const SERVICE_RISE = 0.5;
  * `price` plus `perTier` a tier. For `hold` of the price, paid now and taken off the price later, the merchant keeps a
  * piece for you: it is still there the next time you meet. Everything not held is new at each meeting.
  */
-export const MERCHANT = { n: 3, price: 520, perTier: 50, hold: 0.25, reach: 3 };
+export const MERCHANT = { n: 3, price: 520, perTier: 50, hold: 0.25, reach: 3, reroll: 60, rerollPerTier: 10, rerollRise: 0.5 };
+/** What it costs to have the merchant show other wares, for a player who has asked `times` before on this run. Held pieces stay. */
+export const rerollPrice = (tier: number, times: number) => Math.round((MERCHANT.reroll + MERCHANT.rerollPerTier * tier) * (1 + MERCHANT.rerollRise * times));
 /** What a service costs a player who has bought it `times` before, on a floor of this tier. */
 export const servicePrice = (id: ServiceId, tier: number, times: number) => Math.round((SERVICES[id].base + SERVICES[id].perTier * tier) * (1 + SERVICE_RISE * times));
 /**
@@ -607,6 +659,11 @@ export interface Player {
   fastUntil: number;
   /** What the travelling merchant has for this player: the piece, its price, what has been paid to hold it, and whether it is sold. */
   wares: { item: Item; price: number; paid: number; sold: boolean }[];
+  /** How many times this player has paid the merchant for other wares on this run. */
+  rerolls: number;
+  /** Skill points spent, the rank of each ability (0 to 3) and the fork chosen for each (see FORKS). */
+  spent: number; ranks: Ranks; forks: Forked;
+  /** A Shield Bash held up as a Bulwark blocks until this time at the latest. */
   /** How many times each of a peddler's services has been bought on this run. */
   svc: Partial<Record<ServiceId, number>>;
   /** A pickaxe, and the ore mined with it and not yet sold. */
@@ -696,6 +753,8 @@ interface Enemy {
   champion?: boolean;
   /** On an open floor: the goal place this captain or seal guard belongs to. */
   mark?: number;
+  /** Struck by a Thunderbolt: takes more damage until this time. */
+  exposedUntil?: number;
   /** On an open floor: called up by the floor's event. */
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
@@ -738,6 +797,8 @@ interface Telegraph {
   champion?: boolean;
   /** On an open floor: the goal place this captain or seal guard belongs to. */
   mark?: number;
+  /** Struck by a Thunderbolt: takes more damage until this time. */
+  exposedUntil?: number;
   /** On an open floor: called up by the floor's event. */
   ev?: boolean;
   /** Called up by mining; the floor's guardian; the Haunt, and when it last hurt someone or was hurt. */
@@ -910,7 +971,7 @@ export interface Save {
   cleared: number[];
   pars?: number;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -992,7 +1053,7 @@ export class World {
 
   /** On an open floor: where the packs wait, and which have been met. */
   /** Shots enemies have let fly. */
-  bolts: { id: number; x: number; y: number; vx: number; vy: number; kind: BoltKind; dmg: number; until: number; src: number }[] = [];
+  bolts: { id: number; x: number; y: number; vx: number; vy: number; kind: BoltKind; dmg: number; until: number; src: number; friendly?: string }[] = [];
   packs: { id: number; x: number; y: number; met: boolean; loot?: RewardKind; mark?: number; vault?: boolean; kind?: PackKind; jackpot?: boolean }[] = [];
   /** An open floor's goal: three places, each 0 (to do), 1 (a seal's guards are up) or 2 (done). Null on a boss floor. */
   goal: { kind: GoalKind; spots: { x: number; y: number; state: 0 | 1 | 2 }[] } | null = null;
@@ -1022,7 +1083,7 @@ export class World {
       id, name, cls, x: 0, y: 0, aim: 0, hp: c.hp, maxHp: c.hp, mana: c.mana, state: asGhost ? "ghost" : "alive", conn: true, goneAt: 0,
       ready: {}, rollReady: 0, rollUntil: 0, invulnUntil: 0, avatarUntil: 0, armourUntil: 0, taken: 1, takenUntil: 0, poisonUntil: 0, poisonNext: 0, touchSafe: 0,
       bleedLeft: 0, revive: 0, downs: 0, soloRevive: true, selfRevive: cls === "monk", ressLevel: 0, potions: 1, manaPots: 0, feather: false, gold: START_GOLD,
-      knackUntil: 0, wares: [], svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
+      knackUntil: 0, rerolls: 0, spent: 0, ranks: {}, forks: {}, wares: [], svc: {}, pick: false, ore: 0, guardUntil: 0, tonicUntil: 0, attuneUntil: 0, wells: [], forges: {}, forgeSwings: 0, gotChest: false, gotBossChest: false, gear: {}, sigils: [], st: noStats(), powers: new Set(), pending: [], stock: [], cursed: false, shrineUsed: false, charges: {}, shield: 0, movedAt: 0, rollBuff: 0, rollBuffAt: 0, fastUntil: 0, avengeUntil: 0, resetAt: 0, avatarBonus: 0, healSec: 0, healUsed: 0,
       chi: 0, chiHits: 0, orbitUntil: 0, orbitNext: 0, quickUntil: 0, momentum: 0, hitInRoom: false, gotHidden: false, slowUntil: 0, slowBy: 1, bag: [], boons: [], stunUntil: 0, rootUntil: 0, silenceUntil: 0, bleedUntil: 0, bleedNext: 0, stunSafe: 0, hitCount: 0, swings: 0, staffHits: 0, icicles: 0, double: 0, wrath: 0, aegisUntil: 0, tauntAt: 0, rollCharge: { n: 2, at: 0 }, keys: 0, orbs: 0, heraldKeys: 0, gotSecret: false, bless: [], ups: { area: 0, cd: 0, dur: 0 }, spinAt: 0, sawLegend: false, standUsed: false, combo: 0, comboAt: -9, sharp: 0, chan: null, beam: 0, leap: 0, leapUntil: 0, epoch: 1, lastInput: 0, moving: false,
       stats: { dmg: 0, taken: 0, kills: 0, downs: 0, revives: 0, healed: 0 },
     };
@@ -1115,7 +1176,9 @@ export class World {
     const basic = k === CLASSES[p.cls].kit[0];
     const echo = k === CLASSES[p.cls].kit[4] && p.powers.has("echoStone") ? POWER.echoStone.cd : 1;
     const art = basic ? artOf(p.cls, p.gear.weapon) : undefined;
-    return (ABILITY[k].cd * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) * (this.knack(p, "ranger") ? KNACK.ranger.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
+    const fk = p.forks[k] ? FORKS[k]?.[p.forks[k]!] : undefined;
+    const ranked = RANK_UTILITY.includes(k) ? 1 - RANK.cd * (p.ranks[k] ?? 0) : 1;
+    return ((fk?.cd ?? ABILITY[k].cd) * (fk?.cdTimes ?? 1) * ranked * echo * (art ? ARTS[art].cd : 1)) / (1 + (basic ? p.st.speed : p.st.ease) / 100) / (basic ? (this.time < p.quickUntil ? POWER.zapAllies.speed : 1) * (this.knack(p, "ranger") ? KNACK.ranger.speed : 1) : 1 + (UP_STEP * p.ups.cd) / 100);
   }
 
   /** Add up gear and Lesser Blessings. Called whenever either changes; the player's browser is told. */
@@ -1154,13 +1217,17 @@ export class World {
     p.stock = shop && this.floorNo > 1 ? shopStock(this.rng, p.cls, this.tier, shop.kind === "peddler") : [];
     this.tell(p.id, { k: "stock", list: p.stock });
     // A merchant on this floor: what was held is still there, the rest is new.
-    if (this.floor.open?.merchant) {
-      const kept = p.wares.filter((w) => w.paid > 0 && !w.sold);
-      const slots = ["weapon", "offhand", "armour"] as const;
-      while (kept.length < MERCHANT.n) kept.push({ item: makeItem(this.rng, p.cls, slots[kept.length % 3], 3, this.tier), price: MERCHANT.price + MERCHANT.perTier * this.tier, paid: 0, sold: false });
-      p.wares = kept;
-    }
+    if (this.floor.open?.merchant) this.newWares(p, false);
     this.tell(p.id, { k: "wares", list: p.wares });
+  }
+
+  /** The merchant's wares for a player: what is held stays, the rest is new. `all`: sold pieces are replaced too. */
+  private newWares(p: Player, all: boolean) {
+    const kept = p.wares.filter((w) => w.paid > 0 && !w.sold);
+    const slots = ["weapon", "offhand", "armour"] as const;
+    void all;
+    while (kept.length < MERCHANT.n) kept.push({ item: makeItem(this.rng, p.cls, slots[kept.length % 3], 3, this.tier), price: MERCHANT.price + MERCHANT.perTier * this.tier, paid: 0, sold: false });
+    p.wares = kept;
   }
 
   /** Tell a player's browser everything about their gear and waiting rewards (after joining or coming back). */
@@ -1196,6 +1263,20 @@ export class World {
   }
 
   /** Three cards for a new level. Each player picks their own. */
+  /** Skill points a player has to spend: one for each party level after the first, one for each boss beaten before the last, less those spent. */
+  pointsOf(p: Player) { return this.partyLevel - 1 + Math.floor((this.floorNo - 1) / (this.open ? FLOORS_PER_LEVEL : 5)) - p.spent; }
+
+  /** Spend a skill point: a rank of an ability (what = "rank"), or one of its forks (what = the fork's name in FORKS). */
+  skill(id: string, k: AbilityId, what: string) {
+    const p = this.players.get(id);
+    if (!p || !CLASSES[p.cls].kit.includes(k) || this.pointsOf(p) < 1) return;
+    if (what === "rank") { if ((p.ranks[k] ?? 0) >= RANK.max) return; p.ranks[k] = (p.ranks[k] ?? 0) + 1; }
+    else { if (p.forks[k] || !FORKS[k]?.[what]) return; if (p.chan?.k === k) this.stopChannel(p); p.forks[k] = what; }
+    p.spent++;
+    this.dirty = true;
+    this.tell(id, { k: "skills", ranks: p.ranks, forks: p.forks, pts: this.pointsOf(p) });
+  }
+
   private levelCards(p: Player) {
     p.pending.push({ id: this.nextId++, what: "level", cards: (Object.keys(UPS) as UpId[]).map((up) => ({ kind: "up" as const, up })), gold: 0 });
   }
@@ -1207,7 +1288,8 @@ export class World {
     while (this.partyLevel < LEVEL_MAX && this.xp >= xpNeed(this.partyLevel)) {
       this.xp -= xpNeed(this.partyLevel);
       this.partyLevel++;
-      for (const p of this.players.values()) { this.levelCards(p); this.tell(p.id, { k: "pending", list: p.pending, level: 1 }); }
+      // A level is a skill point for every player.
+      for (const p of this.players.values()) this.tell(p.id, { k: "skills", ranks: p.ranks, forks: p.forks, pts: this.pointsOf(p), level: 1 });
       this.events.push({ k: "level", lv: this.partyLevel });
     }
     if (this.partyLevel >= LEVEL_MAX) this.xp = 0;
@@ -1253,7 +1335,8 @@ export class World {
       if (twist === "jackpot") { least = 3; floor = this.floorNo - ((this.floorNo - 1) % 5) + 4; }
       // A chest holds one, two or (rarely) three pieces, and you may take them all. A chaos orb's Bounty adds one.
       const rich = kind === "boss" || kind === "champion" || chest === -5;
-      const count = Math.min(3, (pieces || lootCount(this.rng, rich)) + (twist === "bounty" ? 1 : 0));
+      // Two at the very most, unless a rule names a number of its own.
+      const count = pieces ? Math.min(3, pieces + (twist === "bounty" ? 1 : 0)) : Math.min(2, lootCount(this.rng, rich) + (twist === "bounty" ? 1 : 0));
       let cards = lootCards(this.rng, p.cls, floor, least, force, count);
       if (twist === "touched") cards = cards.map((c) => (c.kind === "gear" ? { kind: "gear" as const, item: chaosItem(this.rng, c.item) } : c));
       if (cards.some((c) => c.kind === "gear" && c.item.rarity === 3)) p.sawLegend = true;
@@ -1524,7 +1607,8 @@ export class World {
       p.manaPots = Math.min(POTION.max, p.manaPots + 1);
       this.tell(id, { k: "loot", text: health ? `${GOLD.bossChest} gold and a potion of each kind` : `${GOLD.bossChest} gold and a mana potion` });
       // A herald's reward room: two picks each, and each has an even chance of being all Legendary.
-      for (let i = 0; i < (this.heraldOn ? 2 : 1); i++) this.grant(p, "boss", this.heraldOn && this.rng() < HERALD.legendary ? 3 : 2, -2);
+      // One pick from a boss, a herald's too: a herald's has an even chance of being all Legendary.
+      this.grant(p, "boss", this.heraldOn && this.rng() < HERALD.legendary ? 3 : 2, -2);
       if (this.heraldOn && p.powers.has("heraldMark")) this.grant(p, "boss", 3, -2, undefined, 1);
       // A herald beaten at the top of the tower opens the vault: one Mythic of three.
       if (this.heraldOn && this.level >= 3) { const vault = vaultCards(this.rng, p.cls, this.tier); this.announce(p, vault); p.pending.push({ id: this.nextId++, what: "gear", cards: vault, gold: 0, chest: -2, title: "The Herald's Vault" }); this.tell(id, { k: "pending", list: p.pending, fresh: 1 }); }
@@ -1602,6 +1686,17 @@ export class World {
     const shop = this.floor.shop;
     if (p && item.startsWith("shrine:")) return this.shrine(p, item.slice(7));
     if (p && item === "spin") return this.spin(p);
+    if (p && item === "wares:new") {
+      // Other wares from the merchant, for a price. What is held stays.
+      const at = this.floor.open?.merchant;
+      if (p.state !== "alive" || !at || Math.hypot(p.x - at.x, p.y - at.y) > MERCHANT.reach) return;
+      const price = rerollPrice(this.tier, p.rerolls);
+      if (p.gold < price) return void this.tell(id, { k: "shop", ok: 0, text: "Not enough gold." });
+      p.gold -= price; p.rerolls++;
+      this.newWares(p, true);
+      this.tell(id, { k: "wares", list: p.wares });
+      return void this.tell(id, { k: "shop", ok: 1 });
+    }
     if (p && (item.startsWith("ware:") || item.startsWith("hold:"))) {
       // The travelling merchant: buy a piece, or pay to have it kept for the next meeting.
       const at = this.floor.open?.merchant, w = p.wares[+item.slice(5)];
@@ -1639,14 +1734,8 @@ export class World {
       if (shop.kind !== "peddler" || !(sid in SERVICES)) return;
       const price = servicePrice(sid, this.tier, p.svc[sid] ?? 0), no = (text: string) => void this.tell(id, { k: "shop", ok: 0, text });
       if (p.gold < price) return no("Not enough gold.");
-      if (sid === "temper" && !forgeCards(this.rng, p.cls, p.gear, this.tier).length) return no("Nothing you wear can be made better.");
       p.gold -= price; p.svc[sid] = (p.svc[sid] ?? 0) + 1;
-      if (sid === "restock") { p.stock = shopStock(this.rng, p.cls, this.tier, true); this.tell(id, { k: "stock", list: p.stock }); }
-      else if (sid === "temper") {
-        const cards = forgeCards(this.rng, p.cls, p.gear, this.tier);
-        p.pending.push({ id: this.nextId++, what: "forge", cards, gold: 0, chest: 0 });
-        this.tell(p.id, { k: "pending", list: p.pending, fresh: 1 });
-      } else this.grant(p, "mystery");
+      p.stock = shopStock(this.rng, p.cls, this.tier, true); this.tell(id, { k: "stock", list: p.stock });
       this.tell(id, { k: "svc", svc: p.svc });
       return void this.tell(id, { k: "shop", ok: 1 });
     }
@@ -1742,12 +1831,12 @@ export class World {
   cast(id: string, k: AbilityId, aim: number, tx: number, ty: number, rtMs: number, charge = 0) {
     const p = this.players.get(id);
     const def = ABILITY[k];
-    if (!p || p.state !== "alive" || !def || !CLASSES[p.cls].kit.includes(k) || def.how === "hold") return;
+    if (!p || p.state !== "alive" || !def || !CLASSES[p.cls].kit.includes(k) || (howOf(k, p.forks) === "hold" && !this.releasing)) return;
     // Stunned: nothing. Silenced: only the basic attack.
     if (this.time < p.stunUntil || (this.time < p.silenceUntil && k !== CLASSES[p.cls].kit[0])) return;
     if (!Number.isFinite(aim) || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
     // Martyr's Vow pays for Mend in health, so it needs no mana.
-    if (!this.isReady(p, k) || (p.mana < def.mana && !(k === "mend" && p.powers.has("martyr")))) return;
+    if (!this.isReady(p, k) || (p.mana < manaCost(k, p.cls, p.ranks, p.forks) && !(k === "mend" && p.powers.has("martyr")))) return;
     const c = CLASSES[p.cls];
     const past = this.enemiesAt(rtMs);
     const posOf = (e: Enemy): [number, number] => past?.get(e.id) ?? [e.x, e.y];
@@ -1759,7 +1848,9 @@ export class World {
     };
     const say = (extra: object = {}) => this.events.push({ k: "cast", id, a: k, ang: round2(aim), x: round2(p.x), y: round2(p.y), ...extra });
     const basicLanded = () => { p.mana = Math.min(this.manaOf(p), p.mana + MANA_PER_HIT); };
-    const B = this.B(p), A = this.A(p), R = this.R(p);
+    // Ranks of this ability make it stronger.
+    const rank = p.ranks[k] ?? 0, fork = p.forks[k];
+    const B = this.B(p) * (1 + RANK.basic * rank), A = this.A(p) * (1 + RANK.power * rank), R = this.R(p);
     p.aim = aim;
     // The weapon's style, if it has one: it changes how the basic attack is made.
     const artId = k === c.kit[0] ? artOf(p.cls, p.gear.weapon) : undefined, art = artId ? ARTS[artId] : null;
@@ -1846,8 +1937,23 @@ export class World {
         return;
       }
       case "bash": {
+        if (fork === "charge") {
+          // Shield Charge: a lunge toward the cursor first.
+          const step = 0.25;
+          for (let d = 0; d < FORK.charge.dist; d += step) { const x = p.x, y = p.y; moveCircle(this.floor, this.shut, p, Math.cos(aim) * step, Math.sin(aim) * step, 0.35); if (Math.hypot(p.x - x, p.y - y) < step * 0.3) break; }
+          this.teleport(p, p.x, p.y);
+        }
         this.spend(p, k); say();
-        const dmg = (c.power * BASH.weapon + this.armourOf(p) * BASH.armour) * A;
+        const dmg = (c.power * BASH.weapon + this.armourOf(p) * BASH.armour) * A * (fork === "deflect" ? FORK.deflect.dmg : 1);
+        if (fork === "deflect") {
+          // Deflector: enemy shots in front of the shield fly back the way they came, and now hurt enemies.
+          for (const b of this.bolts) {
+            const d = Math.hypot(b.x - p.x, b.y - p.y);
+            if (b.friendly || d > FORK.deflect.range || angDiff(Math.atan2(b.y - p.y, b.x - p.x), aim) > FORK.deflect.half) continue;
+            b.vx = -b.vx; b.vy = -b.vy; b.friendly = p.id; b.until = this.time + 2.5; b.dmg *= FORK.deflect.back;
+            this.events.push({ k: "boltx", x: round2(b.x), y: round2(b.y), c: BOLT_KINDS.indexOf(b.kind) });
+          }
+        }
         if (p.powers.has("shieldThrow")) {
           // The shield flies instead: through enemies, off three walls.
           const cast = this.fire(p, "shield", aim, POWER.shield.speed, POWER.shield.range, POWER.shield.r, dmg, true, 0, -1);
@@ -1859,7 +1965,7 @@ export class World {
         for (const e of [...this.enemies]) {
           if (!inArc(e, BASH.range * R * this.W(p), BASH.half)) continue;
           if (p.powers.has("bashPull")) this.pull(e, p.x, p.y, POWER.bashPull); else this.push(e, p.x, p.y, far ? POWER.bashFar.push : BASH.push);
-          this.stun(e, BASH.stun * this.D(p) * (far ? POWER.bashFar.stun : 1));
+          this.stun(e, (fork === "deflect" ? FORK.deflect.stun : BASH.stun) * this.D(p) * (far ? POWER.bashFar.stun : 1));
           e.taunt = p.id; e.tauntUntil = this.time + BASH.taunt * this.D(p);
           this.hitEnemy(e, dmg, p);
         }
@@ -1948,6 +2054,27 @@ export class World {
         const z = this.addZone("sanctuary", p.x, p.y, SANCTUARY.r * this.W(p) * (wander ? POWER.wanderSanct : 1) * (full ? POWER.chi.size : 1), pulses + 0.2, p, wander ? { follow: p.id } : {});
         z.root = p.powers.has("thorns");
         z.next = this.time + 1; z.left = pulses; z.dmg = (p.powers.has("scorch") ? POWER.scorch : c.power * SANCTUARY.dmg) * A;
+        return;
+      }
+      case "zap": {
+        // Thunderbolt (a fork of Zip Zap): one bolt down the line of aim to the first enemy or wall.
+        this.spend(p, k);
+        let len = 0;
+        while (len < ZAP.range && !blocked(this.floor, this.shut, p.x + Math.cos(aim) * (len + 0.25), p.y + Math.sin(aim) * (len + 0.25))) len += 0.25;
+        let first: Enemy | null = null;
+        for (const e of this.enemies) {
+          const [ex, ey] = posOf(e), dx = ex - p.x, dy = ey - p.y;
+          const along = dx * Math.cos(aim) + dy * Math.sin(aim), across = Math.abs(-dx * Math.sin(aim) + dy * Math.cos(aim));
+          if (along > 0 && along < len && across <= ZAP.width * 2 + ENEMIES[e.type].r) { len = along; first = e; }
+        }
+        say({ len: round2(len) });
+        this.events.push({ k: "arc", pts: [[round2(p.x), round2(p.y)], [round2(p.x + Math.cos(aim) * len), round2(p.y + Math.sin(aim) * len)]] });
+        if (first) {
+          first.st.shockUntil = this.time + ZAP.shockTime * this.D(p);
+          first.exposedUntil = this.time + FORK.bolt.exposed;
+          this.stun(first, FORK.bolt.stun);
+          this.hitEnemy(first, ZAP.dps * FORK.bolt.secs * FORK.bolt.share * A, p, 6);
+        }
         return;
       }
       case "guard": case "tonic": case "attune": {
@@ -2129,10 +2256,12 @@ export class World {
   channel(id: string, k: AbilityId, on: boolean, tx = NaN, ty = NaN) {
     const p = this.players.get(id);
     if (!p) return;
+    // A Bulwark let go: the bash it was holding back.
+    if (!on && p.chan?.k === "bash") return this.bulwarkEnd(p);
     if (!on) return this.stopChannel(p);
     const def = ABILITY[k];
     if (this.time < p.stunUntil || this.time < p.silenceUntil) return;
-    if (p.state !== "alive" || !def || def.how !== "hold" || !CLASSES[p.cls].kit.includes(k) || !this.isReady(p, k) || p.mana < 3) return;
+    if (p.state !== "alive" || !def || howOf(k, p.forks) !== "hold" || !CLASSES[p.cls].kit.includes(k) || !this.isReady(p, k) || p.mana < (k === "bash" ? manaCost(k, p.cls, p.ranks, p.forks) : 3)) return;
     this.stopChannel(p);
     p.chan = { k, since: this.time, next: this.time };
     if (k === "lifeline") {
@@ -2142,15 +2271,26 @@ export class World {
     }
   }
 
+  /** True while a held Shield Bash is being let go, so that the bash itself may be cast. */
+  private releasing = false;
+  /** A Bulwark ends: the shield comes down and the bash goes out the way the player faces. */
+  private bulwarkEnd(p: Player) {
+    if (p.chan?.k !== "bash") return;
+    p.chan = null;
+    this.releasing = true;
+    this.cast(p.id, "bash", p.aim, p.x + Math.cos(p.aim) * 2, p.y + Math.sin(p.aim) * 2, 0);
+    this.releasing = false;
+  }
   private stopChannel(p: Player) {
     if (!p.chan) return;
+    // A Bulwark that is broken off (a stun, another ability) has no bash, but its cooldown starts.
     p.ready[p.chan.k] = this.time + this.cdOf(p, p.chan.k);
     p.chan = null; p.beam = 0;
   }
 
   private spend(p: Player, k: AbilityId) {
     this.stopChannel(p);
-    p.mana -= ABILITY[k].mana;
+    p.mana -= manaCost(k, p.cls, p.ranks, p.forks);
     // The Echo Stone takes its price in blood.
     if (k === CLASSES[p.cls].kit[4] && p.powers.has("echoStone")) p.hp = Math.max(1, p.hp - (p.maxHp * POWER.echoStone.cost) / 100);
     if (this.maxCharges(p, k) > 1) {
@@ -2476,7 +2616,7 @@ export class World {
     if (heavy) power *= this.shatter(e);
     // Short-Circuit: cold or bleed on a shocked enemy. The shock is still counted for this hit, then it is gone.
     const snap = (tint === 5 || tint === 3) && this.time < e.st.shockUntil;
-    const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1)));
+    const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1) * (this.time < (e.exposedUntil ?? 0) ? FORK.bolt.taken : 1)));
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);
     by.stats.dmg += dmg;
@@ -2633,6 +2773,8 @@ export class World {
     for (const o of this.players.values()) if (o !== p && o.powers.has("sharedGlory") && this.time < o.avatarUntil && Math.hypot(o.x - p.x, o.y - p.y) <= POWER.sharedGlory.reach) { dmg *= POWER.sharedGlory.taken; break; }
     // The Crusader blocks a quarter of hits from the front, taking a quarter of the damage.
     const front = angDiff(Math.atan2(fromY - p.y, fromX - p.x), p.aim) < Math.PI / 2;
+    // A Bulwark held up stops everything from the front.
+    if (p.chan?.k === "bash" && front) { this.events.push({ k: "hurt", id: p.id, n: 0, b: 1 }); this.giveKnack(p); return false; }
     const blockedHit = c.block > 0 && front && this.rng() < c.block;
     if (src?.haunt) src.stir = this.time;
     if (this.knack(p, "crusader")) dmg *= KNACK.crusader.taken;
@@ -2772,11 +2914,16 @@ export class World {
   private stepChannel(p: Player) {
     const ch = p.chan!;
     const dual = p.powers.has("dualCast") && (ch.k === "flame" || ch.k === "zap");
-    p.mana -= ABILITY[ch.k].drain! * TICK;
+    if (ch.k === "bash") {
+      // A Bulwark: nothing to pay while it is up. It comes down by itself after its time.
+      if (this.time - ch.since >= FORK.bulwark.secs) this.bulwarkEnd(p);
+      return;
+    }
+    p.mana -= drainOf(ch.k, p.ranks, p.forks) * TICK;
     if (dual) {
       // Twin Focus: the other held spell runs beside this one, both weaker, both draining.
       ch.twin ??= { k: ch.k === "flame" ? "zap" : "flame", since: ch.since, next: ch.next };
-      p.mana -= ABILITY[ch.twin.k].drain! * TICK;
+      p.mana -= drainOf(ch.twin.k, p.ranks, p.forks) * TICK;
     }
     if (p.mana <= 0) { p.mana = 0; return this.stopChannel(p); }
     this.channelTick(p, ch, dual ? POWER.dualCast : 1);
@@ -2820,7 +2967,14 @@ export class World {
       if (!first) return;
       const held = Math.min(ZAP.rampMax, this.time - ch.since);
       first.st.shockUntil = this.time + ZAP.shockTime * this.D(p);
-      const zap = (ZAP.dps / TICKS_PER_SEC) * (1 + ZAP.ramp * held) * this.A(p) * strength;
+      const zapFork = p.forks.zap;
+      const zap = (ZAP.dps / TICKS_PER_SEC) * (1 + ZAP.ramp * held) * this.A(p) * (1 + RANK.power * (p.ranks.zap ?? 0)) * (zapFork === "thrifty" ? FORK.thrifty.dmg : 1) * strength;
+      if (zapFork === "chain") {
+        // Chain Zap: on to two more close by.
+        const more = this.nearest(first.x, first.y, FORK.chain.reach, FORK.chain.n, (x) => x === first);
+        if (more.length) this.events.push({ k: "arc", pts: [[round2(first.x), round2(first.y)], ...more.map((o) => [round2(o.x), round2(o.y)])] });
+        for (const o of more) { o.st.shockUntil = this.time + ZAP.shockTime * this.D(p); this.hitEnemy(o, zap * FORK.chain.dmg, p, 6, true); }
+      }
       if (p.powers.has("arcChain")) {
         const more = this.nearest(first.x, first.y, POWER.arcChain.reach, POWER.arcChain.n, (x) => x === first);
         if (more.length) this.events.push({ k: "arc", pts: [[round2(first.x), round2(first.y)], ...more.map((o) => [round2(o.x), round2(o.y)])] });
@@ -3883,7 +4037,7 @@ export class World {
   private stepBolts() {
     for (const b of [...this.bolts]) {
       const def = BOLT[b.kind];
-      if (def.turn > 0) {
+      if (def.turn > 0 && !b.friendly) {
         let prey: Player | null = null, best = 1e9;
         for (const p of this.players.values()) { if (!this.inPlay(p)) continue; const d = Math.hypot(p.x - b.x, p.y - b.y); if (d < best) { best = d; prey = p; } }
         if (prey) {
@@ -3897,7 +4051,16 @@ export class World {
       }
       b.x += b.vx * TICK; b.y += b.vy * TICK;
       let gone = this.time >= b.until || blocked(this.floor, this.shut, b.x, b.y);
-      if (!gone) for (const p of this.players.values()) {
+      if (!gone && b.friendly) {
+        // Knocked back by a player: it hurts the first enemy it meets.
+        const by = this.players.get(b.friendly);
+        for (const e of this.enemies) {
+          if (this.isProp(e) || Math.hypot(e.x - b.x, e.y - b.y) > def.r + ENEMIES[e.type].r) continue;
+          if (by) this.hitEnemy(e, b.dmg, by);
+          gone = true;
+          break;
+        }
+      } else if (!gone) for (const p of this.players.values()) {
         if (!this.inPlay(p) || Math.hypot(p.x - b.x, p.y - b.y) > def.r + 0.35) continue;
         // Rolled through: it flies on.
         if (this.time < p.rollUntil) { this.hurt(p, b.dmg, b.x - b.vx, b.y - b.vy, null); continue; }
@@ -4634,7 +4797,7 @@ export class World {
         p.id, round2(p.x), round2(p.y), round2(p.aim), Math.ceil(p.hp), p.maxHp, ST[p.state],
         (t < p.rollUntil - ROLL_GRACE ? 1 : 0) | (t < p.avatarUntil ? 2 : 0) | (t < p.armourUntil ? 4 : 0) | (p.conn ? 8 : 0) | (p.moving ? 16 : 0) | (t < p.poisonUntil ? 32 : 0) | (t < p.takenUntil ? 64 : 0) | (t < p.slowUntil ? 128 : 0) | (t < p.stunUntil ? 256 : 0) | (t < p.rootUntil ? 512 : 0) | (t < p.silenceUntil ? 1024 : 0) | (t < p.bleedUntil ? 2048 : 0),
         p.state === "downed" ? round2(p.revive / DOWN.revive) : 0, p.state === "downed" ? Math.ceil(p.bleedLeft) : 0,
-        p.chan ? (p.chan.k === "lifeline" ? 4 : p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
+        p.chan ? (p.chan.k === "bash" ? 8 : p.chan.k === "lifeline" ? 4 : p.chan.twin ? 3 : p.chan.k === "flame" ? 1 : 2) : 0, round2(p.beam),
       ]),
       e: this.enemies.filter((e) => !e.asleep).map((e) => [
         e.id, ENEMY_TYPES.indexOf(e.type), round2(e.x), round2(e.y), round2(e.hp / e.maxHp), ES[e.state], round2(e.face),
@@ -4658,7 +4821,7 @@ export class World {
     this.priv.delete(id);
     return {
       e: p.epoch, mana: Math.floor(p.mana), pot: p.potions, mpot: p.manaPots, feather: p.feather ? 1 : 0, gold: p.gold,
-      knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10), pick: p.pick ? 1 : 0, ore: p.ore, svc: p.svc,
+      knack: Math.max(0, Math.round((p.knackUntil - this.time) * 10) / 10), pick: p.pick ? 1 : 0, ore: p.ore, svc: p.svc, rr: p.rerolls, pts: this.pointsOf(p), ranks: p.ranks, forks: p.forks,
       aid: [p.guardUntil, p.tonicUntil, p.attuneUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       ails: [p.stunUntil, p.rootUntil, p.silenceUntil, p.bleedUntil, p.slowUntil].map((u) => Math.max(0, Math.round((u - this.time) * 10) / 10)),
       arm: Math.round(this.armourOf(p)), cut: Math.round((100 * this.armourOf(p)) / (this.armourOf(p) + 100 + 15 * this.tier)),
@@ -4682,7 +4845,7 @@ export class World {
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, rerolls: p.rerolls, spent: p.spent, ranks: p.ranks, forks: p.forks, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -4707,7 +4870,7 @@ export class World {
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
-      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? [];
+      p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);
       p.hp = sp.state === "downed" ? Math.round(p.maxHp * DOWN.hp) : sp.hp;

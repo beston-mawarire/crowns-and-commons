@@ -807,23 +807,20 @@ describe("playing on an open floor", () => {
     t.p.x = shop.x; t.p.y = shop.y; t.p.gold = 5000;
     t.w.buy("p0", "svc:reforge"); t.w.buy("p0", "svc:bless");
     expect(t.p.gold).toBe(5000);
-    const first = servicePrice("mystery", t.w.tier, 0);
-    t.w.buy("p0", "svc:mystery");
-    expect(t.p.gold).toBeGreaterThanOrEqual(5000 - first);
-    expect(servicePrice("mystery", t.w.tier, 1)).toBe(Math.round(first * 1.5));
+    t.w.buy("p0", "svc:mystery"); t.w.buy("p0", "svc:temper");
+    expect(t.p.gold).toBe(5000);
+    const first = servicePrice("restock", t.w.tier, 0);
+    expect(servicePrice("restock", t.w.tier, 1)).toBe(Math.round(first * 1.5));
     const stock = JSON.stringify(t.p.stock);
     t.w.buy("p0", "svc:restock");
     expect(JSON.stringify(t.p.stock)).not.toBe(stock);
-    // Nothing is taken for work that cannot be done, or with too little gold.
-    t.p.gear = {}; let had = t.p.gold;
-    t.w.buy("p0", "svc:temper");
-    expect(t.p.gold).toBe(had);
-    t.p.gold = 3; t.w.buy("p0", "svc:mystery");
+    // Too little gold: nothing.
+    t.p.gold = 3; t.w.buy("p0", "svc:restock");
     expect(t.p.gold).toBe(3);
     // Not at the gatekeeper's stall on floor 1.
     const one = climb(6, 1);
     one.p.x = one.w.floor.shop!.x; one.p.y = one.w.floor.shop!.y; one.p.gold = 5000;
-    one.w.buy("p0", "svc:temper");
+    one.w.buy("p0", "svc:restock");
     expect(one.p.gold).toBe(5000);
   });
 

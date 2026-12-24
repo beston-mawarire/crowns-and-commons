@@ -4,7 +4,7 @@ import { blocked, doorsInto, makeFloor, MAP_W, roomAt } from "../src/tower/floor
 import { REFORGES, REFORGE_IDS, ARTS, ART_IDS, armsCards, ELITE_TRAITS, ARMOUR_BASE, SLOT_WINS, lootCards, vaultCards, legendLevel, CAPS, LEGENDS, POWER, tagBonuses, TAGS, CARRY, CHAOS, HERALD, BLESS_FIGHTS, BLESSINGS, LEVEL_MAX, shrineOffers, slotPrice, UP_STEP, xpNeed, XP, forgeItem, HOLD_ZONE, itemLines, makeItem, MOD_FROM, planFloor, RING, SLOTS, spikePlates, WARD_SECS, WEAPON_LOOKS, type Item, type RoomMod } from "../src/tower/loot";
 import { rng32 } from "../src/tower/rng";
 import { QUEST } from "../src/tower/quests";
-import { ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, REACT, World, type ClassId, type EnemyType } from "../src/tower/sim";
+import { RANK, manaCost, ABILITY, CLASSES, ENEMIES, HP_PER_FLOOR, LAST_FLOOR, PAR, parFor, BARREL, BAG_SLOTS, SLOWED, QUICK, DMG_ALL, SWING_PUSH, AIL, CRIPPLE, POTION_LOOT, REVIVE, ROLL, SHOP, START_GOLD, LEVEL_FOES, ENEMY_TYPES, TICK, REACT, World, type ClassId, type EnemyType } from "../src/tower/sim";
 
 /** Walk every floor tile reachable from the start. */
 function reachable(f: ReturnType<typeof makeFloor>) {
@@ -1027,7 +1027,8 @@ describe("rewards for clearing rooms", () => {
     const t = inFight(1);
     const sizes = [0, 0, 0, 0];
     for (let i = 0; i < 400; i++) { (t.w as any).grant(t.p, "gear", 0, 1); sizes[t.p.pending.at(-1)!.cards.length]++; }
-    expect(sizes[1]).toBeGreaterThan(sizes[2]); expect(sizes[2]).toBeGreaterThan(sizes[3]); expect(sizes[3]).toBeGreaterThan(0);
+    // One piece, sometimes two, never three.
+    expect(sizes[1]).toBeGreaterThan(sizes[2]); expect(sizes[2]).toBeGreaterThan(0); expect(sizes[3]).toBe(0);
     t.p.pending.length = 0;
     (t.w as any).grant(t.p, "boss", 2, -2, undefined, 3);
     const loot = t.p.pending[0];
@@ -1068,7 +1069,7 @@ describe("rewards for clearing rooms", () => {
     t.p.x = chest.x + 1; t.p.y = chest.y;
     t.w.act("p0");
     const loot = t.p.pending.at(-1)!;
-    expect(loot.cards.length).toBeGreaterThanOrEqual(2);
+    expect(loot.cards.length).toBeGreaterThanOrEqual(1); expect(loot.cards.length).toBeLessThanOrEqual(2);
     for (const c of loot.cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
   });
 
@@ -2183,26 +2184,32 @@ describe("experience and levels", () => {
     expect(t.w.xp + (t.w.partyLevel - 1) * xpNeed(1) - before).toBeCloseTo(XP.boss, 5);
   });
 
-  it("experience is shared: at a new level every player gets three cards, and must pick one (no gold instead)", () => {
+  it("experience is shared: a new level is a skill point for every player, spent on a rank or a fork", () => {
     const t = inFight(2);
+    expect(t.w.pointsOf(t.p)).toBe(0);
     (t.w as any).gainXp(xpNeed(1) + 3);
     expect(t.w.partyLevel).toBe(2);
     expect(t.w.xp).toBeCloseTo(3);
-    for (const p of t.w.players.values()) {
-      expect(p.pending.length).toBe(1);
-      expect(p.pending[0].what).toBe("level");
-      expect(p.pending[0].cards.map((c) => c.kind === "up" && c.up)).toEqual(["area", "cd", "dur"]);
-    }
-    const gold = t.p.gold;
-    t.w.pick("p0", t.p.pending[0].id, -1);
-    expect(t.p.pending.length).toBe(1);
-    expect(t.p.gold).toBe(gold);
-    t.w.pick("p0", t.p.pending[0].id, 0);
-    expect(t.p.ups).toEqual({ area: 1, cd: 0, dur: 0 });
-    expect(t.w.players.get("p1")!.ups.area).toBe(0);
-    // Someone who joins late gets the levels already earned.
+    for (const p of t.w.players.values()) { expect(p.pending.length).toBe(0); expect(t.w.pointsOf(p)).toBe(1); }
+    // A rank: stronger, and dearer.
+    const cost = manaCost("smite", "crusader", t.p.ranks, t.p.forks);
+    t.w.skill("p0", "smite", "rank");
+    expect(t.p.ranks.smite).toBe(1); expect(t.w.pointsOf(t.p)).toBe(0);
+    expect(manaCost("smite", "crusader", t.p.ranks, t.p.forks)).toBe(cost + RANK.mana);
+    // No points left: nothing. Not your class's ability: nothing.
+    t.w.skill("p0", "smite", "rank"); t.w.skill("p0", "zap", "rank");
+    expect(t.p.ranks.smite).toBe(1);
+    expect(t.w.players.get("p1")!.spent).toBe(0);
+    // Three ranks at most; a fork is chosen once.
+    (t.w as any).gainXp(100000);
+    t.w.skill("p0", "smite", "rank"); t.w.skill("p0", "smite", "rank"); t.w.skill("p0", "smite", "rank");
+    expect(t.p.ranks.smite).toBe(RANK.max);
+    t.w.skill("p0", "bash", "deflect"); t.w.skill("p0", "bash", "charge"); t.w.skill("p0", "bash", "nonsense");
+    expect(t.p.forks.bash).toBe("deflect");
+    expect(t.p.spent).toBe(4);
+    // Someone who joins late has the points already earned.
     const late = t.w.addPlayer("p9", "Late", "wizard");
-    expect(late.pending.filter((x) => x.what === "level").length).toBe(1);
+    expect(t.w.pointsOf(late)).toBe(LEVEL_MAX - 1);
   });
 
   it("each pick is small: 5% more ground, 5% faster abilities or 5% longer; twelve of one kind is 60%", () => {
@@ -2226,7 +2233,7 @@ describe("experience and levels", () => {
     const t = inFight(1);
     (t.w as any).gainXp(100000);
     expect(t.w.partyLevel).toBe(LEVEL_MAX);
-    expect(t.p.pending.filter((x) => x.what === "level").length).toBe(LEVEL_MAX - 1);
+    expect(t.w.pointsOf(t.p)).toBe(LEVEL_MAX - 1);
     const s = modRoom("hold");
     s.purge(600);
     const xp = s.w.xp + (s.w.partyLevel - 1) * 1000;
@@ -2238,13 +2245,13 @@ describe("experience and levels", () => {
   it("a saved run keeps its level, experience, upgrades and blessings", () => {
     const t = inFight(1);
     (t.w as any).gainXp(xpNeed(1) + 7);
-    t.w.pick("p0", t.p.pending[0].id, 2);
+    t.w.skill("p0", "bash", "bulwark");
     (t.w as any).bless(t.p, "might");
     const again = World.load(JSON.parse(JSON.stringify(t.w.save())));
     const p = again.players.get("p0")!;
     expect(again.partyLevel).toBe(2);
     expect(again.xp).toBeCloseTo(7);
-    expect(p.ups.dur).toBe(1);
+    expect(p.forks.bash).toBe("bulwark"); expect(again.pointsOf(p)).toBe(0);
     expect(p.bless[0].id).toBe("might");
     expect(p.st.basic).toBe(20);
     expect(p.pending.length).toBe(0);
@@ -2723,7 +2730,7 @@ describe("keys, orbs and gear for friends", () => {
     expect(late.w.heraldOn).toBe(false);
   });
 
-  it("beating a herald gives each player two picks from the boss chest, and the run remembers it", () => {
+  it("beating a herald gives each player a better pick from the boss chest, and the run remembers it", () => {
     const t = atBossDoor(2);
     t.p.heraldKeys = 1;
     t.w.herald("p0");
@@ -2738,7 +2745,7 @@ describe("keys, orbs and gear for friends", () => {
     const before = mate.pending.length;
     t.w.act("p1");
     const got = mate.pending.slice(before);
-    expect(got.length).toBe(2);
+    expect(got.length).toBe(1);
     for (const r of got) for (const c of r.cards) if (c.kind === "gear") expect(c.item.rarity).toBeGreaterThanOrEqual(2);
   });
 

@@ -832,7 +832,8 @@ export function gearCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity
 /** How many pieces of gear a chest holds: an ordinary chest usually one, a champion's, a boss's or a secret chest two or three. */
 export function lootCount(r: Rng, rich: boolean): number {
   const roll = r();
-  return rich ? (roll < 0.7 ? 2 : 3) : roll < 0.6 ? 1 : roll < 0.93 ? 2 : 3;
+  // One piece, sometimes two: never three. A rich chest has two a little more often.
+  return rich ? (roll < 0.55 ? 1 : 2) : roll < 0.8 ? 1 : 2;
 }
 /** On Level 3, a Legendary has this chance of being a Mythic. */
 export const MYTHIC_CHANCE = 0.15;
