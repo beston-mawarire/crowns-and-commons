@@ -820,13 +820,14 @@ describe("bosses", () => {
     expect(boss.boss!.phase).toBe(3);
   });
 
-  it("a boss cannot be stunned or pushed, and has more health with more players", () => {
+  it("a boss is only staggered by a stun, for half as long, cannot be pushed, and has more health with more players", () => {
     const one = bossFight(1), four = bossFight(4);
     expect(four.boss.maxHp).toBeGreaterThan(one.boss.maxHp * 3);
     const { w, p, boss } = one;
     p.x = boss.x - 1.5; p.y = boss.y; (w as any).history = [];
     w.cast("p0", "bash", 0, 0, 0, 0);
-    expect(boss.state).not.toBe("stun");
+    expect(boss.state).toBe("stun");
+    expect(boss.until - (w as any).time).toBeCloseTo(0.3, 1);
     expect(boss.pushUntil).toBe(0);
   });
 

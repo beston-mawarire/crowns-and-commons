@@ -648,6 +648,13 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
     if (!s || steps[s.x + s.y * m.w] < 14 || far(s.x - m.exit.x, s.y - m.exit.y) < 8 || taken.some((t) => far(t.x - s.x, t.y - s.y) < 7) || pools.some((o) => far(o.x - s.x - 0.5, o.y - s.y - 0.5) < 6)) continue;
     pools.push({ x: s.x + 0.5, y: s.y + 0.5, r: 1.5 + int(r, 0, 10) / 10 }); n--;
   }
+  // The Mystic stands somewhere on every floor. Chosen after everything else, so nothing above moves because of it.
+  const dry = (s: { x: number; y: number }) => pools.every((o) => far(o.x - s.x - 0.5, o.y - s.y - 0.5) > o.r + 2.5);
+  const bare = (s: { x: number; y: number }) => { for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (solid[s.x + ox + (s.y + oy) * m.w]) return false; return true; };
+  let spots = pool.filter((s) => free(s) && dry(s));
+  // A crowded floor: nearer the other things, but never on top of one.
+  if (!spots.length) spots = pool.filter((s) => bare(s) && dry(s) && steps[s.x + s.y * m.w] >= 8 && taken.every((t) => far(t.x - s.x, t.y - s.y) >= 6));
+  const mysticAt = take(spots.length ? spots[int(r, 0, spots.length - 1)] : undefined);
   const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
   const rooms: Floor["rooms"] = [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { ...spawn }, links: [], depth: 0, doors: [] }];
   let elevator = { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 }, gate = { x: elevator.x, y: elevator.y };
@@ -669,6 +676,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

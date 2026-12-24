@@ -103,6 +103,8 @@ export interface Floor {
     jumps: ({ x: number; y: number } | null)[];
     /** A travelling merchant, on some floors from the second up: sells Legendary gear, dear, and will hold a piece for you. */
     merchant: { x: number; y: number } | null;
+    /** The Mystic, on every floor: sells wider, quicker and longer abilities for gold. Absent on floors saved before there was one. */
+    mystic?: { x: number; y: number } | null;
     /** Pools of acid (caves, labyrinth) or lava (palace) lying about on some floors: standing in one hurts. */
     pools: { x: number; y: number; r: number }[];
     /** Veins of ore, on some floors: mined with a pickaxe bought from a peddler. */

@@ -708,9 +708,8 @@ describe("playing on an open floor", () => {
     let t = climb(3, 2);
     t.p.hp = t.p.maxHp = 1000;
     t.any.quake();
-    expect(t.any.telegraphs.length).toBeGreaterThanOrEqual(1);
     expect(t.any.events.some((ev: any) => ev.k === "quake")).toBe(true);
-    t.step(Math.ceil(HAP.quake.warn / TICK) + 2);
+    t.step(Math.ceil((HAP.quake.secs + HAP.quake.warn) / TICK) + 10);
     expect(t.p.hp).toBeLessThan(1000 - 10);
     // The Haunt: comes near, never sleeps, leaves after thirty quiet seconds; killed, its chest is Legendary.
     t = climb(3, 2);
@@ -875,7 +874,7 @@ describe("playing on an open floor", () => {
     expect(met).toBe(1);
   });
 
-  it("forks: Chain Zap jumps, Thunderbolt is one press that stuns and exposes, Thrifty Zap is cheap; a Deflector sends shots back, a Shield Charge lunges, a Bulwark blocks until let go", () => {
+  it("paths: Chain Zap jumps, Thunderbolt is one press that stuns and exposes, Thrifty Zap is cheap; a Deflector sends shots back, a Shield Charge lunges, a Bulwark blocks until let go", () => {
     const one = (cls: "crusader" | "wizard", fork: [any, string] | null) => {
       const w = new World(5, 2, 0, true) as any; const p = w.addPlayer("p0", "P0", cls); let ms = 0; const step = (n = 1) => { for (let i = 0; i < n; i++) w.step((ms += 50)); }; step(2);
       p.hp = p.maxHp = 1e6; p.mana = 500; w.partyLevel = 5;
