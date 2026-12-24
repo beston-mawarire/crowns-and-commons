@@ -56,7 +56,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   bash: { name: "Shield Bash", mana: 25, cd: 6, how: "press", text: "Hits for part of your armour, pushes enemies back, stuns them and makes them attack you." },
   aegis: { name: "Aegis", mana: 50, cd: 18, how: "press", text: "A dome for 3 seconds. Enemies are pushed out; players inside take no damage." },
   smite: { name: "Smite", mana: 40, cd: 14, how: "press", text: "A heavy blow on the enemy under your cursor." },
-  avatar: { name: "Justice Avatar", mana: 0, cd: 90, how: "press", text: "4 seconds invulnerable. Everything near must attack you." },
+  avatar: { name: "Justice Avatar", mana: 0, cd: 90, how: "press", text: "4 seconds invulnerable. Everything near must attack you. Heals you for 20% while it lasts." },
   staff: { name: "Quarterstaff", mana: 0, cd: 0.45, how: "press", text: "Three quick hits; the third knocks back. Each hit that lands gives 4 mana." },
   sanctuary: { name: "Sanctuary", mana: 40, cd: 10, how: "press", text: "A circle for 4 seconds that heals players inside for 20% and hurts enemies." },
   mend: { name: "Mend", mana: 45, cd: 12, how: "press", text: "Heals the player under your cursor, or you, for 40%." },
@@ -317,7 +317,7 @@ const AEGIS = { r: 2.4, dur: 3, armour: 1.3, buff: 4 };
 /** Smite: 350% weapon damage to one enemy near the cursor. */
 const SMITE = { reach: 2.8, pick: 1.6, mult: 3.5 };
 /** Justice Avatar: 4 s invulnerable, taunts everything within 10 m. */
-const AVATAR = { dur: 4, taunt: 10 };
+const AVATAR = { dur: 4, taunt: 10, heal: 0.2, beats: 4 };
 
 // Monk
 /** Quarterstaff: a three-hit combo of 9, 9 and 14; the third knocks back. */
@@ -464,6 +464,14 @@ export const AIL = { stun: [0.7, 0.9, 1.2], root: [1.5, 1.8, 2.2], silence: [2, 
  * Cinderpop and Rupture: shoving a burning or bleeding enemy at least `push` metres ends that burn or bleed and
  * leaves embers or blood on the floor where it stood, `r` wide for `secs` seconds, for other enemies to walk into.
  */
+/**
+ * Synergies: one player's effect on an enemy makes another kind of attack work better on it. Nothing is used up.
+ * A bleeding enemy takes `bleedChill` chills from each cold hit, so it freezes sooner. A poisoned enemy takes
+ * `poisonPhys` times the damage from physical blows (swords, staves, arrows, shields). A chilled or frozen enemy takes
+ * `coldShock` times the damage from lightning. A burning enemy takes `burnPoison` times the damage from poison.
+ * A shocked enemy is stunned `shockStun` times as long.
+ */
+export const SYNERGY = { bleedChill: 2, poisonPhys: 1.15, coldShock: 1.2, burnPoison: 1.25, shockStun: 1.3 };
 export const REACT = {
   shatter: { mult: 1.5, r: 2.5 },
   snap: { r: 3, dmg: 0.4, shock: 1.5, most: 6 },
@@ -2181,6 +2189,8 @@ export class World {
         if (fork === "verdict") this.timers.push({ at: this.time + long, run: () => { if (p.state === "alive") this.blast(p, p.x, p.y, FORK.verdict.r, c.power * FORK.verdict.dmg * A, 1); } });
         if (fork === "shared") for (const o of this.players.values()) if (o !== p && o.state === "alive" && Math.hypot(o.x - p.x, o.y - p.y) <= FORK.sharedJustice.r) { o.taken = FORK.sharedJustice.taken; o.takenUntil = this.time + long; this.events.push({ k: "aid", t: "guard", id: p.id, to: o.id, x: round2(o.x), y: round2(o.y) }); }
         p.invulnUntil = p.avatarUntil = this.time + long;
+        // It mends the Crusader while it lasts: a fifth of their health, in four beats.
+        for (let i = 1; i <= AVATAR.beats; i++) this.timers.push({ at: this.time + (long * i) / AVATAR.beats - 0.05, run: () => { if (p.state === "alive") this.heal(p, (p.maxHp * AVATAR.heal) / AVATAR.beats, p); } });
         p.avatarBonus = 0;
         p.wrath = 0;
         if (p.powers.has("storedWrath")) {
@@ -2773,6 +2783,8 @@ export class World {
 
   /** Stun. A boss is only staggered, and less each time (BOSS_STUN). */
   private stun(e: Enemy, secs: number) {
+    // A shocked enemy stays stunned longer (SYNERGY).
+    if (this.time < e.st.shockUntil) secs *= SYNERGY.shockStun;
     if (e.boss) {
       if (this.time > (e.stunReset ?? 0)) e.stunWorn = 0;
       secs *= BOSS_STUN.first * Math.pow(BOSS_STUN.fall, e.stunWorn ?? 0);
@@ -2831,7 +2843,8 @@ export class World {
     const st = e.st;
     if (this.time < st.freezeImmune) return;
     if (this.time > st.chillUntil) st.chill = 0;
-    st.chill++; st.chillUntil = this.time + ICICLE.chill;
+    // A bleeding enemy chills twice as fast (SYNERGY).
+    st.chill += this.time < st.bleedUntil ? SYNERGY.bleedChill : 1; st.chillUntil = this.time + ICICLE.chill;
     if (st.chill < (e.boss ? ICICLE.bossStacks : ICICLE.stacks)) return;
     const secs = e.boss ? ICICLE.bossStagger : ICICLE.freeze;
     st.shattered = false;
@@ -2901,6 +2914,10 @@ export class World {
     if (heavy) power *= this.shatter(e);
     // Short-Circuit: cold or bleed on a shocked enemy. The shock is still counted for this hit, then it is gone.
     const snap = (tint === 5 || tint === 3) && this.time < e.st.shockUntil;
+    // Synergies (SYNERGY): poison softens an enemy for blows, cold carries lightning, fire quickens poison.
+    if ((tint === 0 || tint === 7) && !dot && e.st.poison.some((q) => q.until > this.time)) power *= SYNERGY.poisonPhys;
+    if (tint === 6 && (this.time < e.st.frozenUntil || (e.st.chill > 0 && this.time < e.st.chillUntil))) power *= SYNERGY.coldShock;
+    if (tint === 2 && this.time < e.st.burnUntil) power *= SYNERGY.burnPoison;
     const dmg = Math.max(1, Math.round(base * power * (this.solo ? SOLO.dmg : 1) * (crit ? CRIT.mult : 1) * (this.time < e.st.shockUntil ? ZAP.shock : 1) * (this.time < (e.exposedUntil ?? 0) ? FORK.bolt.taken : 1)));
     e.hp -= dmg;
     e.hitBy.set(by.id, this.time);

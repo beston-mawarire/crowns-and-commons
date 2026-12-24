@@ -1,7 +1,7 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { ABILITY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { ABILITY, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { openAsFloor } from "../src/tower/maps";
 
@@ -200,5 +200,31 @@ describe("the Mystic", () => {
     t.p.gold = 0; t.w.buy("p0", "mystic:area");
     expect(t.p.ups.area).toBe(1);
     expect(MYSTIC.reach).toBeGreaterThan(1); expect(ABILITY.swing.mana).toBe(0);
+  });
+});
+
+describe("synergies and the Avatar's mending", () => {
+  it("a bleeding enemy chills twice as fast; poison softens it for blows; cold carries lightning; fire quickens poison; a shocked enemy is stunned longer", () => {
+    const t = one("crusader"); const e = t.dummy(1.5), f = t.dummy(1.5, 3);
+    // Bleed and cold.
+    t.w.chill(e); expect(e.st.chill).toBe(1);
+    f.st.bleedUntil = t.w.time + 5; t.w.chill(f); expect(f.st.chill).toBe(SYNERGY.bleedChill);
+    // Each pair, against the same hit on a clean enemy.
+    const hit = (prep: (x: any) => void, tint: number, dot = false) => { const a = t.dummy(4, 5), b = t.dummy(4, -5); prep(b); t.w.hitEnemy(a, 1000, t.p, tint, dot); t.w.hitEnemy(b, 1000, t.p, tint, dot); return t.lost(b) / t.lost(a); };
+    expect(hit((x) => x.st.poison.push({ dps: 0, until: t.w.time + 5 }), 0)).toBeCloseTo(SYNERGY.poisonPhys, 2);
+    expect(hit((x) => { x.st.chill = 1; x.st.chillUntil = t.w.time + 5; }, 6, true)).toBeCloseTo(SYNERGY.coldShock, 2);
+    expect(hit((x) => { x.st.burnUntil = t.w.time + 5; }, 2, true)).toBeCloseTo(SYNERGY.burnPoison, 2);
+    expect(hit((x) => x.st.poison.push({ dps: 0, until: t.w.time + 5 }), 4)).toBeCloseTo(1, 2);
+    // Shock and stun.
+    const a = t.dummy(6), b = t.dummy(6, 2); for (const x of [a, b]) { x.until = 0; x.state = "chase"; }
+    b.st.shockUntil = t.w.time + 5; t.w.stun(a, 1); t.w.stun(b, 1);
+    expect((b.until - t.w.time) / (a.until - t.w.time)).toBeCloseTo(SYNERGY.shockStun, 2);
+  });
+
+  it("Justice Avatar heals the Crusader for a fifth of their health while it lasts", () => {
+    const t = one("crusader"); t.p.maxHp = 1000; t.p.hp = 300;
+    t.w.cast("p0", "avatar", 0, 0, 0, 0); t.step(85);
+    expect(t.p.hp).toBeGreaterThan(300 + 150); expect(t.p.hp).toBeLessThan(300 + 201);
+    t.step(60); expect(t.p.hp).toBeLessThan(300 + 215);
   });
 });

@@ -133,7 +133,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -725,6 +725,21 @@ function bashFx(x: number, y: number, ang: number, now: number, wide = 1) {
   sfx("bash", 0.6);
 }
 
+/** A pair of wings of light, spread from a point between the shoulders. `open` runs from 0 (folded) to 1; `rgb` is "r, g, b". */
+function drawWings(cx: number, cy: number, size: number, open: number, alpha: number, rgb: string) {
+  ctx.save(); ctx.lineCap = "round";
+  for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
+    // Six feathers a side fan from the shoulder: the top ones long and high, the lower ones shorter and drooping.
+    const an = (-0.95 + i * 0.34) * open - 0.1, len = size * (1 - i * 0.11) * (0.35 + 0.65 * open);
+    const bx = cx + side * size * 0.12, by = cy + i * size * 0.035;
+    ctx.beginPath(); ctx.moveTo(bx, by);
+    ctx.quadraticCurveTo(bx + side * Math.cos(an - 0.4) * len * 0.55, by + Math.sin(an - 0.4) * len * 0.55, bx + side * Math.cos(an) * len, by + Math.sin(an) * len);
+    ctx.lineWidth = size * 0.13 * (1 - i * 0.08); ctx.strokeStyle = `rgba(${rgb}, ${alpha * 0.8})`; ctx.stroke();
+    ctx.lineWidth = size * 0.035; ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`; ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** A Venom Arrow leaves the bow: a spit of green from the string and a sickly glow. */
 function venomFx(x: number, y: number, ang: number) {
   const hx = x + Math.cos(ang) * 0.6, hy = y + Math.sin(ang) * 0.6;
@@ -740,14 +755,22 @@ function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 900, r: 1.3, colour: "255, 214, 90" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 650, r: 10, colour: "#f2b33d" }, { kind: "ring", x, y, t0: now + 120, life: 650, r: 6, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 800, r: 5, n: 28, colour: "255, 226, 120" });
-    jolt(8); flash("#ffd65a");
-    sfx("smite", 0.9, 0.55); sfx("bash", 0.6, 0.7);
+    // Wings of gold open behind the Crusader, rays of light go out all round, and the floor is scored under them.
+    S.fx.push({ kind: "wings", x, y, t0: now, life: 1300, r: 2.8, colour: "255, 214, 90" }, { kind: "halo", x, y, t0: now, life: 1300, colour: "255, 226, 120" }, { kind: "glow", x, y, t0: now, life: 900, r: 6, colour: "#ffd65a", n: 1 });
+    for (let i = 0; i < 10; i++) S.fx.push({ kind: "streak", x, y: y - 0.5, t0: now + i * 12, life: 420, a: (i * Math.PI) / 5 + 0.3, r: 4.5, n: 0.22, colour: "255, 232, 150" });
+    emit(SPARK, x, y, 34, "#fff6d6", { ring: 1.2, speed: 6, up: 4, z: 0.4, life: 0.9 }); emit(DUST, x, y + 0.2, 16, "#d9cdb8", { ring: 1.5, speed: 4, z: 0.1, size: 4 });
+    jolt(9); flash("#ffd65a"); if (Math.hypot(x - S.x, y - S.y) < 6) hitstop(70);
+    sfx("smite", 0.9, 0.55); sfx("bash", 0.6, 0.7); synth("boom", 0.5);
   } else if (a === "resurrect") {
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 1200, r: 1.5, colour: "150, 240, 170" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 800, r: 4, colour: "#c8f7c0" }, { kind: "ring", x, y, t0: now + 200, life: 800, r: 2.5, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 1000, r: 3.5, n: 24, colour: "200, 255, 200" });
-    jolt(4); flash("#b6f5c0");
-    sfx("aegis", 0.9, 0.7); sfx("loot", 0.8, 0.8);
+    // Pale wings open over the one raised, a halo comes down onto them, crosses of light wind up, and feathers of light drift off.
+    S.fx.push({ kind: "wings", x, y, t0: now, life: 1700, r: 2.6, colour: "200, 255, 215" }, { kind: "halo", x, y, t0: now + 150, life: 1500, colour: "255, 240, 170" }, { kind: "spiral", x, y, t0: now, life: 1300, r: 2, n: 12, colour: "230, 255, 225", text: "+" }, { kind: "spiral", x, y, t0: now + 300, life: 1100, r: 1.2, n: 8, colour: "255, 240, 170" }, { kind: "ring", x, y, t0: now + 450, life: 900, r: 5.5, colour: "#eaffd6" }, { kind: "glow", x, y, t0: now, life: 1300, r: 5, colour: "#8ff0a0", n: 1 });
+    for (let i = 0; i < 8; i++) S.fx.push({ kind: "streak", x, y: y - 0.5, t0: now + 80, life: 500, a: -Math.PI / 2 + (i - 3.5) * 0.3, r: 4, n: 0.2, colour: "220, 255, 225" });
+    emit(SPARK, x, y, 26, "#ffffff", { ring: 1.4, speed: 0.8, up: 1.6, z: 1.2, life: 1.4, size: 3 }); emit(SPARK, x, y, 16, "#ffe58a", { ring: 0.6, speed: 2, up: 4, z: 0.2, life: 0.9 });
+    jolt(5); flash("#b6f5c0");
+    sfx("aegis", 0.9, 0.7); sfx("loot", 0.8, 0.8); synth("frost", 0.25);
   } else if (a === "focus") {
     S.fx.push({ kind: "streak", x, y, t0: now, life: 420, a: ang, r: FOCUS.range, n: 0.25 + 0.75 * ch, colour: "255, 240, 190" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 300, r: 1.5 + ch, colour: "#fff6d6" });
@@ -758,8 +781,14 @@ function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 700, r: 2.4, colour: "255, 150, 50" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 500, r: 3, colour: "#ffb04a" }, { kind: "ring", x, y, t0: now + 100, life: 600, r: 5, colour: "#ffe08a" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 900, r: 5.5, n: 36, colour: "255, 170, 60" });
-    jolt(10); flash("#ff9a3c");
-    sfx("bash", 1, 0.5); sfx("smite", 0.7, 0.4);
+    // The floor breaks open: cracks with fire in them, molten rock thrown high, a second ring of heat, then smoke.
+    S.fx.push({ kind: "cracks", x, y, t0: now, life: 2200, r: 4.8, colour: "255, 170, 60" }, { kind: "glow", x, y, t0: now, life: 900, r: 7, colour: "#ff8a2e", n: 1 }, { kind: "ring", x, y, t0: now + 260, life: 700, r: 6.5, colour: "#ff7a2e" }, { kind: "pillar", x, y, t0: now + 120, life: 600, r: 1.2, colour: "255, 230, 150" });
+    for (let i = 0; i < 9; i++) S.fx.push({ kind: "streak", x, y: y - 0.3, t0: now + i * 10, life: 380, a: (i * 2 * Math.PI) / 9 + 0.2, r: 4.2, n: 0.3, colour: "255, 190, 90" });
+    emit(EMBER, x, y, 40, "#ffc04a", { ring: 0.8, speed: 5, up: 8, z: 0.2, life: 1.1, size: 4 }); emit(EMBER, x, y, 18, "#ff5a2e", { ring: 1.5, speed: 7, up: 5, z: 0.2, life: 0.9, size: 5 });
+    emit(DUST, x, y + 0.2, 18, "#4a3a36", { ring: 2.2, speed: 4.5, z: 0.1, size: 5, life: 0.9 });
+    setTimeout(() => { emit(DUST, x, y, 18, "#5a4a46", { ring: 1.6, speed: 1.2, up: 2.6, z: 0.4, size: 6, life: 1.6 }); if (Math.hypot(x - S.x, y - S.y) < 14) { jolt(5); synth("boom", 0.35); } }, 380);
+    jolt(10); flash("#ff9a3c"); if (Math.hypot(x - S.x, y - S.y) < 12) hitstop(80);
+    sfx("bash", 1, 0.5); sfx("smite", 0.7, 0.4); synth("boom", 0.7);
   }
 }
 
@@ -1120,6 +1149,7 @@ const GUIDE: [string, string][] = [
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
+  ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
   ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
@@ -3301,7 +3331,10 @@ function drawPlayer(p: Drawn, now: number) {
     }
   }
   if (flags & 2) {
-    // Justice Avatar: a halo, and golden lights circling.
+    // Justice Avatar: wings of gold that beat slowly, a turning seal on the floor, a halo, and golden lights circling.
+    drawWings(sx, feet - px * 0.95, px * (1.45 + 0.08 * Math.sin(now / 240)), 0.88 + 0.12 * Math.sin(now / 240), 0.6, "255, 214, 90");
+    ctx.beginPath(); ctx.ellipse(sx, feet, px * 1.35, px * 0.6, 0, 0, 7); ctx.lineWidth = scale * 1.5; ctx.setLineDash([scale * 5, scale * 4]); ctx.lineDashOffset = -now / 50; ctx.strokeStyle = "rgba(255, 232, 150, 0.8)"; ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.ellipse(sx, feet - px * 1.45, px * 0.3, px * 0.1, 0, 0, 7); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#fff6d6"; ctx.stroke();
     ctx.beginPath(); ctx.ellipse(sx, feet, px * (0.9 + 0.08 * Math.sin(now / 80)), px * 0.4, 0, 0, 7);
     ctx.lineWidth = scale * 2; ctx.strokeStyle = "#ffd65a"; ctx.stroke();
     for (let i = 0; i < 8; i++) {
@@ -3567,6 +3600,33 @@ function drawFx(now: number) {
       ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "wings") {
+      if (k < 0) continue;
+      // Wings of light that open fast and fade slowly.
+      drawWings(x, y - px * 0.9, px * (e.r ?? 2), Math.min(1, k * 3.5), 1 - k * k, e.colour!);
+    } else if (e.kind === "halo") {
+      if (k < 0) continue;
+      // A ring of light that comes down from above and settles over the head.
+      const hy = y - px * (2.7 - 1.25 * Math.min(1, k * 2.2)), a = 1 - Math.max(0, (k - 0.7) / 0.3);
+      ctx.beginPath(); ctx.ellipse(x, hy, px * 0.48, px * 0.17, 0, 0, 7);
+      ctx.lineWidth = scale * 4; ctx.strokeStyle = `rgba(${e.colour}, ${0.35 * a})`; ctx.stroke();
+      ctx.lineWidth = scale * 2; ctx.strokeStyle = `rgba(255, 255, 255, ${a})`; ctx.stroke();
+    } else if (e.kind === "cracks") {
+      if (k < 0) continue;
+      // The floor splits outward from the middle: dark breaks with fire in them, which cool and close.
+      const grow = Math.min(1, k * 6), fade = 1 - Math.max(0, (k - 0.45) / 0.55);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (let i = 0; i < 13; i++) {
+        // Thin, jagged, of uneven length, and every other one throws off a short branch.
+        const an = i * 0.4833 + Math.sin(i * 7.3) * 0.2, reach = e.r! * px * grow * (0.45 + 0.55 * Math.abs(Math.sin(i * 3.1 + 1)));
+        const at = (seg: number, turn = 0): [number, number] => { const d = (reach * seg) / 6, bend = Math.sin(i * 13 + seg * 5) * 0.22 + turn; return [x + Math.cos(an + bend) * d, y + Math.sin(an + bend) * d * 0.8]; };
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let seg = 1; seg <= 6; seg++) ctx.lineTo(...at(seg));
+        if (i % 2) { ctx.moveTo(...at(3)); ctx.lineTo(...at(4.4, 0.5)); }
+        ctx.lineWidth = scale * 2.4; ctx.strokeStyle = `rgba(40, 14, 8, ${0.8 * fade})`; ctx.stroke();
+        ctx.lineWidth = scale * 0.9; ctx.strokeStyle = `rgba(${e.colour}, ${fade})`; ctx.stroke();
+      }
+      ctx.lineCap = "butt"; ctx.lineJoin = "miter";
     } else if (e.kind === "spiral") {
       if (k < 0) continue;
       // Motes that wind in round a body and climb as they go. With `text`, each is a small plus sign.
