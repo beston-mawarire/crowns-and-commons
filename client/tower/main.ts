@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { OPEN, HAP, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { OPEN, HAP, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID } from "./draw";
@@ -1013,6 +1013,7 @@ const GUIDE: [string, string][] = [
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
   ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
+  ["Spending gold", "A peddler does work for gold as well as selling things: a reforge of your basic attack, a Lesser Blessing, tempering a piece you wear, a mystery box, and new stock on the stall. Each costs more every time you buy it."],
   ["Giving gold", "With friends, open your gear with I and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
   ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
@@ -1128,6 +1129,10 @@ function renderShop() {
       const it = SHOP_ITEMS[item];
       return `<button class="btn buy" data-item="${item}" ${you.gold < price ? "disabled" : ""}><span class="${it.icon}"></span><span><b>${it.name}</b><small>${it.text} You carry ${have[item]}.</small></span><em>${price}</em></button>`;
     }).join("") +
+    (shop.kind === "peddler" ? `<p class="note">The peddler's work. Each costs more the more of it you have had.</p>` + (Object.keys(SERVICES) as ServiceId[]).map((id) => {
+      const price = servicePrice(id, S.tier, (you as any).svc?.[id] ?? 0);
+      return `<button class="btn buy" data-item="svc:${id}" ${you.gold < price ? "disabled" : ""}><span class="flask ${id === "reforge" || id === "temper" ? "yellow" : id === "bless" ? "blue" : "red"}"></span><span><b>${SERVICES[id].name}</b><small>${SERVICES[id].text}</small></span><em>${price}</em></button>`;
+    }).join("") : "") +
     (shop.kind === "peddler" ? `<button class="btn buy" data-item="pick" ${(you as any).pick || you.gold < HAP.vein.pick ? "disabled" : ""}><span class="flask yellow"></span><span><b>Pickaxe</b><small>${(you as any).pick ? "You have one." : "For veins of ore."}</small></span><em>${(you as any).pick ? "Owned" : HAP.vein.pick}</em></button>` : "") +
     (shop.kind === "peddler" && (you as any).ore > 0 ? `<button class="btn buy" data-item="ore"><span class="flask blue"></span><span><b>Sell your ore</b><small>You carry ${(you as any).ore}.</small></span><em>+${(you as any).ore * (HAP.vein.value + HAP.vein.valuePerTier * S.tier)}</em></button>` : "") +
     S.stock.map((o, i) => `<button class="btn buy gearbuy" data-item="gear:${i}" ${o.sold || you.gold < o.price ? "disabled" : ""}><span class="lootcard r${o.item.rarity}">${itemCard(o.item, true)}</span><em>${o.sold ? "Sold" : o.price}</em></button>`).join("") +

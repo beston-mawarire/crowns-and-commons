@@ -251,6 +251,17 @@ Rules in `HAP` and `World.stepHappenings`. **None of these is explained in the g
   vein gives 3 ore; a peddler pays 30 gold plus 6 a tier for each.
 - The developer console has buttons for a quake, the Haunt, the guardian's place, and a pickaxe with ore.
 
+## Gold (24 December 2026)
+
+- **Less of it.** Enemies on open floors carry a quarter of what the old tower's did (`OPEN_GOLD.kill`): with every pack
+  on all nine floors killed, about 1,000 gold from kills and goals where it was about 3,600. Enemies called up by an
+  event, a seal or mining carry none. A floor's goal pays 15 plus 4 a tier (was 20 plus 8).
+- **More to spend it on** (`SERVICES`): a peddler does five kinds of work. Reforge (130 + 12 a tier), Lesser Blessing
+  (110 + 10), Temper a worn piece (120 + 12), Mystery box (60 + 8), New stock (25 + 4). Each costs half as much again
+  every time that player has bought it on this run. Nothing is charged for work that cannot be done.
+- Unchanged: chest gold, boss purses, par gold, quests, scrap, shop prices, the slot machine, shrines, revives.
+- Not measured: what a real run earns and spends. The numbers above are the first guess to tune from.
+
 ## The makers, in short
 
 - **Caves.** Fifteen to seventeen chambers on a loose grid. A tree of tunnels joins each to its nearest neighbours and six

@@ -5,7 +5,7 @@ vi.setConfig({ testTimeout: 60000 });
 // The map maker's own text, read by the test runner, for the last rule below.
 // @ts-ignore: a "?raw" import is the test runner's, not TypeScript's.
 import mapsSource from "../src/tower/maps.ts?raw";
-import { AID, HAP, KNACK, LEAP, OPEN, World, TICK } from "../src/tower/sim";
+import { AID, HAP, KNACK, LEAP, OPEN, World, TICK, servicePrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { makeOpenMap, mapHash, openFloor, themeOfFloor, walkFrom, MAP_RULES, OPEN_FLOORS, THEMES } from "../src/tower/maps";
 
@@ -785,5 +785,48 @@ describe("playing on an open floor", () => {
       expect(m.p.gold).toBe(gold + HAP.vein.ore * m.w.oreValue); expect(m.p.ore).toBe(0);
     }
     expect(mined).toBe(true);
+  });
+
+  it("gold: enemies on open floors carry a quarter of the old amount and called-up ones none; a peddler's work costs more each time", () => {
+    const t = climb(6, 2);
+    t.p.hp = t.p.maxHp = 1e6;
+    // Many kills, so the average shows.
+    let gold = t.p.gold;
+    for (let i = 0; i < 200; i++) t.any.killEnemy(t.any.spawnEnemy(t.any.foes.big, t.p.x + 3, t.p.y, 0), t.p);
+    const open = t.p.gold - gold;
+    const old = new World(6, 2, 0) as any, q = old.addPlayer("p0", "P0", "crusader"); old.step(50); old.step(100);
+    gold = q.gold;
+    for (let i = 0; i < 200; i++) old.killEnemy(old.spawnEnemy(old.foes.big, q.x + 3, q.y, 0), q);
+    expect(open).toBeLessThan((q.gold - gold) * 0.45);
+    expect(open).toBeGreaterThan(0);
+    gold = t.p.gold;
+    for (let i = 0; i < 50; i++) { const e = t.any.spawnEnemy(t.any.foes.big, t.p.x + 3, t.p.y, 0); e.ev = true; t.any.killEnemy(e, t.p); }
+    expect(t.p.gold).toBe(gold);
+    // The peddler's work.
+    const shop = t.w.floor.shop!;
+    t.p.x = shop.x; t.p.y = shop.y; t.p.gold = 5000;
+    const first = servicePrice("reforge", t.w.tier, 0);
+    t.w.buy("p0", "svc:reforge");
+    expect(t.p.gold).toBe(5000 - first);
+    expect(t.p.pending.at(-1)!.cards.every((c: any) => c.kind === "reforge")).toBe(true);
+    expect(servicePrice("reforge", t.w.tier, 1)).toBe(Math.round(first * 1.5));
+    t.w.buy("p0", "svc:reforge");
+    expect(t.p.gold).toBe(5000 - first - Math.round(first * 1.5));
+    const stock = JSON.stringify(t.p.stock);
+    t.w.buy("p0", "svc:restock");
+    expect(JSON.stringify(t.p.stock)).not.toBe(stock);
+    t.w.buy("p0", "svc:bless");
+    expect(t.p.pending.at(-1)!.what).toBe("sigil");
+    // Nothing is taken for work that cannot be done, or with too little gold.
+    t.p.gear = {}; let had = t.p.gold;
+    t.w.buy("p0", "svc:temper");
+    expect(t.p.gold).toBe(had);
+    t.p.gold = 3; t.w.buy("p0", "svc:mystery");
+    expect(t.p.gold).toBe(3);
+    // Not at the gatekeeper's stall on floor 1.
+    const one = climb(6, 1);
+    one.p.x = one.w.floor.shop!.x; one.p.y = one.w.floor.shop!.y; one.p.gold = 5000;
+    one.w.buy("p0", "svc:reforge");
+    expect(one.p.gold).toBe(5000);
   });
 });
