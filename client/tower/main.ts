@@ -8,7 +8,7 @@ import { CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice,
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
-import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound, windUp, windFull } from "./sound";
+import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound, windUp, windFull, levelUp } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 const store = {
@@ -789,7 +789,7 @@ function onSnapshot(m: any) {
       else if (ev.k === "wells") S.wells = ev.list;
       else if (ev.k === "skills") {
         S.ranks = ev.ranks; S.forks = ev.forks; S.pts = ev.pts;
-        if (ev.level) { sfx("page", 0.8); toast("A skill point. Press I and open Skills to spend it."); }
+        if (ev.level) { levelUp(); toast("A skill point. Press I and open Skills to spend it."); }
         buildBar();
         if (S.bag) renderBag();
       }
