@@ -431,6 +431,9 @@ button.lootcard:hover .choose { background: #ffd062; }
 #bag .aname b { font-size: 16px; }
 #bag .aname small { font-weight: 700; color: #9a6400; min-height: 1em; }
 #bag .trunkbox { position: relative; width: 110px; height: 96px; }
+/* A dotted line stands between levelling an ability up and its paths. */
+#bag .branch .aname { align-self: stretch; display: grid; align-content: center; margin-right: 14px; border-right: 3px dotted #b9ad94; }
+#objectives .guardian { color: #ffd23a; font-weight: 700; list-style: none; margin-top: 4px; }
 #bag .lines { position: absolute; inset: 0; }
 #bag .lines path { fill: none; stroke: #c4b89e; stroke-width: 6; stroke-linecap: round; }
 #bag .lines path.on { stroke: #e0a81e; }

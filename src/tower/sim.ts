@@ -380,7 +380,7 @@ export const REVIVE = { gold: 60, goldPerFloor: 10 };
 /** Playing alone: more damage, and one free revive. */
 const SOLO = { dmg: 1.2, reviveHp: 0.4 };
 /** Potions: a health potion heals 35%, a mana potion restores 50%; three of each at most. */
-export const POTION = { heal: 0.35, mana: 0.5, max: 3 };
+export const POTION = { heal: 0.5, mana: 0.5, max: 3 };
 /** A Phoenix Feather gets you up once at this share of health. */
 const FEATHER_HP = 0.4;
 /** Gold each player starts a run with. */
@@ -5266,7 +5266,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? 1 : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? [round2(this.hap.warden.x), round2(this.hap.warden.y), HAP.guardian.secs] : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),

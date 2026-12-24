@@ -158,7 +158,7 @@ export const POWER = {
 export const CAPS = { projectiles: 12, healPerSec: 8, shield: 50, chargeGap: 0.5 };
 
 /**
- * The Legendaries. Each belongs to one slot, some to one class, and each carries a tag.
+ * The Legendaries. Each belongs to one slot, some to one class, and each carries a tag: its kind, which adds one more line (tagLine).
  * `stats` ones are big numbers; `power` ones add a rule the fight checks for.
  */
 export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: ClassId[]; stats?: [StatId, number][]; power?: PowerId; text?: string }[] = [
@@ -397,17 +397,13 @@ export function itemLines(it: Item): string[] {
   return lines;
 }
 
-/** What a tag promises, as it reads on a card. */
+/**
+ * What a Legendary's kind adds, as a line on its card. There are no sets any more: every Legendary simply carries
+ * what two pieces of its old set used to give (TAGS), whatever else is worn.
+ */
 export function tagLine(tag: TagId): string {
   const t = TAGS[tag];
-  const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
-  return `Part of the ${tag} set. With 2 ${tag} pieces on: ${brief(t.two)}. With all 3: ${brief(t.three)}.`;
-}
-/** What a set gives with two of its pieces on and with all three, as two short lines. */
-export function tagTiers(tag: TagId): [string, string] {
-  const t = TAGS[tag];
-  const brief = (v: number) => (t.stat === "regen" ? `${v}% healing a second` : statLine(t.stat, v));
-  return [brief(t.two), brief(t.three)];
+  return t.stat === "regen" ? `Heals ${t.two}% of your health a second` : statLine(t.stat, t.two);
 }
 /**
  * The level of the tower a Legendary first turns up on, so later levels still have something new to show.
@@ -423,11 +419,11 @@ export function legendLevel(id: string): number {
 }
 /** The tag of a piece of gear, if it is a Legendary. */
 export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
-/** The bonuses a set of worn gear earns from matching tags. */
+/** What each worn Legendary adds by its kind: one line apiece. (Once these were set bonuses that needed matching pieces.) */
 export function tagBonuses(gear: Partial<Record<Slot, Item>>): { tag: TagId; n: number; stat: StatId; v: number }[] {
-  const count = new Map<TagId, number>();
-  for (const it of Object.values(gear)) { const t = tagOf(it); if (t) count.set(t, (count.get(t) ?? 0) + 1); }
-  return [...count].filter(([, n]) => n >= 2).map(([tag, n]) => ({ tag, n, stat: TAGS[tag].stat, v: n >= 3 ? TAGS[tag].three : TAGS[tag].two }));
+  const out: { tag: TagId; n: number; stat: StatId; v: number }[] = [];
+  for (const it of Object.values(gear)) { const t = tagOf(it); if (t) out.push({ tag: t, n: 1, stat: TAGS[t].stat, v: TAGS[t].two }); }
+  return out;
 }
 
 /** Tier 1 on floors 1 and 2 of a level, tier 2 on floors 3 and 4, tier 3 on the boss floor. */

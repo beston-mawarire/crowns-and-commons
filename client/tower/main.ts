@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, tagTiers, tagOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, tagBonuses, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
@@ -78,6 +78,8 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#7a4fd0" },
 ];
 const NAPPER_TYPE = ENEMY_ART.length - 1;
+/** The floor's guardian, while it is still about: where it waits, and how many seconds into the floor it leaves. */
+let warden: { x: number; y: number; secs: number } | null = null;
 /** Held by the Voidnapper until this time on this screen's clock (0: not held). */
 let grabbedUntil = 0;
 /** Colours of the helping abilities, and who each Monk's Lifeline is tied to. */
@@ -428,6 +430,7 @@ function loadFloor(m: any) {
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
+  warden = m.warden ? { x: m.warden[0], y: m.warden[1], secs: m.warden[2] } : null;
   if (m.warden) setTimeout(() => banner("Something old walks this floor", 5), 3200);
   if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
   fog = S.floor.open ? newFog() : null;
@@ -611,8 +614,8 @@ function onSnapshot(m: any) {
       else if (ev.t === "haunt") { banner("Something is coming", 5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#1a0626" }; }
       else if (ev.t === "hauntGone") banner("It has gone back to the dark", 4.5);
       else if (ev.t === "hauntDead") { banner("The Haunt is dead", 4.5); fanfare?.(); }
-      else if (ev.t === "wardenGone") banner("The old thing has gone", 4.5);
-      else if (ev.t === "wardenDead") banner("The guardian falls", 4.5);
+      else if (ev.t === "wardenGone") { warden = null; banner("The old thing has gone", 4.5); }
+      else if (ev.t === "wardenDead") { warden = null; banner("The guardian falls", 4.5); }
     } else if (ev.k === "mine") {
       if (ev.left > 0) { if (!S.mining) { banner("Guard the miner"); sfx("door", 0.7); } S.mining = { i: ev.i, left: ev.left, by: ev.by }; }
       else { S.mining = null; if (ev.done) { S.veinsDone = ev.done; sfx("loot", 0.8, 1.2); if (ev.by === S.me) toast("Ore. A peddler will pay for it."); } }
@@ -1154,7 +1157,7 @@ const GUIDE: [string, string][] = [
   ["Falling", "A player who goes down can be helped up by a friend standing over them. Left too long, they become a ghost. A Monk's Resurrection raises a ghost for nothing. Otherwise the lift brings them back at the next floor for gold: from their own purse first, then shared by the living. If the party cannot pay, they stay a ghost for another floor."],
   ["Armour", "Armour makes every enemy hit do a little less. Each class has a little of its own, but most of it comes from what you wear. Body armour gives armour by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds a good deal more, so a Crusader is as tough as his gear. Your gear window (I) shows your armour and how much it stops."],
   ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
-  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each Legendary also belongs to a set, such as Storm or Iron: wear two pieces of the same set for a bonus, and all three for a bigger one. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
+  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each one also carries a bonus of its kind, such as more health or speed; there are no sets to collect. On Level 3 a few Legendaries are Mythic: two powers on one piece."],
   ["Shops", "The gatekeeper by the way in on floor 1 sells potions, secret keys and chaos orbs. Every floor after has a peddler somewhere along the way, who also sells gear, a Phoenix Feather and a herald key. A $ on the map once you have seen them."],
   ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
   ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
@@ -1233,7 +1236,7 @@ function leaveRoom() {
 // ---------- shops ----------
 
 const SHOP_ITEMS: Record<string, { name: string; text: string; icon: string }> = {
-  hp: { name: "Health potion", text: "Heals 35%. Key 1.", icon: "flask red" },
+  hp: { name: "Health potion", text: "Heals 50%. Key 1.", icon: "flask red" },
   mp: { name: "Mana potion", text: "Restores half your mana. Key 2.", icon: "flask blue" },
   feather: { name: "Phoenix Feather", text: "Gets you back up once, by itself.", icon: "flask yellow" },
   key: { name: "Secret Key", text: "Opens a locked secret chest: gold and a pick of Rare gear or better.", icon: "pix:key" },
@@ -1488,21 +1491,8 @@ function itemCard(it: Item, compare: boolean) {
   return `<header><span class="sloticon${art ? " art" : ""}"${art ? "" : ` style="--tint:hsl(${(210 + hueOf) % 360} 55% ${it.rarity >= 1 ? 52 : 60}%)"`}>${art || gearIcon(it)}</span><span>${it.legend2 ? "Mythic" : RARITY[it.rarity]} ${it.slot}</span></header>
     <b class="name">${esc(it.name)}</b>
     <ul class="stats">${rows.join("")}</ul>${style}${powers}
-    ${legends[0] ? setBox(it, legends[0].tag) : ""}
+    ${legends[0] ? `<ul class="stats"><li>${esc(tagLine(legends[0].tag))}</li></ul>` : ""}
     ${compare ? `<small class="old">${old ? `Replaces <b style="color:${RARITY_COLOUR[old.rarity]}">${esc(old.name)}</b>${oldPower ? `. You lose: ${esc(oldPower)}` : ""}` : "Nothing worn in this slot yet"}</small>` : ""}`;
-}
-
-/**
- * A Legendary's set, spelled out: what two pieces give, what all three give, and how many you would be
- * wearing with this piece on. The step you would reach is marked.
- */
-function setBox(it: Item, tag: NonNullable<ReturnType<typeof tagOf>>): string {
-  const [two, three] = tagTiers(tag);
-  // Pieces of this set you would wear with this one on: the other two slots, plus this piece.
-  const n = 1 + (Object.values(S.gear) as Item[]).filter((g) => g && g.slot !== it.slot && tagOf(g) === tag).length;
-  return `<div class="setbox"><b>${tag} set</b><small>A bonus for wearing ${tag} pieces together.</small>
-    <span class="${n === 2 ? "on" : ""}">2 pieces: ${esc(two)}</span><span class="${n >= 3 ? "on" : ""}">3 pieces: ${esc(three)}</span>
-    <em>With this on you would wear ${n} of 3.</em></div>`;
 }
 
 /** Finding a Legendary: a fanfare, a flash, a beam of light where you stand, and its name across the screen. */
@@ -1703,7 +1693,6 @@ function renderBag() {
   <h3>Party level ${S.xp.lv}</h3><p class="note">From the Mystic: abilities cover ${S.ups.area * UP_STEP}% more ground, come back ${S.ups.cd * UP_STEP}% faster and last ${S.ups.dur * UP_STEP}% longer.</p>
   <h3>You carry</h3><p class="note carried">${carried.map(([n, id, name]) => `<span>${pixHtml(id, 28)} ${n} ${name.toLowerCase()}</span>`).join("")}</p>
   <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
-  ${tagBonuses(S.gear).map((t) => `<h3>${t.tag} set, ${t.n} pieces</h3><p class="note">${statLine(t.stat, t.v)}</p>`).join("")}
   ${Object.keys(S.forges).length ? `<h3>Reforges</h3><p class="note">${(Object.keys(S.forges) as ReforgeId[]).map((id) => `${REFORGES[id].name}${S.forges[id]! > 1 ? " ×" + S.forges[id] : ""}`).join(", ")}.</p>` : ""}
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>
@@ -2479,6 +2468,8 @@ function objectivesHtml(): string {
     S.goal.st.forEach((st, i) => rows.push(line(`${verb} ${i + 1}`, st === 2, st === 1)));
   }
   rows.push(line("Take the lift", false));
+  // A guardian is on this floor: how long until it leaves. Its place is the gold crown on the map.
+  if (warden) { const left = Math.max(0, Math.ceil(warden.secs - (serverNow() - S.fl0) / 1000)); rows.push(`<li class="guardian">Guardian leaves in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</li>`); }
   return `<h3>Map objectives:</h3><ul>${rows.join("")}</ul>`;
 }
 /** "2 of 3 captains" and so on; nothing where the floor has no goal. */
@@ -3209,7 +3200,7 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
 
 /**
  * The void: black, with a night sky that slides past as you walk (far stars slowly, near ones faster), a faint ring
- * under your feet, a pale glimmer far off toward the door, and the door itself, a tall arch of light, when you are near.
+ * under your feet, and the door, a tall arch of light, only once it is near enough to be on the screen. Nothing points to it.
  */
 function drawVoid(now: number, me: Drawn | undefined) {
   const W = canvas.width, H = canvas.height, px = tilePx();
@@ -3235,15 +3226,9 @@ function drawVoid(now: number, me: Drawn | undefined) {
   }
   const door = S.you?.void as [number, number] | undefined;
   if (door) {
-    const d = Math.hypot(door[0] - S.x, door[1] - S.y), an = Math.atan2(door[1] - S.y, door[0] - S.x);
     const [dx, dy] = toScreen(door[0], door[1]);
-    if (dx < -px * 3 || dy < -px * 3 || dx > W + px * 3 || dy > H + px * 3) {
-      // Too far to see: a pale glimmer low in the dark, the way the door lies. Brighter the nearer you come.
-      const [cx, cy] = toScreen(S.x, S.y), reach = Math.min(W, H) * 0.44, gx = cx + Math.cos(an) * reach, gy = cy + Math.sin(an) * reach * 0.8;
-      const a = (0.12 + 0.3 * Math.max(0, 1 - d / 60)) * (0.75 + 0.25 * Math.sin(now / 700));
-      const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, px * 2.2); g.addColorStop(0, `rgba(210, 195, 255, ${a})`); g.addColorStop(1, "rgba(210, 195, 255, 0)");
-      ctx.fillStyle = g; ctx.fillRect(gx - px * 2.2, gy - px * 2.2, px * 4.4, px * 4.4);
-    } else {
+    // No sign of the door until it is on the screen: the search is blind.
+    if (!(dx < -px * 3 || dy < -px * 3 || dx > W + px * 3 || dy > H + px * 3)) {
       // The door: an arch of light standing on nothing, with light pouring down from it.
       const w = px * 1.3, h = px * 2.6, beat = 0.8 + 0.2 * Math.sin(now / 300);
       const g = ctx.createRadialGradient(dx, dy - h / 2, 0, dx, dy - h / 2, px * 6); g.addColorStop(0, `rgba(200, 180, 255, ${0.5 * beat})`); g.addColorStop(1, "rgba(200, 180, 255, 0)");
@@ -3896,6 +3881,8 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
   // The Haunt, wherever it is.
   for (const r of S.snaps.at(-1)?.e.values() ?? []) if ((r[8] ?? 0) & 32) mark(r[2], r[3], "☠", "#c58bff");
+  // The guardian: a gold crown where it is, or where it waits if nobody has woken it yet.
+  if (warden) { const awake = [...(S.snaps.at(-1)?.e.values() ?? [])].find((r) => (r[8] ?? 0) & 16); mark(awake ? awake[2] : warden.x, awake ? awake[3] : warden.y, "♛", "#ffd23a"); }
   for (const p of players) {
     if (p.row[6] === 2 || !inView(p.x, p.y)) continue;
     ctx.beginPath(); ctx.arc(ox + p.x * u, oy + p.y * u, Math.max(4 * dpr, Math.min(6 * dpr, 1.8 * u)), 0, 7);

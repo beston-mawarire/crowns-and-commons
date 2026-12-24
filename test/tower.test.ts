@@ -1940,7 +1940,7 @@ describe("rewards for clearing rooms", () => {
   });
 
   it("items read in plain words", () => {
-    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage", "Part of the Storm set. With 2 Storm pieces on: +6% movement speed. With all 3: +15% movement speed."]);
+    expect(itemLines({ slot: "weapon", rarity: 3, name: "First Word", stats: [["basic", 4]], legend: "opener" })).toEqual(["+4% basic attack damage", "Your first hit on an unhurt enemy deals double damage", "+6% movement speed"]);
   });
 });
 
@@ -2804,19 +2804,19 @@ describe("Legendaries", () => {
       const it = makeItem(r, cls, SLOTS[i % 3], 3, 1);
       const lg = LEGENDS.find((l) => l.id === it.legend)!;
       expect(!lg.cls || lg.cls.includes(cls)).toBe(true);
-      expect(itemLines(it).at(-1)!.startsWith(`Part of the ${lg.tag} set.`)).toBe(true);
+      expect(itemLines(it).join(" ")).not.toContain("set");
     }
   });
 
-  it("two Legendaries of one tag give a small bonus and three a large one", () => {
+  it("there are no sets: every worn Legendary adds its own kind's bonus, whatever else is worn", () => {
     const t = duel();
-    t.legend("longarm", "twinbulwark");
-    expect(tagBonuses(t.p.gear)).toEqual([{ tag: "Iron", n: 2, stat: "hp", v: TAGS.Iron.two }]);
+    t.legend("longarm");
+    expect(tagBonuses(t.p.gear)).toEqual([{ tag: "Iron", n: 1, stat: "hp", v: TAGS.Iron.two }]);
     expect(t.p.st.hp).toBe(TAGS.Iron.two);
-    t.legend("oak");
-    expect(t.p.st.hp).toBe(30 + TAGS.Iron.three);
+    t.legend("twinbulwark");
+    expect(t.p.st.hp).toBe(2 * TAGS.Iron.two);
     t.legend("wind");
-    expect(t.p.st.hp).toBe(TAGS.Iron.two);
+    expect(t.p.st.hp).toBe(2 * TAGS.Iron.two); expect(t.p.st.haste).toBe(15 + TAGS.Storm.two);
   });
 
   it("a second charge: two uses half a second apart, charges come back one at a time, and it leaves with the gear", () => {
