@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
 import { ABILITY, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
-import { makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
+import { WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
 
 type Cls = "crusader" | "monk" | "ranger" | "wizard";
@@ -331,5 +331,82 @@ describe("small changes of 24 December", () => {
     t = one("wizard"); t.p.maxHp = 1000; t.p.hp = 500;
     t.w.cast("p0", "blink", 0, t.p.x + 3, t.p.y, 0);
     expect(t.p.hp).toBeCloseTo(580, 0); expect(t.p.blinkRegenUntil).toBeGreaterThan(t.w.time + 3);
+  });
+});
+
+describe("the wild Legendaries of December", () => {
+  const withPower = (cls: Cls, power: string) => { const t = one(cls); t.p.powers.add(power); return t; };
+  it("there are twenty-four, each with a power and words, found from the first level, and several for every class and slot", () => {
+    expect(WILD_DECEMBER.length).toBe(24);
+    for (const id of WILD_DECEMBER) { const l = LEGENDS.find((x) => x.id === id)!; expect(l.power && l.text).toBeTruthy(); expect(legendLevel(id)).toBe(1); }
+    for (const slot of ["weapon", "offhand", "armour"]) expect(WILD_DECEMBER.filter((id) => LEGENDS.find((x) => x.id === id)!.slot === slot).length).toBeGreaterThanOrEqual(6);
+    for (const cls of CLASS_IDS) expect(WILD_DECEMBER.filter((id) => { const l = LEGENDS.find((x) => x.id === id)!; return !l.cls || l.cls.includes(cls); }).length).toBeGreaterThanOrEqual(13);
+    expect(new Set(LEGENDS.map((l) => l.id)).size).toBe(LEGENDS.length);
+  });
+
+  it("Star-Forged: the fourth basic attack strikes out in five directions; an attack on cooldown does not count", () => {
+    const t = withPower("crusader", "star"); t.p.aim = 0;
+    const side = t.dummy(Math.cos(1.2566) * 3.5, Math.sin(1.2566) * 3.5), between = t.dummy(Math.cos(0.63) * 3.5, Math.sin(0.63) * 3.5);
+    t.w.cast("p0", "swing", 0, 0, 0, 0); t.w.cast("p0", "swing", 0, 0, 0, 0);
+    expect(t.p.starHits).toBe(1);
+    for (let i = 0; i < 3; i++) { t.step(20); t.w.cast("p0", "swing", 0, 0, 0, 0); }
+    expect(t.lost(side)).toBeGreaterThan(0); expect(t.lost(between)).toBe(0);
+    expect(t.w.events.some((ev: any) => ev.k === "star")).toBe(true);
+  });
+
+  it("Halo of Judgement: Smite needs no target and its hammers strike what is near for six seconds; Faultline: the third swing splits the floor", () => {
+    let t = withPower("crusader", "haloSmite"); let a = t.dummy(2.2), far = t.dummy(9);
+    t.w.cast("p0", "smite", 0, t.p.x - 30, t.p.y, 0);
+    t.step(30); const mid = t.lost(a); expect(mid).toBeGreaterThan(0); expect(t.lost(far)).toBe(0);
+    t.step(140); const end = t.lost(a); t.step(40); expect(t.lost(a)).toBe(end); expect(end).toBeGreaterThan(mid);
+    t = withPower("crusader", "faultline"); far = t.dummy(6);
+    for (let i = 0; i < 3; i++) { t.w.cast("p0", "swing", 0, 0, 0, 0); t.step(20); }
+    expect(t.lost(far)).toBeGreaterThan(0);
+  });
+
+  it("Frozen Orbit: icicles gather about the Wizard, six at most, and each bursts on an enemy that comes close", () => {
+    const t = withPower("wizard", "frozenOrbit");
+    for (let i = 0; i < 8; i++) { t.w.cast("p0", "icicle", 0, t.p.x + 5, t.p.y, 0); t.step(12); }
+    expect(t.w.shots.length).toBe(0); expect(t.p.iceRing).toBe(6);
+    const a = t.dummy(2); t.step(4);
+    expect(t.lost(a)).toBeGreaterThan(0); expect(t.p.iceRing).toBeLessThan(6);
+    t.step(40); expect(t.p.iceRing).toBe(0);
+  });
+
+  it("Loaded Dice swings between half and nearly triple; Spitecoat hits back; Mind over Matter pays half in mana; the Hourglass readies everything", () => {
+    let t = withPower("crusader", "dice"); t.w.rng = Math.random; const a = t.dummy(3); const seen: number[] = [];
+    for (let i = 0; i < 60; i++) { const was = a.hp; t.w.hitEnemy(a, 1000, t.p, 0, false); seen.push(was - a.hp); }
+    expect(Math.min(...seen)).toBeLessThan(900); expect(Math.max(...seen)).toBeGreaterThan(1800);
+    t = withPower("crusader", "spite"); const b = t.dummy(1.5); t.p.hp = t.p.maxHp = 1000;
+    t.w.hurt(t.p, 50, b.x, b.y, b); t.step(1); expect(t.lost(b)).toBeGreaterThan(0);
+    t = one("wizard"); t.p.hp = t.p.maxHp = 1000; t.p.mana = 100; t.w.hurt(t.p, 60, t.p.x + 1, t.p.y); const plain = 1000 - t.p.hp;
+    t = withPower("wizard", "mindOverMatter"); t.p.hp = t.p.maxHp = 1000; t.p.mana = 100; t.w.hurt(t.p, 60, t.p.x + 1, t.p.y);
+    expect(1000 - t.p.hp).toBeLessThanOrEqual(Math.ceil(plain / 2) + 1); expect(t.p.mana).toBeLessThan(100);
+    t = withPower("wizard", "timeLoop"); t.dummy(4);
+    t.w.cast("p0", "blink", 0, t.p.x + 3, t.p.y, 0); expect(t.w.isReady(t.p, "blink")).toBe(false);
+    t.w.cast("p0", "eruption", 0, t.p.x + 4, t.p.y, 0); expect(t.w.isReady(t.p, "blink")).toBe(true);
+  });
+
+  it("Deathbloom bursts the dead; a Quiver of Storms rains on the cursor; the Ballista goes through; Stormstep strikes along the blink; the Bell rings", () => {
+    let t = withPower("ranger", "deathbloom"); let a = t.dummy(3); let b = t.dummy(4.5); a.hp = 1;
+    t.w.hitEnemy(a, 50, t.p); t.step(5); expect(t.lost(b)).toBeGreaterThan(0);
+    t = withPower("ranger", "arrowRain"); a = t.dummy(6, 3); b = t.dummy(7, 4); const near = t.dummy(1.5);
+    t.w.cast("p0", "venom", 0, a.x, a.y, 0); expect(t.w.shots.length).toBe(0); t.step(12);
+    expect(a.st.poison.length).toBe(1); expect(b.st.poison.length).toBe(1); expect(t.lost(near)).toBe(0);
+    t = withPower("ranger", "ballista"); a = t.dummy(3); b = t.dummy(6);
+    t.w.cast("p0", "shot", 0, a.x, a.y, 0); t.step(30); expect(t.lost(a)).toBeGreaterThan(0); expect(t.lost(b)).toBeGreaterThan(0);
+    t = withPower("wizard", "stormstep"); a = t.dummy(3); b = t.dummy(3, 4);
+    t.w.cast("p0", "blink", 0, t.p.x + 6, t.p.y, 0); expect(t.lost(a)).toBeGreaterThan(0); expect(t.lost(b)).toBe(0);
+    t = withPower("monk", "bell"); a = t.dummy(1.5); b = t.dummy(-3.5);
+    for (let i = 0; i < 3; i++) { t.w.cast("p0", "staff", 0, 0, 0, 0); t.step(14); }
+    expect(t.lost(b)).toBeGreaterThan(0);
+  });
+
+  it("a boss's chest holds Legendaries and Mythics more often, and more again with a herald key", () => {
+    expect(BOSS_LOOT.legend).toBeGreaterThan(0.3); expect(BOSS_LOOT.heraldLegend).toBeGreaterThan(BOSS_LOOT.legend);
+    expect(BOSS_LOOT.mythic).toBeGreaterThan(0); expect(BOSS_LOOT.heraldMythic).toBeGreaterThan(BOSS_LOOT.mythic);
+    const r = Math.random;
+    for (let i = 0; i < 20; i++) { const [c] = lootCards(r, "monk", 1, 2, true, 1, 1) as any[]; expect(c.item.rarity).toBe(3); expect(c.item.legend2).toBeTruthy(); }
+    for (let i = 0; i < 20; i++) { const [c] = lootCards(r, "monk", 1, 2, true, 1) as any[]; expect(c.item.legend2).toBeFalsy(); }
   });
 });

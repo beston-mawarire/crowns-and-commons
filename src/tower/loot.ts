@@ -116,6 +116,7 @@ export type PowerId =
   | "walkingAegis" | "sunDome" | "shieldThrow" | "reprisal" | "hammerDawn" | "execution" | "storedWrath" | "sharedGlory" | "holyWave" | "bashFar" | "bashPull" | "smiteChain" | "smiteGround" | "avatarWaves" | "aegisGuard" | "tauntPulse" | "giant"
   | "thorns" | "wanderSanct" | "martyr" | "thousandPalms" | "phoenixRite" | "staffEchoes" | "ironVigil" | "mendJump" | "palmEcho" | "selfRes" | "healHurts" | "charge:sanctuary"
   | "hydra" | "plague" | "volley" | "deadeye" | "shadowStep" | "barbed" | "snare" | "windRunner" | "trapLine" | "focusEcho" | "focusPin" | "charge:backflip"
+  | "star" | "satellites" | "afterimage" | "spite" | "deathbloom" | "dice" | "mindOverMatter" | "timeLoop" | "stormcoat" | "spendthrift" | "haloSmite" | "faultline" | "avatarStorm" | "mendBurst" | "cometPalm" | "bell" | "spiritLink" | "arrowRain" | "mineTraps" | "ballista" | "partingGift" | "frozenOrbit" | "stormstep" | "spellthirst"
   | "singularity" | "glacialSpike" | "dragonBreath" | "wildfire" | "arcChain" | "overcharge" | "livingEruption" | "twinCraters" | "frostfire" | "meltdown" | "frostNova" | "aftershocks" | "dragIn" | "snowball"
   | "tauntingOath" | "twinPurge" | "purgeBlast" | "rebound" | "harmony" | "smiteMark" | "homing" | "turret" | "aegisReflect" | "blinkSwap" | "orbit" | "chi" | "pogo" | "dualCast" | "zapAllies";
 
@@ -132,6 +133,13 @@ export const TAGS: Record<TagId, { stat: StatId; two: number; three: number }> =
 };
 /** The numbers behind the powers, so the fight and the cards agree. */
 export const POWER = {
+  // The wild ones of December.
+  star: { every: 4, rays: 5, reach: 4.5, half: 0.2, dmg: 1.5 }, satellites: { r: 2.2, dmg: 0.4, every: 0.5 }, afterimage: { secs: 1, r: 2.5, dmg: 2.5 },
+  spite: 2, deathbloom: { r: 2.5, dmg: 1.6 }, dice: [0.5, 2.8], mindOverMatter: 0.5, stormcoat: { still: 0.5, every: 1, reach: 7, dmg: 1.4 }, spendthrift: 1.4,
+  halo: { secs: 6, r: 2.4, every: 0.4, dmg: 0.3 }, faultline: { every: 3, reach: 7, width: 0.8, dmg: 1.5 }, avatarStorm: { reach: 6, dmg: 2 },
+  mendBurst: { r: 3, dmg: 3 }, cometPalm: { r: 1.1, secs: 3, dmg: 0.8 }, bell: { r: 4, dmg: 0.6, stun: 0.4 }, spiritLink: 0.6,
+  arrowRain: { r: 3, reach: 10, wait: 0.45 }, mineTraps: { r: 2.5, dmg: 1.2 }, ballista: { speed: 0.6, size: 2.2, dmg: 1.4 }, partingGift: { n: 5, fan: 0.22, dmg: 0.7 },
+  frozenOrbit: { most: 6, r: 2.4, dmg: 1.6 }, stormstep: { width: 1.2, dmg: 2.5 }, spellthirst: { mana: 4, dmg: 1.8 },
   // The void weapon: a basic attack that lands opens a singularity there, no more often than every `cd` seconds. For `secs`
   // seconds it drags enemies within `r` to its middle, and each is left taking more damage from everything for `weak` seconds.
   singularity: { cd: 5, r: 3.2, secs: 1.5, every: 0.25, pull: 1.4, weak: 6 },
@@ -306,6 +314,31 @@ export const LEGENDS: { id: string; name: string; slot: Slot; tag: TagId; cls?: 
   { id: "orbit", name: "Orbiting Hoard", slot: "offhand", tag: "Fortune", power: "orbit", text: "After each kill, coins circle you for 4 seconds and hurt enemies they touch" },
   { id: "snowball", name: "Snowball", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "snowball", text: "Icicle is a snowball that grows and hits harder the further it rolls" },
   { id: "voidweapon", name: "Weapon of the Void", slot: "weapon", tag: "Storm", power: "singularity", text: "Your basic attacks open a singularity that drags enemies in. They take 25% more damage from everything for 6 seconds" },
+  // The wild ones of December: each changes how a basic attack or an ability works. Found from the first level on.
+  { id: "starforged", name: "Star-Forged", slot: "weapon", tag: "Ember", power: "star", text: "Every fourth basic attack is a star: five blades of light strike out all round you" },
+  { id: "orrery", name: "The Orrery", slot: "offhand", tag: "Storm", power: "satellites", text: "Three orbs circle you always and hurt the enemies they touch" },
+  { id: "afterimage", name: "Afterimage", slot: "armour", tag: "Storm", power: "afterimage", text: "Your dodge roll leaves a copy of you that bursts a second later" },
+  { id: "spitecoat", name: "Spitecoat", slot: "armour", tag: "Iron", power: "spite", text: "An enemy that hits you is hit back at once, twice as hard as your basic attack" },
+  { id: "deathbloom", name: "Deathbloom", slot: "weapon", tag: "Venom", power: "deathbloom", text: "Enemies you kill burst and hurt everything near them" },
+  { id: "loadeddice", name: "Loaded Dice", slot: "weapon", tag: "Fortune", power: "dice", text: "Every hit you land does anything from half to nearly three times its damage" },
+  { id: "mindovermatter", name: "Mind over Matter", slot: "armour", tag: "Frost", power: "mindOverMatter", text: "Half of every hit you take is paid in mana instead, while you have any" },
+  { id: "hourglass2", name: "Hourglass of Echoes", slot: "offhand", tag: "Storm", power: "timeLoop", text: "Using your ultimate makes all your other abilities ready at once" },
+  { id: "stormcoat", name: "Stormcoat", slot: "armour", tag: "Storm", power: "stormcoat", text: "While you stand still, lightning strikes an enemy near you every second" },
+  { id: "spendthrift", name: "Spendthrift", slot: "weapon", tag: "Fortune", power: "spendthrift", text: "Each basic attack spends 1 gold and hits 40% harder. No gold, no bonus" },
+  { id: "halo", name: "Halo of Judgement", slot: "offhand", tag: "Holy", cls: ["crusader"], power: "haloSmite", text: "Smite needs no target: three hammers of light circle you for 6 seconds and strike what they touch" },
+  { id: "faultline", name: "Faultline", slot: "weapon", tag: "Iron", cls: ["crusader"], power: "faultline", text: "Every third sword swing splits the floor in a line 7 metres long" },
+  { id: "wrathmadeflesh", name: "Wrath Made Flesh", slot: "armour", tag: "Holy", cls: ["crusader"], power: "avatarStorm", text: "While Justice Avatar lasts, lightning strikes every enemy near you each second" },
+  { id: "font", name: "Overflowing Font", slot: "offhand", tag: "Holy", cls: ["monk"], power: "mendBurst", text: "Mend also bursts: enemies near the one healed are hurt" },
+  { id: "cometsandals", name: "Comet Sandals", slot: "armour", tag: "Ember", cls: ["monk"], power: "cometPalm", text: "Cleansing Palm leaves a trail of holy fire behind it" },
+  { id: "bellringer", name: "Bell Ringer", slot: "weapon", tag: "Iron", cls: ["monk"], power: "bell", text: "The third staff hit rings like a bell: everything within 4 metres is struck and stunned for a moment" },
+  { id: "spiritlink", name: "Spirit Link", slot: "offhand", tag: "Holy", cls: ["monk"], power: "spiritLink", text: "Lifeline heals every other friend too, wherever they are, at 60% strength" },
+  { id: "quiverofstorms", name: "Quiver of Storms", slot: "offhand", tag: "Venom", cls: ["ranger"], power: "arrowRain", text: "Venom Arrow is a rain of arrows at your cursor: everything within 3 metres is hit and poisoned" },
+  { id: "powderkegs", name: "Powder Kegs", slot: "armour", tag: "Ember", cls: ["ranger"], power: "mineTraps", text: "Spike Traps explode when sprung: everything near takes the blast and burns" },
+  { id: "ballista", name: "The Ballista", slot: "weapon", tag: "Iron", cls: ["ranger"], power: "ballista", text: "Your arrows are huge and slow, hit 40% harder and go through everything" },
+  { id: "partinggift", name: "Parting Gift", slot: "armour", tag: "Storm", cls: ["ranger"], power: "partingGift", text: "Swift Dash looses a fan of five arrows the way you were facing" },
+  { id: "frozenorbit", name: "Frozen Orbit", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "frozenOrbit", text: "Icicles do not fly: up to six circle you, and each bursts on the first enemy it touches, 60% harder" },
+  { id: "stormstep", name: "Stormstep", slot: "armour", tag: "Storm", cls: ["wizard"], power: "stormstep", text: "Blink strikes every enemy between where you left and where you land with lightning" },
+  { id: "spellthirst", name: "Spellthirst", slot: "weapon", tag: "Frost", cls: ["wizard"], power: "spellthirst", text: "Icicle costs 4 mana and hits 80% harder" },
 ];
 
 export interface Item {
@@ -411,12 +444,15 @@ export function tagLine(tag: TagId): string {
  * icicles that bounce, jump, split and return. Level 3: the fifteen strangest.
  */
 export function legendLevel(id: string): number {
+  if (WILD_DECEMBER.includes(id)) return 1;
   const i = LEGENDS.findIndex((l) => l.id === id);
   const wild = LEGENDS.findIndex((l) => l.id === "tauntingoath"), second = LEGENDS.findIndex((l) => l.id === "midastouch");
   if (i >= wild && i < wild + 15) return 3;
   if (i >= second || ["pinball", "chainshot", "splinter", "boomerang", "shardstorm", "hailstone", "ricochet"].includes(id)) return 2;
   return 1;
 }
+/** The Legendaries added in December 2026: each bends a basic attack or an ability, and all of them turn up from the first level. */
+export const WILD_DECEMBER = ["starforged", "orrery", "afterimage", "spitecoat", "deathbloom", "loadeddice", "mindovermatter", "hourglass2", "stormcoat", "spendthrift", "halo", "faultline", "wrathmadeflesh", "font", "cometsandals", "bellringer", "spiritlink", "quiverofstorms", "powderkegs", "ballista", "partinggift", "frozenorbit", "stormstep", "spellthirst"];
 /** The tag of a piece of gear, if it is a Legendary. */
 export const tagOf = (it: Item | undefined): TagId | undefined => (it?.legend ? LEGENDS.find((l) => l.id === it.legend)?.tag : undefined);
 /** What each worn Legendary adds by its kind: one line apiece. (Once these were set bonuses that needed matching pieces.) */
@@ -596,7 +632,7 @@ export function chaosItem(r: Rng, it: Item): Item {
 /** How many of each a player can carry. */
 export const CARRY = { key: 3, orb: 3, herald: 1 };
 /** A herald: the boss made harder for a better reward room. */
-export const HERALD = { hp: 1.6, gap: 0.85, legendary: 0.5, xp: 45 };
+export const HERALD = { hp: 1.6, gap: 0.85, legendary: 0.85, xp: 45 };
 /** How often a locked secret chest is in the reward room behind a boss (by level), and in a floor's small chest room. */
 export const SECRET_CHANCE = { boss: [0.5, 0.6, 0.7], room: 0.25 };
 
@@ -862,6 +898,11 @@ export function lootCount(r: Rng, rich: boolean): number {
   // One piece, sometimes two: never three. A rich chest has two a little more often.
   return rich ? (roll < 0.55 ? 1 : 2) : roll < 0.8 ? 1 : 2;
 }
+/**
+ * A boss's chest: the chance that it holds a Legendary for certain, and the chance that a Legendary in it is a Mythic,
+ * on any level of the tower. Both are higher when a herald key made the boss harder.
+ */
+export const BOSS_LOOT = { legend: 0.55, mythic: 0.25, heraldLegend: 0.85, heraldMythic: 0.5 };
 /** On Level 3, a Legendary has this chance of being a Mythic. */
 export const MYTHIC_CHANCE = 0.15;
 /** Turn a Legendary into a Mythic: it gains the power and numbers of a second Legendary for the same slot. */
@@ -877,14 +918,15 @@ export function makeMythic(r: Rng, cls: ClassId, it: Item): Item {
  * The gear in a chest: `count` pieces for different slots, each rolled by itself. You may take all of it.
  * On Level 3 a Legendary may come out as a Mythic.
  */
-export function lootCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity, forceLegendary: boolean, count: number): Card[] {
+export function lootCards(r: Rng, cls: ClassId, floorNo: number, atLeast: Rarity, forceLegendary: boolean, count: number, mythic?: number): Card[] {
   const slots = [...SLOTS];
   const chosen: Slot[] = [];
   while (chosen.length < Math.min(3, Math.max(1, count))) chosen.push(slots.splice(int(r, 0, slots.length - 1), 1)[0]);
   const lucky = forceLegendary ? int(r, 0, chosen.length - 1) : -1;
   return chosen.map((slot, i) => {
     let item = makeItem(r, cls, slot, i === lucky ? 3 : rollRarity(r, floorNo, atLeast), floorNo);
-    if (item.rarity === 3 && floorNo > 10 && r() < MYTHIC_CHANCE) item = makeMythic(r, cls, item);
+    // `mythic`: a boss's chest names its own chance, on any level.
+    if (item.rarity === 3 && r() < (mythic ?? (floorNo > 10 ? MYTHIC_CHANCE : 0))) item = makeMythic(r, cls, item);
     return { kind: "gear" as const, item };
   });
 }
