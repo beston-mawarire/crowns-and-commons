@@ -416,3 +416,23 @@ herald key; a Legendary in it is a Mythic 25% of the time on any level (was 15%,
 key. The herald's extra pick is all Legendary 85% of the time (was 50%).
 
 **Sets are gone** (same day): every Legendary carries its old two-piece bonus as a line of its own.
+
+## The Spell Charm, the Summoner and the Mad Sorcerer (as built, 24 December 2026, late)
+
+**The Summoner** (`SUMMONER`, `Floor.open.conjurer`, `World.conjure`). He stands on floor 1 or floor 3 of a run (the
+seed decides which; never both), in a ring of candles, marked ✪ on the map once seen. For 100 gold a player, taken
+from every purse as evenly as the purses allow, he calls up the Mad Sorcerer and is gone for the rest of the run
+(`World.conjDone`, saved).
+
+**The Mad Sorcerer.** A champion seer with six times the health. Every 3.5 seconds he throws out a ring of ten shards,
+and every other time he first moves to a new place near a player. When he dies every player has a Spell Charm.
+
+**The Spell Charm** (`CHARMS`, `CHARM`). Not gear: a flag on the player (`charm`, `charmPick`, saved), shown as a
+fourth place on the Gear page. Wearing it gives the class's small bonus (Avatar 2 seconds longer; Focus Shot 30%
+harder; Resurrection 20% sooner; Eruption 25 less mana) and lets the player choose one of five ways it changes the
+ultimate, changeable whenever the ultimate is ready. Each choice also adds its own burst of light to the cast
+(`FLARE` in `main.ts`). The twenty choices are listed in `CHARMS`; `test/paths.test.ts` has a rule or two for each class.
+
+New pieces it needed: zones of poison and of healing ground (`venom`, `balm`); warriors of light that seek enemies
+(`World.spirits`, sent in snapshots as `sp`); a ring of light that follows a player (`aura` event); the browser tells
+the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.

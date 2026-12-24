@@ -480,3 +480,17 @@ button.lootcard:hover .choose { background: #ffd062; }
 .meter.nomana { animation: nomana .35s; }
 @keyframes nomana { 20% { transform: translateX(-4px); border-color: #e8483c; } 60% { transform: translateX(4px); border-color: #e8483c; } }
 @media (prefers-reduced-motion: reduce) { .meter.nomana, #manaspent.go { animation-duration: .01s; } }
+
+/* The Spell Charm: a fourth thing to wear, under the three cards on the Gear page. */
+#bag .charm { display: grid; grid-template-columns: 44px 1fr; gap: 6px 12px; align-items: center; margin-top: 12px; padding: 10px 14px; border: 3px solid var(--ink); border-radius: 14px; background: #f3e6ff; }
+#bag .charm.empty { background: #e7dcc3; opacity: .8; }
+#bag .charm b { font-size: 17px; }
+#bag .charm small { display: block; line-height: 1.3; }
+#bag .charm .gem { width: 36px; height: 36px; transform: rotate(45deg); border: 3px solid var(--ink); border-radius: 6px; background: #b9ad94; margin: 4px; }
+#bag .charm .gem.on { background: linear-gradient(135deg, #f2c8ff, #a45cff 55%, #5a2ca8); box-shadow: 0 0 12px rgba(164, 92, 255, .7); }
+#bag .charm .ways { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+#bag .charm .way { display: grid; gap: 3px; align-content: start; padding: 8px 10px; border: 3px solid var(--ink); border-radius: 10px; background: #fff8e6; color: var(--ink); font: 400 13px "Baloo 2", sans-serif; line-height: 1.25; text-align: left; cursor: pointer; }
+#bag .charm .way b { font-size: 15px; }
+#bag .charm .way:hover { background: #fff; }
+#bag .charm .way.on { background: var(--gold); box-shadow: 0 0 0 3px #a45cff; }
+#bag .charm .way:focus-visible { outline: 3px solid #1b84e6; outline-offset: 2px; }

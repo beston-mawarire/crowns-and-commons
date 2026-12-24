@@ -4,7 +4,7 @@
 
 import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
@@ -78,6 +78,47 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#7a4fd0" },
 ];
 const NAPPER_TYPE = ENEMY_ART.length - 1;
+/** Mana the Spell Charm takes off an ability's cost for you. */
+const charmLess = (k: AbilityId) => (S.you?.charm !== undefined && k === "eruption" ? CHARM.eruptionMana : 0);
+/** Whether the Summoner still waits on this floor. Warriors of light, as the last snapshot had them. Rings of light that go about with a player. */
+let summonerHere = false;
+let spiritsNow: number[][] = [];
+const auras = new Map<string, { id: string; r: number; until: number; c: string; fire?: boolean; all?: boolean }>();
+function nearSummoner() {
+  const at = summonerHere ? S.floor?.open?.conjurer : null;
+  return !!at && Math.hypot(S.x - at.x, S.y - at.y) < SUMMONER.reach && myRow()?.[6] === 0;
+}
+/** What each way of wearing the charm adds to the look of the ultimate: a colour, and which shapes of light. */
+const FLARE: Record<string, [string, ...string[]]> = {
+  radiance: ["255, 240, 190", "rays", "ring"], gravity: ["170, 130, 255", "spiral", "ring"], smiting: ["255, 226, 120", "pillar", "rays"], warriors: ["235, 240, 255", "wings", "pillar"], bastion: ["150, 205, 255", "ring", "ring2"],
+  trident: ["255, 150, 60", "rays"], snap: ["255, 255, 255", "ring"], impact: ["230, 200, 140", "cracks"], dance: ["143, 224, 122", "spiral", "ring"], viper: ["120, 220, 90", "ring", "spiral"],
+  provision: ["255, 120, 130", "plus"], pilgrim: ["150, 240, 170", "ring", "plus"], titan: ["255, 214, 90", "wings", "pillar"], wrath: ["255, 150, 60", "cracks", "ring"], orbs: ["150, 240, 170", "rays"],
+  twin: ["255, 170, 60", "ring", "ring2"], rings: ["255, 90, 50", "rays", "ring"], glacier: ["170, 228, 255", "cracks", "ring"], vast: ["255, 190, 90", "ring", "ring2", "rays"], spirit: ["255, 140, 46", "pillar", "wings"],
+};
+function charmFlare(x: number, y: number, pick: string) {
+  const look = FLARE[pick]; if (!look) return;
+  const [c, ...shapes] = look, t = performance.now(), hex = `rgb(${c})`;
+  for (const sh of shapes) {
+    if (sh === "rays") for (let i = 0; i < 12; i++) S.fx.push({ kind: "streak", x, y: y - 0.5, t0: t + i * 8, life: 420, a: (i * Math.PI) / 6 + 0.15, r: 5, n: 0.2, colour: c });
+    else if (sh === "ring") S.fx.push({ kind: "ring", x, y, t0: t, life: 600, r: 5, colour: hex });
+    else if (sh === "ring2") S.fx.push({ kind: "ring", x, y, t0: t + 180, life: 700, r: 7.5, colour: hex });
+    else if (sh === "spiral") S.fx.push({ kind: "spiral", x, y, t0: t, life: 1000, r: 2.6, n: 16, colour: c });
+    else if (sh === "plus") S.fx.push({ kind: "spiral", x, y, t0: t, life: 1100, r: 2.2, n: 10, colour: c, text: "+" });
+    else if (sh === "pillar") S.fx.push({ kind: "pillar", x, y, t0: t, life: 800, r: 1.1, colour: c });
+    else if (sh === "wings") S.fx.push({ kind: "wings", x, y, t0: t, life: 1300, r: 2.4, colour: c });
+    else if (sh === "cracks") S.fx.push({ kind: "cracks", x, y, t0: t, life: 1400, r: 3.6, colour: c });
+  }
+  S.fx.push({ kind: "glow", x, y, t0: t, life: 700, r: 5, colour: hex, n: 1 });
+  emit(SPARK, x, y, 22, hex, { ring: 0.8, speed: 5, up: 4, z: 0.4, life: 0.8 });
+}
+/** A fireball's flight: a line of fire from the hand to where it bursts. */
+function fireballFx(x: number, y: number, ang: number, len: number, mine: boolean) {
+  const c = Math.cos(ang), s2 = Math.sin(ang), now = performance.now();
+  for (let d = 0.6; d < len; d += 0.45) emit(EMBER, x + c * d, y + s2 * d, 2, d % 0.9 < 0.45 ? "#ffc04a" : "#ff7a2e", { speed: 1.2, up: 1.5, life: 0.45, z: 0.5 });
+  S.fx.push({ kind: "glow", x: x + c * len, y: y + s2 * len, t0: now, life: 380, r: 3.4, colour: "#ff8a2e", n: 1 });
+  emit(SPARK, x + c * len, y + s2 * len, 16, "#ffe9a8", { speed: 8, z: 0.3 });
+  synth("boom", 0.4); jolt(mine ? 4 : 2);
+}
 /** The floor's guardian, while it is still about: where it waits, and how many seconds into the floor it leaves. */
 let warden: { x: number; y: number; secs: number } | null = null;
 /** Held by the Voidnapper until this time on this screen's clock (0: not held). */
@@ -140,7 +181,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "firering" | "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -256,7 +297,7 @@ const S = {
   picking: false,
   bag: false,
   clearedAt: new Map<number, number>(),
-  you: null as null | { void?: [number, number]; mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; ails?: number[]; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
+  you: null as null | { void?: [number, number]; charm?: string; spirit?: number; mm: number; spd: number; bcd: number; pn: number; e: number; mana: number; pot: number; mpot: number; feather: number; gold: number; chest: number; bchest: number; solo: number; sharp: number; curse?: number; hid?: number; arm?: number; cut?: number; ails?: number[]; shr?: number; keys?: number; orbs?: number; hkeys?: number; sec?: number; sh?: number; chi?: number; ch?: number[]; cd: number[]; roll: number; at: number },
   // Your own character, moved here first and reported to the server
   cls: "crusader" as ClassId,
   x: 0, y: 0, aim: 0, epoch: 0, moving: false,
@@ -430,6 +471,7 @@ function loadFloor(m: any) {
   S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
+  summonerHere = !!m.conj; auras.clear();
   warden = m.warden ? { x: m.warden[0], y: m.warden[1], secs: m.warden[2] } : null;
   if (m.warden) setTimeout(() => banner("Something old walks this floor", 5), 3200);
   if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
@@ -502,7 +544,7 @@ function onSnapshot(m: any) {
   if (c.q) S.escort = { x: c.q[0], y: c.q[1], hp: c.q[2], sit: !!c.q[3], sx: S.escort?.sx ?? c.q[0], sy: S.escort?.sy ?? c.q[1] }; else S.escort = null;
   // A shot not seen before has just been let fly: it has a sound of its own.
   for (const bt of (c.b ?? []) as number[][]) if (!boltsHeard.has(bt[0])) { boltsHeard.add(bt[0]); if (boltsHeard.size > 600) boltsHeard.clear(); if (Math.hypot(bt[1] - S.x, bt[2] - S.y) < 14) foe(bt[5] === 1 ? "orb" : "bolt", 0.3); }
-  S.bolts = c.b ?? []; S.boltsAt = performance.now();
+  S.bolts = c.b ?? []; S.boltsAt = performance.now(); spiritsNow = c.sp ?? [];
   const snap: Snap = { ms: c.ms, p: new Map(c.p.map((r: PRow) => [r[0], r])), e: new Map(c.e.map((r: ERow) => [r[0], r])), ev: [], el: c.el, done: false };
   for (const ev of c.ev) {
     // Warnings, doors and shots are shown at once. Hits wait until the picture catches up with them.
@@ -547,6 +589,11 @@ function onSnapshot(m: any) {
       }
     } else if (ev.k === "chest") { S.chests.set(ev.id, ev); S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 600, r: 2, colour: CHEST_COLOUR[ev.kd] }); sfx("loot", 0.8, 0.8); toast(ev.kd === "arms" ? "An armoury chest appears!" : "A chest appears!"); if (ev.kd === "arms") { const t0 = performance.now(); S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0, life: 700, r: 4, colour: CHEST_COLOUR.arms, n: 0.8 }); emit(EMBER, ev.x, ev.y, 20, "#ffb3d6", { speed: 2.5, up: 3, life: 1.2 }); sfx("bell", 0.5, 1.5); } }
     else if (ev.k === "look") { S.looks.set(ev.id, ev.w); if (ev.jet) S.jets.add(ev.id); else S.jets.delete(ev.id); }
+    else if (ev.k === "flare") charmFlare(ev.x, ev.y, ev.pick);
+    else if (ev.k === "aura") auras.set(`${ev.id}:${ev.c}`, { id: ev.id, r: ev.r, until: performance.now() + ev.secs * 1000, c: ev.c, fire: !!ev.fire, all: !!ev.all });
+    else if (ev.k === "smitefx") { const t = performance.now(); S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: t, life: 300 }, { kind: "pillar", x: ev.x, y: ev.y, t0: t, life: 380, r: 0.8, colour: "255, 226, 120" }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 320, r: 1.6, colour: "#fff6d6" }); sfx("smite", 0.5, 1.2); }
+    else if (ev.k === "fball") fireballFx(ev.x, ev.y, ev.ang, ev.len, ev.id === S.me);
+    else if (ev.k === "firering") { const t = performance.now(); S.fx.push({ kind: "firering", x: ev.x, y: ev.y, t0: t, life: ev.secs * 1000, r: ev.r }); synth("boom", 0.2); }
     else if (ev.k === "ring") orbiters.set(`${ev.id}:${ev.key}`, { id: ev.id, key: ev.key, until: performance.now() + ev.secs * 1000, n: ev.n, c: ev.c, r: ev.r });
     else if (ev.k === "star") {
       // Star-Forged: blades of light out from the player, evenly round.
@@ -626,7 +673,9 @@ function onSnapshot(m: any) {
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
       const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
-      if (ev.t === "napper") { banner("Something reaches out of the dark", 5); synth("boom", 0.6); synth("frost", 0.3); S.flash = { t0: performance.now(), colour: "#12062a" }; }
+      if (ev.t === "sorcerer") { summonerHere = false; banner("The Mad Sorcerer", 4.5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#3a0a4a" }; S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: performance.now(), life: 900, r: 1.4, colour: "200, 90, 255" }); toast(`The party paid ${ev.gold} gold.`); }
+      else if (ev.t === "sorcDead") { banner("A Spell Charm!", 5); fanfare?.(); toast("Press I: your Spell Charm is on the Gear page."); }
+      else if (ev.t === "napper") { banner("Something reaches out of the dark", 5); synth("boom", 0.6); synth("frost", 0.3); S.flash = { t0: performance.now(), colour: "#12062a" }; }
       else if (ev.t === "grab") { banner(ev.id === S.me ? "It has you!" : `It has ${who(ev.id)}!`, 4); synth("boom", 0.5); jolt(6); if (ev.id === S.me) grabbedUntil = performance.now() + ev.secs * 1000; }
       else if (ev.t === "freed") { if (ev.id === S.me) grabbedUntil = 0; }
       else if (ev.t === "taken") { if (ev.id === S.me) { grabbedUntil = 0; S.flash = { t0: performance.now(), colour: "#000000" }; banner("The void", 5); } else banner(`${who(ev.id)} is gone`, 5); synth("boom", 0.7); }
@@ -998,14 +1047,7 @@ function playEvent(ev: any, now: number) {
       emit(DUST, ev.x, ev.y + 0.2, 8, "#cdbfa8", { speed: 2.5, z: 0.05 });
       sfx("coins", 0.3, 1.8);
     }
-    else if (ev.a === "flame" && ev.len !== undefined) {
-      // A Fireball: a line of fire from the hand to where it bursts.
-      const c = Math.cos(ev.ang), s2 = Math.sin(ev.ang);
-      for (let d = 0.6; d < ev.len; d += 0.45) emit(EMBER, ev.x + c * d, ev.y + s2 * d, 2, d % 0.9 < 0.45 ? "#ffc04a" : "#ff7a2e", { speed: 1.2, up: 1.5, life: 0.45, z: 0.5 });
-      S.fx.push({ kind: "glow", x: ev.x + c * ev.len, y: ev.y + s2 * ev.len, t0: now, life: 380, r: 3.4, colour: "#ff8a2e", n: 1 });
-      emit(SPARK, ev.x + c * ev.len, ev.y + s2 * ev.len, 16, "#ffe9a8", { speed: 8, z: 0.3 });
-      synth("boom", 0.4); jolt(mine ? 4 : 2);
-    }
+    else if (ev.a === "flame" && ev.len !== undefined) fireballFx(ev.x, ev.y, ev.ang, ev.len, mine);
     else if (ev.a === "avatar" || ev.a === "eruption") { if (!mine) ultimateFx(ev.a, ev.x, ev.y, now); }
     else if (ev.a === "focus") { if (!mine) ultimateFx("focus", ev.x, ev.y, now, ev.ang, ev.n); }
     else if (ev.a === "resurrect") { const [x, y] = where(ev.to); ultimateFx("resurrect", x, y, now); }
@@ -1203,6 +1245,7 @@ const GUIDE: [string, string][] = [
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
   ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
+  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Gear page you choose one of five ways it changes. You may choose again whenever your ultimate is ready."],
   ["Selling gear", "At a peddler's stall or beside the travelling merchant, press I: each piece in your backpack can be sold for three times what scrapping it pays."],
   ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
   ["Dark floors", "Some floors are dark: you can only see what is close to you."],
@@ -1416,7 +1459,7 @@ const wearing = (id: string) => Object.values(S.gear).some((it) => it?.legend ==
 /** Things that circle a player for a while (the Orrery's orbs, the Halo's hammers, a ring of icicles): keyed by player and kind. */
 const orbiters = new Map<string, { id: string; until: number; n: number; c: string; r: number; key: string }>();
 /** Seconds to charge a full Focus Shot: Quickdraw makes it faster. */
-const focusSecs = () => FOCUS.charge / (wearing("quickdraw") ? POWER.focusFast : 1);
+const focusSecs = () => FOCUS.charge / (wearing("quickdraw") ? POWER.focusFast : 1) / (S.you?.charm === "snap" ? CHARM.snap.charge : 1);
 
 /** An unopened chest a chaos orb would work on, if I am standing at one. */
 function orbTarget(): boolean {
@@ -1455,6 +1498,7 @@ function interact() {
   if (nearDrop() && !fighting()) return void send({ t: "act" });
   if (nearShop() || nearShrine() || nearMerchant() || nearMystic()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
+  if (nearSummoner()) return void send({ t: "buy", item: "conjure" });
   // A chest you have opened but not chosen from opens again.
   if (S.pending.some((x) => x.what !== "level") && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
   send({ t: "act" });
@@ -1664,7 +1708,7 @@ let pathPick: { k: AbilityId; f: string } | null = null;
 /** What the next rank of an ability gives, in a few words. */
 function rankGain(k: AbilityId, i: number): string {
   const rank = S.ranks[k] ?? 0, held = howOf(k, S.forks) === "hold";
-  const cost = (r: number) => (held ? `${Math.round(drainOf(k, { ...S.ranks, [k]: r }, S.forks) * 10) / 10} a second` : String(manaCost(k, S.cls, { ...S.ranks, [k]: r }, S.forks)));
+  const cost = (r: number) => (held ? `${Math.round(drainOf(k, { ...S.ranks, [k]: r }, S.forks) * 10) / 10} a second` : String(manaCost(k, S.cls, { ...S.ranks, [k]: r }, S.forks, charmLess(k))));
   const gain = RANK_UTILITY.includes(k) ? `${Math.round(RANK.cd * 100)}% shorter cooldown` : `${Math.round((i === 0 ? RANK.basic : RANK.power) * 100)}% stronger`;
   return `${gain}${cost(rank) !== cost(rank + 1) ? `. Mana ${cost(rank)} → ${cost(rank + 1)}` : ""}`;
 }
@@ -1700,6 +1744,14 @@ function skillsHtml(): string {
     <div class="treecols"><span></span><span>Level up</span><span></span><span>Or take a path</span></div><div class="tree">${rows}</div>${detail}`;
 }
 
+/** The Spell Charm's place on the Gear page: empty, or the five ways to wear it with the chosen one marked. */
+function charmHtml(): string {
+  const mine = S.you?.charm, set = CHARMS[S.cls], ult = ABILITY[kit()[4]].name;
+  if (mine === undefined) return `<div class="charm empty"><span class="gem"></span><div><b>Spell Charm</b><small>Empty. Nothing in a chest fills this.</small></div></div>`;
+  return `<div class="charm"><span class="gem on"></span><div><b>Spell Charm</b><small>${set.bonus} Choose one way to wear it: it changes ${ult}. You may change it whenever ${ult} is ready.</small></div>
+    <div class="ways">${Object.entries(set.picks).map(([id, w]) => `<button class="way${mine === id ? " on" : ""}" data-way="${id}"><b>${w.name}</b><span>${w.text}</span></button>`).join("")}</div></div>`;
+}
+
 function renderBag() {
   const slots: Slot[] = ["weapon", "offhand", "armour"];
   const st = S.st;
@@ -1711,6 +1763,7 @@ function renderBag() {
     const it = S.gear[sl];
     return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
   }).join("")}</div>
+  ${charmHtml()}
   <h3>Backpack, ${S.pack.length} of ${BAG_SLOTS}</h3>
   <div class="pack">${Array.from({ length: BAG_SLOTS }, (_, i) => {
     const it = S.pack[i];
@@ -1731,6 +1784,7 @@ function renderBag() {
   $("#bag").scrollTop = keep;
   for (const b of document.querySelectorAll<HTMLElement>("#bag .tab")) b.onclick = () => { bagTab = b.dataset.tab as typeof bagTab; sfx("page", 0.5); renderBag(); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pack]")) b.onclick = () => { send({ t: "bag", i: +b.dataset.pack!, a: b.dataset.a }); sfx(b.dataset.a === "scrap" || b.dataset.a === "sell" ? "coins" : "loot", 0.6, 1.2); };
+  for (const b of document.querySelectorAll<HTMLElement>("#bag [data-way]")) b.onclick = () => { send({ t: "charm", pick: b.dataset.way }); sfx("loot", 0.6, 1.3); };
   for (const b of document.querySelectorAll<HTMLElement>("#bag [data-pot]")) b.onclick = () => send({ t: "givepot", to: b.dataset.to, kind: b.dataset.pot });
   for (const b of document.querySelectorAll<HTMLElement>("#bag .pip")) b.onclick = () => { send({ t: "skill", k: b.dataset.k, what: "rank" }); sfx("page", 0.7); };
   const take = () => { if (!pathPick || S.forks[pathPick.k] || S.pts < 1) return; send({ t: "skill", k: pathPick.k, what: pathPick.f }); sfx("loot", 0.8, 1.2); };
@@ -1772,7 +1826,7 @@ function press(slot: number) {
     const [cx, cy] = toWorld(S.mouse.x, S.mouse.y);
     send({ t: "chan", k, on: true, x: cx, y: cy });
   } else {
-    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks)) return void noMana();
+    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks, charmLess(k))) return void noMana();
     S.charge = { k, t0: now };
   }
 }
@@ -1781,8 +1835,8 @@ function press(slot: number) {
 let winding = false, woundUp = false;
 /** Once a frame: the hum of an ability being wound up starts with the hold, pings at full, and stops when it is let go or broken off. */
 function windSound(now: number) {
-  if (S.charge && !winding) { winding = true; woundUp = false; windUp(focusSecs()); }
-  else if (!S.charge && winding) { winding = false; windUp(0); }
+  if (S.charge && !winding) { winding = true; woundUp = false; windUp(focusSecs()); send({ t: "draw", on: 1 }); }
+  else if (!S.charge && winding) { winding = false; windUp(0); send({ t: "draw", on: 0 }); }
   if (S.charge && !woundUp && now - S.charge.t0 >= focusSecs() * 1000) { woundUp = true; windFull(); }
 }
 
@@ -1831,7 +1885,7 @@ function fire(k: AbilityId, ch = 0) {
   send({ t: "cast", k, a: S.aim, x: tx, y: ty, rt: serverNow() - INTERP_MS, ch });
   // Arrows and spells leave at once on this screen; the server's copy starts as far along.
   // Frozen Orbit keeps its icicles; a Quiver of Storms sends its arrows up, not out.
-  if (k in SHOT && !(k === "icicle" && wearing("frozenorbit")) && !(k === "venom" && wearing("quiverofstorms"))) {
+  if (k in SHOT && !(k === "icicle" && S.you?.spirit) && !(k === "icicle" && wearing("frozenorbit")) && !(k === "venom" && wearing("quiverofstorms"))) {
     // A styled bow or wand: the one drawn here is the middle one (the server sends the others), as fast, far and big as the style makes it.
     // Reforges count too, on the basic attack: more shots, faster, bigger.
     const basicShot = k === kit()[0], F = (id: ReforgeId) => (basicShot ? S.forges[id] ?? 0 : 0);
@@ -1855,7 +1909,7 @@ function tryCast(k: AbilityId) {
     S.lastBasic = now;
   } else {
     if (cdLeft(k) > 0.03 || now - (S.lastCast[k] ?? 0) < 400) return;
-    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks)) return void noMana();
+    if (S.you.mana < manaCost(k, S.cls, S.ranks, S.forks, charmLess(k))) return void noMana();
     S.lastCast[k] = now;
     if (S.chan) { send({ t: "chan", k: S.chan, on: false }); S.chan = null; }
   }
@@ -2323,6 +2377,13 @@ function draw(now: number, dt: number) {
     const air = lift;
     things.push({ y, draw: () => { if (air > 0.05) shadow(...toScreen(x, y + 0.4), tilePx() * 0.35); drawEnemy(rb, ra, x, y - air, now); } });
   }
+  // Warriors of light from a Holy Company: pale gold knights.
+  for (const sp of spiritsNow) things.push({ y: sp[1], draw: () => {
+    const [wx2, wy2] = toScreen(sp[0], sp[1] + 0.4);
+    glow(sp[0], sp[1] - 0.4, 1.6, "#ffe58a", 0.4);
+    ctx.globalAlpha = 0.8; sprite(ctx, frame("knight_m", "run", now), wx2, wy2, scale); ctx.globalAlpha = 1;
+    spriteTint(ctx, frame("knight_m", "run", now), wx2, wy2, scale, false, 1, "#ffe9a8", 0.6);
+  } });
   for (const p of players) if (p.row[6] !== 3) things.push({ y: p.y, draw: () => (p.row[6] === 2 ? drawGhost(p, now) : drawPlayer(p, now)) });
   // The fallen, collapsing where they died, and everything in flight, each in its place from back to front.
   for (let i = corpses.length - 1; i >= 0; i--) if (now - corpses[i].t0 >= corpses[i].life) corpses.splice(i, 1);
@@ -2459,8 +2520,8 @@ function openDev() {
     <label>Level <select data-a="lvl">${opt(["1", "2", "3"])}</select><button data-c="lvl">Go to its first floor</button></label>
     <label>Chest <select data-a="chest">${opt(["gear", "sigil", "gold", "mystery", "champion", "forge", "arms"])}</select><button data-c="chest">Put down</button></label>
     <label>Enemy <select data-a="spawn">${opt(ENEMY_TYPES.filter((t) => t !== "barrel" && t !== "frostbarrel" && t !== "rift"))}</select><button data-c="spawn">Call up</button></label>
-    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid", "merchant", "mystic"])}</select><button data-c="at">Go</button></label>
-    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="napper">Call the Voidnapper</button><button data-c="void">To the void</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
+    <label>Go to <select data-a="at">${opt(["gate", "goal", "shop", "shrine", "slots", "vault", "event", "quest", "pool", "jump", "vein", "acid", "merchant", "mystic", "summoner"])}</select><button data-c="at">Go</button></label>
+    <p><button data-c="gold">+500 gold</button><button data-c="level">Level up</button><button data-c="heal">Heal all</button><button data-c="kill">Kill near</button><button data-c="goal">Finish goal</button><button data-c="gate">To the lift</button><button data-c="quake">Quake</button><button data-c="haunt">Call the Haunt</button><button data-c="napper">Call the Voidnapper</button><button data-c="sorcerer">Call the Mad Sorcerer</button><button data-c="charm">Give me a Spell Charm</button><button data-c="void">To the void</button><button data-c="warden">To the guardian</button><button data-c="pick">Pickaxe and ore</button></p>
     <small>Press \` to close. Anyone in the room can use this.</small>`;
   $("#game").append(el);
   el.addEventListener("click", (e) => {
@@ -3005,6 +3066,23 @@ function drawProps(f: Floor, now: number) {
     ctx.fillStyle = esc.hp > 0.4 ? "#4faa55" : "#d94b3d"; ctx.fillRect(ex - bw / 2, ey - px * 1.75, bw * esc.hp, scale * 3);
     label(who.name, ex, ey - px * 2.2, "#7be08a", 0.8);
   }
+  const caller = summonerHere ? f.open?.conjurer : null;
+  if (caller) {
+    // The Summoner: a hooded figure in a ring of five candles, with a dark book that turns in the air before him.
+    const [mx, my] = toScreen(caller.x, caller.y + 0.4);
+    if (mx > -px * 5 && my > -px * 5 && mx < canvas.width + px * 5 && my < canvas.height + px * 5) {
+      ctx.save(); ctx.translate(mx, my - px * 0.1); ctx.scale(1, 0.5);
+      ctx.beginPath(); ctx.arc(0, 0, px * 1.7, 0, 7); ctx.fillStyle = "rgba(40, 10, 60, 0.75)"; ctx.fill(); ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#c85aff"; ctx.stroke();
+      ctx.beginPath(); for (let i = 0; i <= 5; i++) { const an = -Math.PI / 2 + (i * 4 * Math.PI) / 5 + now / 4000; if (i) ctx.lineTo(Math.cos(an) * px * 1.55, Math.sin(an) * px * 1.55); else ctx.moveTo(Math.cos(an) * px * 1.55, Math.sin(an) * px * 1.55); } ctx.strokeStyle = "rgba(200, 90, 255, 0.7)"; ctx.stroke();
+      ctx.restore();
+      for (let i = 0; i < 5; i++) { const an = -Math.PI / 2 + (i * 2 * Math.PI) / 5, cx = mx + Math.cos(an) * px * 1.7, cy = my - px * 0.1 + Math.sin(an) * px * 0.85; ctx.fillStyle = "#f4e9d0"; ctx.fillRect(cx - scale, cy - scale * 5, scale * 2, scale * 5); ctx.fillStyle = Math.floor(now / 120 + i) % 2 ? "#ffd23a" : "#ff8a2e"; ctx.fillRect(cx - scale, cy - scale * 8, scale * 2, scale * 3); }
+      shadow(mx, my, px * 0.36);
+      sprite(ctx, frameOne("necromancer", now, 0), mx, my, scale * 1.15);
+      const by = my - px * 1.9 + Math.sin(now / 450) * px * 0.08;
+      ctx.save(); ctx.translate(mx + px * 0.7, by); ctx.rotate(Math.sin(now / 900) * 0.3); ctx.fillStyle = "#2b1d3a"; ctx.fillRect(-px * 0.22, -px * 0.16, px * 0.44, px * 0.32); ctx.fillStyle = "#c85aff"; ctx.fillRect(-scale, -px * 0.16, scale * 2, px * 0.32); ctx.restore();
+      glow(caller.x, caller.y - 0.3, 2.2, "#c85aff", 0.26 + 0.08 * Math.sin(now / 300));
+    }
+  }
   const seer = f.open?.mystic;
   if (seer) {
     // The Mystic: a robed figure on a round blue rug, with a glass ball that floats and turns beside her.
@@ -3136,6 +3214,14 @@ function drawZones(sNow: number, now: number) {
         if (glint && Math.random() < 0.1) emit(SPARK, wx + Math.cos(an) * d, wy + Math.sin(an) * d, 1, "#ffffff", { speed: 0.4, up: 1, life: 0.3, z: 0.1 });
       }
       ctx.globalAlpha = 1;
+    } else if (z.kd === "venom") {
+      // Poison on the ground: a sick green pool that bubbles.
+      circle(z.r); ctx.fillStyle = `rgba(70, 150, 50, ${0.4 * Math.min(1, left * z.dur * 2)})`; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "rgba(160, 240, 110, 0.8)"; ctx.stroke();
+      for (let i = 0; i < 4; i++) { const u = (now / 700 + i / 4 + z.x) % 1, an = i * 2.4 + z.y; ctx.beginPath(); ctx.arc(zx + Math.cos(an) * z.r * px * 0.5, zy + Math.sin(an) * z.r * px * 0.5 - u * px * 0.3, scale * (1 + 2 * u), 0, 7); ctx.strokeStyle = `rgba(190, 255, 140, ${1 - u})`; ctx.stroke(); }
+    } else if (z.kd === "balm") {
+      // Healing ground left by a Pilgrim's Path: soft green, with a small cross of light.
+      circle(z.r); ctx.fillStyle = `rgba(150, 240, 170, ${0.28 * Math.min(1, left * z.dur * 2)})`; ctx.fill(); ctx.lineWidth = scale; ctx.strokeStyle = "rgba(234, 255, 214, 0.7)"; ctx.stroke();
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.6 * Math.min(1, left * z.dur * 2)})`; ctx.fillRect(zx - scale * 3, zy - scale, scale * 6, scale * 2); ctx.fillRect(zx - scale, zy - scale * 3, scale * 2, scale * 6);
     } else if (z.kd === "lava") {
       circle(z.r); ctx.fillStyle = `rgba(255, 150, 40, ${0.38 + 0.08 * Math.sin(now / 120)})`; ctx.fill();
       circle(z.r * 0.6); ctx.fillStyle = "rgba(255, 224, 110, 0.45)"; ctx.fill();
@@ -3338,6 +3424,13 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
   // The floor's guardian shines gold. The Haunt is a black shape with a skull over its name.
   if (role & 16) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffd23a", 0.4); glow(x, y - 0.6, 2.2, "#ffd23a", 0.35 + 0.1 * Math.sin(now / 250)); }
+  if (role & 64) {
+    // The Mad Sorcerer: awash in violet, sparks flying off him, his name over his head.
+    spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#c85aff", 0.45);
+    glow(x, y - 0.6, 2.4, "#c85aff", 0.4 + 0.15 * Math.sin(now / 120));
+    if (Math.random() < 0.4) emit(SPARK, x + (Math.random() - 0.5) * 1.2, y - 0.5, 1, Math.random() < 0.5 ? "#f2c8ff" : "#c85aff", { up: 2.5, speed: 1, life: 0.6, z: 0.8 });
+    label("The Mad Sorcerer", sx, feet - tall - scale * 9, "#e6a8ff", 0.9);
+  }
   if (rb[1] === NAPPER_TYPE) {
     // The Voidnapper: a violet glow, dark motes falling from it, and its name.
     glow(x, y - 0.8, 2.4, "#7a3cff", 0.4 + 0.15 * Math.sin(now / 140));
@@ -3413,6 +3506,22 @@ function drawPlayer(p: Drawn, now: number) {
   const hk = recoil.get(p.id), hr = hk ? Math.max(0, 1 - (now - hk.t0) / 150) : 0;
   const [sx, sy] = toScreen(p.x + (hk ? hk.dx * 0.2 * hr * hr : 0), p.y + (hk ? hk.dy * 0.2 * hr * hr : 0));
   // Orbiting Hoard: three coins circling.
+  // Rings of light that go about with a player: Radiance, a Titan's Blessing, a Fire Spirit.
+  for (const [key, au] of auras) {
+    if (au.until <= now) { auras.delete(key); continue; }
+    if ((au.id !== p.id && !au.all) || p.row[6] !== 0) continue;
+    const R = au.r * px, beat = 0.75 + 0.25 * Math.sin(now / 160), fy = sy + px * 0.4;
+    const wash = ctx.createRadialGradient(sx, fy, R * 0.2, sx, fy, R); wash.addColorStop(0, au.c + "00"); wash.addColorStop(0.8, au.c + "30"); wash.addColorStop(1, au.c + "70");
+    ctx.save(); ctx.translate(sx, fy); ctx.scale(1, au.r > 2 ? 1 : 0.5); ctx.translate(-sx, -fy);
+    ctx.beginPath(); ctx.arc(sx, fy, R, 0, 7); ctx.fillStyle = wash; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = au.c; ctx.globalAlpha = beat; ctx.stroke(); ctx.globalAlpha = 1;
+    if (au.r > 2) for (let i = 0; i < 12; i++) { const an = now / 700 + (i * Math.PI) / 6; ctx.fillStyle = "#ffffff"; ctx.fillRect(sx + Math.cos(an) * R - scale, fy + Math.sin(an) * R - scale, scale * 2, scale * 2); }
+    ctx.restore();
+    if (au.fire) {
+      // Ablaze: fire climbing off the body.
+      for (let i = 0; i < 2; i++) emit(EMBER, (p.mine ? S.x : p.x) + (Math.random() - 0.5) * 0.7, (p.mine ? S.y : p.y) - Math.random() * 0.8, 1, Math.random() < 0.5 ? "#ffc04a" : "#ff5a2e", { up: 3, speed: 0.5, life: 0.5, z: 0.3 });
+      const g = ctx.createRadialGradient(sx, sy - px * 0.3, 0, sx, sy - px * 0.3, px * 1.5); g.addColorStop(0, "rgba(255, 150, 50, 0.5)"); g.addColorStop(1, "rgba(255, 150, 50, 0)"); ctx.fillStyle = g; ctx.fillRect(sx - px * 1.5, sy - px * 1.8, px * 3, px * 3);
+    }
+  }
   // What circles this player: orbs, hammers of light, icicles.
   for (const [key, o] of orbiters) {
     if (o.until <= now) { orbiters.delete(key); continue; }
@@ -3738,6 +3847,13 @@ function drawFx(now: number) {
       ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - h, w, h);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.7 * (1 - k)})`; ctx.fillRect(x - w / 6, y - h * 0.8, w / 3, h * 0.8);
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.8, w * 0.3, 0, 0, 7); ctx.fillStyle = `rgba(${e.colour}, ${0.6 * (1 - k)})`; ctx.fill();
+    } else if (e.kind === "firering") {
+      if (k < 0) continue;
+      // A ring of fire running outward: a bright band with tongues of flame on it.
+      const R = e.r! * px * k, a = 1 - k * k;
+      ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.lineWidth = scale * 7; ctx.strokeStyle = `rgba(255, 110, 40, ${0.5 * a})`; ctx.stroke();
+      ctx.lineWidth = scale * 2.5; ctx.strokeStyle = `rgba(255, 220, 130, ${a})`; ctx.stroke();
+      for (let i = 0; i < 18; i++) { const an = i * 0.349 + k * 2, h = px * (0.25 + 0.2 * Math.sin(now / 60 + i * 2)); ctx.fillStyle = `rgba(255, ${150 + (i % 3) * 30}, 50, ${a})`; ctx.fillRect(x + Math.cos(an) * R - scale, y + Math.sin(an) * R - h, scale * 2.5, h); }
     } else if (e.kind === "sing") {
       if (k < 0) continue;
       // A singularity: a black heart with a violet rim, arms of light winding into it, and specks falling in from all round.
@@ -3926,6 +4042,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   for (const j of f.open!.jumps) if (j && known(j.x, j.y)) mark(j.x, j.y, "⇄", "#3fe0c5");
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
   if (f.open!.merchant && known(f.open!.merchant.x, f.open!.merchant.y)) mark(f.open!.merchant.x, f.open!.merchant.y, "$", "#c58bff");
+  if (summonerHere && f.open!.conjurer && known(f.open!.conjurer.x, f.open!.conjurer.y)) mark(f.open!.conjurer.x, f.open!.conjurer.y, "✪", "#c85aff");
   if (f.open!.mystic && known(f.open!.mystic.x, f.open!.mystic.y)) mark(f.open!.mystic.x, f.open!.mystic.y, "✦", "#7fe3ff");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
@@ -4003,7 +4120,7 @@ let manaWas = -1;
 function manaGhost(mana: number, max: number) {
   const ghost = $("#managhost"), spent = $("#manaspent");
   const k = hoverSlot >= 0 ? kit()[hoverSlot] : undefined;
-  const n = !k ? 0 : howOf(k, S.forks) === "hold" ? drainOf(k, S.ranks, S.forks) : manaCost(k, S.cls, S.ranks, S.forks);
+  const n = !k ? 0 : howOf(k, S.forks) === "hold" ? drainOf(k, S.ranks, S.forks) : manaCost(k, S.cls, S.ranks, S.forks, charmLess(k));
   ghost.hidden = n <= 0;
   if (n > 0) {
     const can = mana >= n;
@@ -4030,7 +4147,7 @@ function buildBar() {
     const def = ABILITY[k];
     // What it costs is written on the button: mana for a press, mana a second for a hold. Ranks and forks change it.
     const held = howOf(k, S.forks) === "hold", fk = S.forks[k] ? FORKS[k]?.[S.forks[k]!] : undefined;
-    const n = held ? Math.round(drainOf(k, S.ranks, S.forks) * 10) / 10 : manaCost(k, S.cls, S.ranks, S.forks);
+    const n = held ? Math.round(drainOf(k, S.ranks, S.forks) * 10) / 10 : manaCost(k, S.cls, S.ranks, S.forks, charmLess(k));
     const cost = held ? (n ? `${n} mana a second` : "") : n ? `${n} mana` : "";
     return `<div class="slot${i === 4 ? " ult" : ""}${fk ? " forked" : ""}" id="s-${i}" title="${fk ? fk.name : def.name}${cost ? ": " + cost : ""}. ${fk ? fk.text : def.text}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd><i></i><em></em>${n ? `<b class="cost">${n}${held ? "/s" : ""}</b>` : ""}</div>`;
   });
@@ -4133,7 +4250,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     const was = el.dataset.busy === "1", busy = left > 0.05;
     if (was && !busy) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
     if (was !== busy) el.dataset.busy = busy ? "1" : "0";
-    el.classList.toggle("short", you.mana < (howOf(k, S.forks) === "hold" ? (k === "bash" ? manaCost(k, S.cls, S.ranks, S.forks) : 4) : manaCost(k, S.cls, S.ranks, S.forks)));
+    el.classList.toggle("short", you.mana < (howOf(k, S.forks) === "hold" ? (k === "bash" ? manaCost(k, S.cls, S.ranks, S.forks, charmLess(k)) : 4) : manaCost(k, S.cls, S.ranks, S.forks, charmLess(k))));
     el.classList.toggle("active", active);
     el.querySelector("i")!.textContent = left > 0.05 ? (left >= 10 ? String(Math.ceil(left)) : left.toFixed(1)) : "";
     if (i === 0) el.querySelector("em")!.textContent = you.sharp ? `+${you.sharp}` : (you.chi ?? -1) >= 0 ? `Chi ${you.chi}` : "";
@@ -4200,6 +4317,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
     else if (nearMerchant()) text = "Press F to see the merchant's wares";
     else if (nearMystic()) text = "Press F to see what the Mystic offers";
+    else if (nearSummoner()) text = `Press F to pay the Summoner ${SUMMONER.gold * S.seats.length} gold from the party's purses. He will call something up.`;
     else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";
   }
   const spot = nearGoal();
