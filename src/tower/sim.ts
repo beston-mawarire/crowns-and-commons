@@ -56,7 +56,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   bash: { name: "Shield Bash", mana: 25, cd: 6, how: "press", text: "Hits for part of your armour, pushes enemies back, stuns them and makes them attack you." },
   aegis: { name: "Aegis", mana: 50, cd: 18, how: "press", text: "A dome for 3 seconds. Enemies are pushed out; players inside take no damage." },
   smite: { name: "Smite", mana: 40, cd: 14, how: "press", text: "A heavy blow on the enemy under your cursor." },
-  avatar: { name: "Justice Avatar", mana: 0, cd: 90, how: "press", text: "4 seconds invulnerable. Everything near must attack you. Heals you for 20% while it lasts." },
+  avatar: { name: "Justice Avatar", mana: 45, cd: 90, how: "press", text: "For 4 seconds you take 90% less damage. Everything near must attack you. Heals you for 20% while it lasts." },
   staff: { name: "Quarterstaff", mana: 0, cd: 0.45, how: "press", text: "Three quick hits; the third knocks back. Each hit that lands gives 4 mana." },
   sanctuary: { name: "Sanctuary", mana: 40, cd: 10, how: "press", text: "A circle for 4 seconds that heals players inside for 20% and hurts enemies." },
   mend: { name: "Mend", mana: 45, cd: 12, how: "press", text: "Heals the player under your cursor, or you, for 40%." },
@@ -73,7 +73,7 @@ export const ABILITY: Record<AbilityId, { name: string; mana: number; cd: number
   blink: { name: "Blink", mana: 25, cd: 7, how: "press", leap: 6, text: "Teleport toward your cursor. Heals you a little and speeds your mana for 4 seconds." },
   eruption: { name: "Eruption", mana: 65, cd: 40, how: "press", text: "A blast at your cursor, then lava for 4 seconds." },
   // The sixth ability of each class helps a friend: the player under your cursor, or yourself with nobody there.
-  guard: { name: "Guardian's Blessing", mana: 30, cd: 16, how: "press", text: "The player under your cursor, or you, takes 40% less damage for 6 seconds." },
+  guard: { name: "Guardian's Blessing", mana: 45, cd: 16, how: "press", text: "The player under your cursor, or you, takes 40% less damage for 6 seconds." },
   tonic: { name: "Haste Tonic", mana: 30, cd: 18, how: "press", text: "Throw a tonic at the player under your cursor, or drink it: 50% faster on foot and a 35% chance to dodge any hit, for 5 seconds." },
   lifeline: { name: "Lifeline", mana: 0, cd: 6, how: "hold", drain: 14, text: "Hold on a player up to 12 metres away, or on yourself: heals 3% of their health four times a second and keeps clearing poison, bleeds, stuns, roots, slows and silences." },
   attune: { name: "Attunement", mana: 20, cd: 20, how: "press", text: "The player under your cursor, or you, gets mana back ten times as fast for 8 seconds." },
@@ -365,8 +365,8 @@ const BASH = { range: 2.2, half: Math.PI / 4, weapon: 0.8, armour: 0.5, push: 2,
 const AEGIS = { r: 2.4, dur: 3, armour: 1.3, buff: 4 };
 /** Smite: 350% weapon damage to one enemy near the cursor. */
 const SMITE = { reach: 2.8, pick: 1.6, mult: 3.5 };
-/** Justice Avatar: 4 s invulnerable, taunts everything within 10 m. */
-const AVATAR = { dur: 4, taunt: 10, heal: 0.2, beats: 4 };
+/** `taken`: the share of each hit that still lands while the Avatar lasts. It is not invulnerable. */
+const AVATAR = { dur: 4, taunt: 10, heal: 0.2, beats: 4, taken: 0.1 };
 
 // Monk
 /** Quarterstaff: a three-hit combo of 9, 9 and 14; the third knocks back. */
@@ -546,20 +546,22 @@ export type EnemyType =
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
   | "barrel" | "frostbarrel"
-  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt" | "napper";
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt" | "napper" | "bomber";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
-  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt", "napper",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt", "napper", "bomber",
 ];
 /**
  * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
  * Level 3). Each has a colour of its own.
  */
-export const EXTRA_FOES: EnemyType[][] = [["leaper", "archer", "burster", "spitter"], ["leaper", "archer", "burster", "spitter", "seer"], ["leaper", "archer", "burster", "spitter", "seer", "lancer"]];
+export const EXTRA_FOES: EnemyType[][] = [["leaper", "archer", "burster", "spitter", "bomber"], ["leaper", "archer", "burster", "spitter", "seer", "bomber"], ["leaper", "archer", "burster", "spitter", "seer", "lancer", "bomber"]];
+/** The bomber: runs at a player, much faster than other enemies, and blows itself up. Within `start` metres it stops and swells for its `warn`; the blast reaches `r`. Killed first, it only pops. */
+export const BOMBER = { start: 1.5, r: 2.3 };
 /** How often an ordinary pack member is one of them. */
 export const EXTRA_SHARE = 0.3;
 /**
@@ -593,7 +595,7 @@ export const LEVEL_FOES: { lunge: EnemyType; charge: EnemyType; cast: EnemyType;
  * Enemy numbers on floor 1. `cost` is what it takes from a room's budget. `touch` enemies show no warning:
  * they hurt by running into you. `boss` enemies are built from attack parts (see BOSS).
  */
-export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "lunge" | "charge" | "jump" | "shoot" | "orb" | "laser" | "spit"; burst?: boolean; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
+export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; cost: number; dmg: number; warn: number; rest: number; touch?: boolean; boss?: boolean; ai?: "bomb" | "lunge" | "charge" | "jump" | "shoot" | "orb" | "laser" | "spit"; burst?: boolean; blinks?: boolean; slow?: boolean; prop?: boolean; ail?: Ail }> = {
   /** Chaser: runs at you and lunges. */
   goblin: { hp: 30, speed: 3.5, r: 0.4, cost: 1, dmg: 8, warn: 0.8, rest: 1.2, ai: "lunge" },
   /** Charger: lines you up and dashes. */
@@ -661,6 +663,8 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   spitter: { hp: 30, speed: 2.7, r: 0.42, cost: 2, dmg: 9, warn: 0.65, rest: 2.2, ai: "spit" },
   /** The Haunt: comes out of the dark now and then. Very hard to kill, and it hits like a boss. */
   haunt: { hp: 1400, speed: 4.0, r: 0.9, cost: 0, dmg: 30, warn: 0, rest: 1.1, touch: true },
+  // The bomber: a fast runner that blows itself up beside you (BOMBER).
+  bomber: { hp: 22, speed: 5.4, r: 0.4, cost: 1.5, dmg: 16, warn: 0.7, rest: 1, ai: "bomb" },
   // The Voidnapper. It never strikes: it seizes one player and carries them off (HAP.napper, stepNapper).
   napper: { hp: 260, speed: 5.4, r: 0.8, cost: 0, dmg: 0, warn: 0, rest: 1 },
   /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
@@ -1017,7 +1021,9 @@ interface Enemy {
   quick?: boolean;
   /** A rift's next enemy. */
   nextSpawn?: number;
-  boss?: { herald?: boolean; name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number; count?: number; lastMech?: string };
+  boss?: { herald?: boolean; name: string; parts: BossPart[]; phase: number; next: number; last: string; roarUntil: number; blinkAt: number; count?: number; lastMech?: string;
+    /** When it next lets fly its own ranged attack; the storm of shots (the last boss, last phase): until when, the next spiral shot and ring, and the spiral's angle; the next quake (the second boss). */
+    shootAt?: number; hellUntil?: number; hellNext?: number; hellRing?: number; hellA?: number; hellDone?: boolean; quakeAt?: number };
 }
 
 interface Telegraph {
@@ -1191,6 +1197,18 @@ export type PackKind = (typeof PACK_KIND.kinds)[number];
  * hurt for `calm` seconds. Killed, it leaves a chest with a Legendary for each player.
  * Vein: mining takes `secs` with the miner standing by; `gang` enemies come every `every` seconds until it is done.
  */
+/**
+ * Every boss has a ranged attack of its own (`kind`), let fly every `every` seconds by phase, apart from its other attacks.
+ * `hell`: the last boss of the tower, on reaching its last phase, stands and fills the room with shots for `secs` seconds:
+ * `arms` spiral arms that turn by `turn` each `beat`, and a ring of `ring` slow shots every `ringEvery`. None of them seek: every one can be walked round.
+ * `quake`: the second level's boss shakes the tower every `quake.every` seconds from its second phase on.
+ */
+export const BOSS_SHOTS = {
+  every: [7, 5.5, 4.5], dmg: 8,
+  kind: { ogre: "boulders", warlord: "fan", hexer: "spiral", gravelord: "cross", lich: "seekers", archdemon: "twinfan", pyrelord: "ring", stalker: "daggers" } as Partial<Record<EnemyType, string>>,
+  hell: { secs: 10, arms: 5, beat: 0.25, turn: 0.29, ring: 12, ringEvery: 1.4, dmg: 7 },
+  quake: { every: 30, first: 3 },
+};
 export const HAP = {
   guardian: { chance: 0.3, secs: 150, hp: 2 },
   pools: { dmg: 6, every: 0.5 },
@@ -2401,7 +2419,7 @@ export class World {
         } });
         if (fork === "verdict") this.timers.push({ at: this.time + long, run: () => { if (p.state === "alive") this.blast(p, p.x, p.y, FORK.verdict.r, c.power * FORK.verdict.dmg * A, 1); } });
         if (fork === "shared") for (const o of this.players.values()) if (o !== p && o.state === "alive" && Math.hypot(o.x - p.x, o.y - p.y) <= FORK.sharedJustice.r) { o.taken = FORK.sharedJustice.taken; o.takenUntil = this.time + long; this.events.push({ k: "aid", t: "guard", id: p.id, to: o.id, x: round2(o.x), y: round2(o.y) }); }
-        p.invulnUntil = p.avatarUntil = this.time + long;
+        p.avatarUntil = this.time + long;
         // It mends the Crusader while it lasts: a fifth of their health, in four beats.
         for (let i = 1; i <= AVATAR.beats; i++) this.timers.push({ at: this.time + (long * i) / AVATAR.beats - 0.05, run: () => { if (p.state === "alive") this.heal(p, (p.maxHp * AVATAR.heal) / AVATAR.beats, p); } });
         p.avatarBonus = 0;
@@ -3400,7 +3418,7 @@ export class World {
       if (by.powers.has("cursedBlade") && by.state === "alive") by.hp = Math.min(by.maxHp, by.hp + (by.maxHp * POWER.cursedBlade.heal) / 100);
       if (by.powers.has("eliteReset") && e.elite && this.time >= by.resetAt) { by.resetAt = this.time + POWER.eliteReset; this.resetCooldowns(by); }
       if (by.powers.has("avatarPlus") && this.time < by.avatarUntil && by.avatarBonus < POWER.avatarPlus.cap) {
-        by.avatarBonus += POWER.avatarPlus.perKill; by.avatarUntil += POWER.avatarPlus.perKill; by.invulnUntil = by.avatarUntil;
+        by.avatarBonus += POWER.avatarPlus.perKill; by.avatarUntil += POWER.avatarPlus.perKill;
       }
     }
     if (e.boss?.herald) this.heralds++;
@@ -3460,8 +3478,8 @@ export class World {
     if (p.charm && p.charmPick === "dance" && this.time < (p.drawUntil ?? 0)) { this.events.push({ k: "dodge", id: p.id }); return false; }
     // A Haste Tonic: some hits simply miss.
     if (this.time < p.tonicUntil && this.rng() < AID.tonic.evade) { this.events.push({ k: "dodge", id: p.id }); return false; }
+    if (this.time < p.avatarUntil && p.powers.has("storedWrath")) p.wrath += base;
     if (this.time < p.invulnUntil || this.zones.some((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r)) {
-      if (this.time < p.avatarUntil && p.powers.has("storedWrath")) p.wrath += base;
       // Mirror Dome: what lands on the dome goes back to whoever sent it.
       const dome = this.zones.find((z) => z.kind === "aegis" && Math.hypot(p.x - z.x, p.y - z.y) <= z.r);
       const keeper = dome ? this.players.get(dome.owner) : undefined;
@@ -3471,7 +3489,7 @@ export class World {
     }
     const c = CLASSES[p.cls];
     const armour = this.armourOf(p);
-    let dmg = base * (1 - armour / (armour + 100 + 15 * this.tier)) * (this.time < p.takenUntil ? p.taken : 1) * (p.cursed ? CURSE : 1) * p.bless.reduce((m, b) => m * (BLESSINGS[b.id].taken ?? 1), 1) * (p.powers.has("bulwark") ? POWER.bulwark : 1);
+    let dmg = base * (this.time < p.avatarUntil ? AVATAR.taken : 1) * (1 - armour / (armour + 100 + 15 * this.tier)) * (this.time < p.takenUntil ? p.taken : 1) * (p.cursed ? CURSE : 1) * p.bless.reduce((m, b) => m * (BLESSINGS[b.id].taken ?? 1), 1) * (p.powers.has("bulwark") ? POWER.bulwark : 1);
     if (src && this.time < src.tauntUntil && src.taunt && this.players.get(src.taunt)?.powers.has("tauntingOath")) dmg *= POWER.tauntingOath;
     if (p.powers.has("band")) dmg *= 1 - (POWER.band.per / 100) * Math.min(POWER.band.most, [...this.players.values()].filter((o) => o !== p && o.state === "alive" && Math.hypot(o.x - p.x, o.y - p.y) <= POWER.band.reach).length);
     if (p.powers.has("aegisGuard") && this.time < p.aegisUntil) dmg *= POWER.aegisGuard.taken;
@@ -4508,6 +4526,13 @@ export class World {
         // No warning: it hurts by running into you.
         if (dist > 0.25) this.walk(e, ...this.steer(e, t.x, t.y));
         this.touch(e);
+      } else if (def.ai === "bomb") {
+        // Run in, stop, swell, and go off. The blast is its own death.
+        if (dist <= BOMBER.start) {
+          const bang = this.newTelegraph({ shape: "circle", x: e.x, y: e.y, r: BOMBER.r, dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room });
+          this.wind(e, bang);
+          this.timers.push({ at: this.time + this.warnOf(e) + 0.02, run: () => { if (this.enemies.includes(e)) { this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: BOMBER.r, c: 5 }); e.xp = 0; this.killEnemy(e, null); } } });
+        } else this.walk(e, ...this.steer(e, t.x, t.y));
       } else if (def.ai === "lunge") {
         if (dist <= LUNGE.start && canAttack) {
           this.wind(e, this.newTelegraph({ shape: "cone", x: e.x, y: e.y, a: e.face, r: LUNGE.reach, half: LUNGE.half, ...this.ailOf(e), dur: this.warnOf(e), dmg: this.scaleDmg(def.dmg), src: e.id, room, hop: true }));
@@ -4682,6 +4707,7 @@ export class World {
       this.events.push({ k: "phase", n: phase, x: round2(e.x), y: round2(e.y) });
       return;
     }
+    if (this.bossShots(e, t)) return;
     const dx = t.x - e.x, dy = t.y - e.y;
     if (ENEMIES[e.type].blinks) {
       if (this.time >= b.blinkAt) {
@@ -4794,6 +4820,41 @@ export class World {
     b.next = this.time + busy + BOSS.gap[b.phase - 1] * (b.herald ? HERALD.gap : 1);
   }
 
+  /**
+   * What every boss does besides its other attacks (BOSS_SHOTS): its own ranged attack on a clock, the second boss's
+   * quakes, and the last boss's storm of shots. True while the storm lasts: the boss does nothing else then.
+   */
+  private bossShots(e: Enemy, t: Player): boolean {
+    const b = e.boss!, S = BOSS_SHOTS, dmg = this.scaleDmg(S.dmg);
+    const here = [...this.players.values()].filter((p) => this.inPlay(p));
+    // The second level's boss: from its second phase, the tower quakes.
+    if (this.level === 2 && b.phase >= 2 && this.time >= (b.quakeAt ?? (b.quakeAt = this.time + S.quake.first))) { b.quakeAt = this.time + S.quake.every; this.quake(); }
+    // The last boss: on reaching its last phase, ten seconds of shots from every side.
+    if (this.floorNo === this.lastFloor && b.phase >= 3 && !b.hellDone) { b.hellDone = true; b.hellUntil = this.time + S.hell.secs; b.hellNext = this.time + 0.6; b.hellRing = this.time + 1; b.hellA = this.rng() * 6.283; this.events.push({ k: "mech", m: "storm" }); }
+    if (this.time < (b.hellUntil ?? 0)) {
+      const H = S.hell, hd = this.scaleDmg(H.dmg);
+      e.state = "rest"; e.until = this.time + 0.2; b.next = Math.max(b.next, b.hellUntil! + 1);
+      if (this.time >= b.hellNext!) { b.hellNext = this.time + H.beat; b.hellA = b.hellA! + H.turn; for (let i = 0; i < H.arms; i++) this.launchBolt(e, e.x, e.y, b.hellA + (i * 2 * Math.PI) / H.arms, "shard", hd); }
+      if (this.time >= b.hellRing!) { b.hellRing = this.time + H.ringEvery; const off = this.rng() * 6.283; for (let i = 0; i < H.ring; i++) this.launchBolt(e, e.x, e.y, off + (i * 2 * Math.PI) / H.ring, "glob", hd); }
+      return true;
+    }
+    if (this.time < (b.shootAt ?? (b.shootAt = this.time + 4)) || this.time < b.roarUntil || !here.length) return false;
+    b.shootAt = this.time + S.every[b.phase - 1] * (b.herald ? HERALD.gap : 1);
+    const at = (p: Player) => Math.atan2(p.y - e.y, p.x - e.x), aim = at(t), kind = S.kind[e.type] ?? "fan";
+    const fan = (a: number, n: number, spread: number, k: BoltKind) => { for (let i = 0; i < n; i++) this.launchBolt(e, e.x, e.y, a + (i - (n - 1) / 2) * spread, k, dmg); };
+    const ring = (n: number, k: BoltKind, off = 0) => { for (let i = 0; i < n; i++) this.launchBolt(e, e.x, e.y, off + (i * 2 * Math.PI) / n, k, dmg); };
+    const later = (secs: number, run: () => void) => this.timers.push({ at: this.time + secs, run: () => { if (this.enemies.includes(e)) run(); } });
+    if (kind === "boulders") for (const p of here) fan(at(p), 3, 0.3, "glob");
+    else if (kind === "fan") fan(aim, 5 + b.phase, 0.17, "shard");
+    else if (kind === "spiral") for (let w = 0; w < 3; w++) later(w * 0.35, () => ring(8, "bolt", w * 0.26));
+    else if (kind === "cross") { ring(4, "shard", aim); later(0.5, () => ring(4, "shard", aim + Math.PI / 4)); later(1, () => ring(4, "shard", aim)); }
+    else if (kind === "seekers") for (const p of here) fan(at(p), 3, 0.5, "orb");
+    else if (kind === "twinfan") { fan(aim, 7, 0.2, "bolt"); later(0.6, () => fan(aim, 6, 0.2, "bolt")); }
+    else if (kind === "ring") { ring(14, "bolt", this.rng() * 6.283); later(0.7, () => ring(14, "bolt", this.rng() * 6.283)); }
+    else for (const p of here) for (let i = 0; i < 3; i++) later(i * 0.18, () => this.launchBolt(e, e.x, e.y, at(p), "shard", dmg));
+    this.events.push({ k: "mech", m: "shots" });
+    return false;
+  }
   /** An enemy's shot takes flight. */
   private launchBolt(src: Enemy | null, x: number, y: number, a: number, kind: BoltKind, dmg: number) {
     const def = BOLT[kind];
@@ -5218,6 +5279,9 @@ export class World {
       if (!(arg in ENEMIES) || ENEMIES[arg as EnemyType].prop) return;
       const e = this.spawnEnemy(arg as EnemyType, p.x + 4, p.y, Math.max(0, roomAt(this.floor, p.x, p.y)));
       e.pack = -200;
+    } else if (cmd === "bosshp") {
+      // Set the boss's health to a share of its full health, to see its later phases.
+      for (const e of this.enemies) if (e.boss) e.hp = e.maxHp * Math.min(1, Math.max(0.01, Number(arg) || 0.3));
     } else return say("Unknown command.");
   }
 

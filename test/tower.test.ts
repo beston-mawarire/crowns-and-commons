@@ -299,12 +299,15 @@ describe("the Crusader", () => {
     expect(Math.hypot(e.x - p.x, e.y - p.y)).toBeGreaterThan(2.3);
   });
 
-  it("Justice Avatar makes him invulnerable for four seconds and everything near attacks him", () => {
+  it("Justice Avatar cuts the damage he takes by 90% for four seconds, costs mana, and everything near attacks him", () => {
     const { w, step } = inFight(2);
     const p = w.players.get("p0")!;
+    const mana = p.mana;
     w.cast("p0", "avatar", 0, 0, 0, 0);
+    expect(mana - p.mana).toBeGreaterThanOrEqual(40);
     (w as any).hurt(p, 80, p.x + 1, p.y);
-    expect(p.hp).toBe(p.maxHp);
+    expect(p.maxHp - p.hp).toBeGreaterThan(0);
+    expect(p.maxHp - p.hp).toBeLessThanOrEqual(8);
     expect(w.enemies.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) <= 10).every((e) => e.taunt === "p0")).toBe(true);
     step(Math.ceil(4 / TICK) + 1);
     (w as any).hurt(p, 80, p.x + 1, p.y);
@@ -2965,7 +2968,6 @@ describe("Legendaries", () => {
     expect(until - (t.w as any).time).toBeCloseTo(4 * POWER.avatarPlus.mult);
     for (let i = 0; i < 20; i++) (t.w as any).killEnemy(t.foe(), t.p);
     expect(t.p.avatarUntil - until).toBeCloseTo(POWER.avatarPlus.cap);
-    expect(t.p.invulnUntil).toBe(t.p.avatarUntil);
   });
 
   it("Monk: the Thunder Staff's third hit stuns; the Censer burns for 20 a pulse; Grace turns wasted healing into a shield that soaks hits", () => {
@@ -3167,7 +3169,7 @@ describe("Legendaries", () => {
     const dome = (t.w as any).zones.at(-1);
     t.p.x += 3; t.step(2);
     expect(dome.x).toBeCloseTo(t.p.x);
-    t.p.powers.add("storedWrath"); t.p.ready = {};
+    t.p.powers.add("storedWrath"); t.p.ready = {}; t.p.mana = 200; t.p.maxHp = t.p.hp = 5000;
     for (const e of line) e.x = t.p.x + 1;
     t.cast("avatar");
     for (let i = 0; i < 5; i++) (t.w as any).hurt(t.p, 100, t.p.x + 1, t.p.y);

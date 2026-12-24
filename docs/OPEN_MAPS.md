@@ -436,3 +436,17 @@ ultimate, changeable whenever the ultimate is ready. Each choice also adds its o
 New pieces it needed: zones of poison and of healing ground (`venom`, `balm`); warriors of light that seek enemies
 (`World.spirits`, sent in snapshots as `sp`); a ring of light that follows a player (`aura` event); the browser tells
 the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
+
+## As built, 24 December 2026: boss shots, the storm, boss quakes, bombers, Crusader costs
+
+- **Crusader.** Justice Avatar costs 45 mana (was free) and Guardian's Blessing 45 (was 30). The Avatar no longer makes
+  him invulnerable: he takes 90% less damage while it lasts (`AVATAR.taken`), before armour.
+- **Every boss has a ranged attack of its own** (`BOSS_SHOTS.kind`), on its own clock beside its other attacks, quicker
+  each phase: ogre boulders at each player, warlord a fan of shards, hexer three turning rings, gravelord crosses,
+  lich seeking orbs, archdemon two fans, pyrelord two rings, stalker a burst of daggers at each player.
+- **The last boss (floor 9)**, on reaching its last phase, stands still for 10 seconds and fills the room: five spiral
+  arms and a ring of slow shots every 1.4 s (`BOSS_SHOTS.hell`). Once per fight. No shot seeks.
+- **The second level's boss (floor 6)** shakes the tower every 30 seconds from its second phase (`BOSS_SHOTS.quake`).
+- **Bombers** (`BOMBER`, `ENEMIES.bomber`): red, faster than every other ordinary enemy, run in, swell for 0.7 s and
+  blow up in a 2.3 m circle. Killed first, they only pop. They come with the other extra enemies on every level.
+- Dev command `bosshp <share>` sets the boss's health.

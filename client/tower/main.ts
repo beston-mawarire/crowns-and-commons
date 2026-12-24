@@ -76,8 +76,11 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "big_demon", r: 0.9, zoom: 1.5, two: true },
   // The Voidnapper: tall, thin and violet-black, trailing dark.
   { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#7a4fd0" },
+  // The bomber: small, red-hot and quick. It runs at you and blows itself up.
+  { sprite: "goblin", r: 0.4, zoom: 1.0, two: true, tint: "#ff3a1a" },
 ];
-const NAPPER_TYPE = ENEMY_ART.length - 1;
+const NAPPER_TYPE = ENEMY_ART.length - 2;
+const BOMBER_TYPE = ENEMY_ART.length - 1;
 /** Mana the Spell Charm takes off an ability's cost for you. */
 const charmLess = (k: AbilityId) => (S.you?.charm !== undefined && k === "eruption" ? CHARM.eruptionMana : 0);
 /** Whether the Summoner still waits on this floor. Warriors of light, as the last snapshot had them. Rings of light that go about with a player. */
@@ -329,6 +332,7 @@ const fighting = () => S.rooms.some((s) => s === 1);
 
 /** A boss's mechanics: the word across the screen and what to do about it. */
 const MECHS = {
+  storm: ["Storm of Fire!", "Ten seconds of shots from every side. Keep moving through the gaps."],
   cross: ["Crossfire!", "Stand between the lines, then move: the gaps are hit next."],
   nova: ["Cataclysm!", "Get far away from the boss, or roll as it lands."],
   stack: ["Shared Doom!", "Bundle up in the blue circle. Its damage is shared by everyone inside."],
@@ -981,7 +985,13 @@ function playEvent(ev: any, now: number) {
     const [x, y] = where(ev.id);
     S.fx.push({ kind: "num", x, y: y - 1.4, t0: now, life: 800, text: "Cured", colour: "#7be08a" });
   } else if (ev.k === "burst") {
-    S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
+    S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: now, life: 350, r: ev.r, colour: ev.c === 5 ? "#ff7a2a" : ev.c === 4 ? "#ffb04a" : ev.c === 2 ? "#c9a8ff" : "#fff6d6" });
+    if (ev.c === 5) {
+      // A bomber going off.
+      S.fx.push({ kind: "glow", x: ev.x, y: ev.y, t0: now, life: 300, r: ev.r * 1.4, colour: "#ffb04a", n: 0.9 });
+      emit(SPARK, ev.x, ev.y, 22, "#ffd23a", { speed: 7, z: 0.5, life: 0.5 }); emit(DUST, ev.x, ev.y, 8, "#5a3a2a", { speed: 3 });
+      stain(ev.x, ev.y, 0.9, "#2a1a12", 8000); synth("boom", 0.5);
+    }
   } else if (ev.k === "sing") {
     // A void weapon's singularity.
     S.fx.push({ kind: "sing", x: ev.x, y: ev.y, t0: now, life: ev.secs * 1000, r: ev.r });
@@ -1255,7 +1265,7 @@ const GUIDE: [string, string][] = [
   ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
   ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
   ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
-  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
+  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Red bombers run at you fast and blow up: kill them first or get out of the circle. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
   ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
   ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
   ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
@@ -3455,6 +3465,11 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
     glow(x, y - 0.6, 2.4, "#c85aff", 0.4 + 0.15 * Math.sin(now / 120));
     if (Math.random() < 0.4) emit(SPARK, x + (Math.random() - 0.5) * 1.2, y - 0.5, 1, Math.random() < 0.5 ? "#f2c8ff" : "#c85aff", { up: 2.5, speed: 1, life: 0.6, z: 0.8 });
     label("The Mad Sorcerer", sx, feet - tall - scale * 9, "#e6a8ff", 0.9);
+  }
+  if (rb[1] === BOMBER_TYPE) {
+    // The bomber: a hot glow that beats faster than a heart, and sparks off its fuse.
+    glow(x, y - 0.4, 1.1, "#ff5a1a", 0.35 + 0.3 * Math.abs(Math.sin(now / 70)));
+    if (Math.random() < 0.5) emit(SPARK, x, y - 0.2, 1, Math.random() < 0.5 ? "#ffd23a" : "#ff7a2a", { up: 2.5, speed: 1.2, life: 0.35, z: 1 });
   }
   if (rb[1] === NAPPER_TYPE) {
     // The Voidnapper: a violet glow, dark motes falling from it, and its name.

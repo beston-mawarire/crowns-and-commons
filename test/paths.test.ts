@@ -1,7 +1,7 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W } from "../src/tower/floor";
 import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
@@ -601,5 +601,57 @@ describe("Legendaries for the abilities in between", () => {
     expect(hot.late / plain.late).toBeGreaterThan(1.25); expect(hot.early / plain.early).toBeLessThan(1.2);
     t = withPower("wizard", "emberheart"); t.p.maxHp = 1000; t.p.hp = 500; t.dummy(3); t.p.aim = 0; t.w.channel("p0", "flame", true); t.step(40);
     expect(t.p.hp).toBeGreaterThan(500);
+  });
+});
+
+describe("bosses' ranged attacks, the storm of shots, the quakes and the bomber", () => {
+  const bossAt = (floor: number, type: string) => {
+    const w: any = new World(7, floor, 0, true); const p = w.addPlayer("p0", "A", "crusader"); let ms = 0;
+    w.step((ms += 50)); w.step((ms += 50));
+    p.maxHp = p.hp = 1e6;
+    w.enemies.splice(0); w.packs.forEach((x: any) => (x.met = true));
+    const e = w.spawnEnemy(type, p.x + 4, p.y, 0); e.idle = false;
+    const step = (secs: number) => { for (let i = 0; i < secs / TICK; i++) { if (p.maxHp === 1e6) p.hp = p.maxHp; w.step((ms += 50)); } };
+    return { w, p, e, step };
+  };
+  it("Every boss has a ranged attack of its own", () => {
+    const kinds = Object.keys(ENEMIES).filter((k) => (ENEMIES as any)[k].boss);
+    expect(new Set(kinds.map((k) => (BOSS_SHOTS.kind as any)[k])).size).toBe(kinds.length);
+    for (const k of kinds) {
+      const t = bossAt(2, k); t.e.boss.parts = ["slam"]; let shots = 0; const fly = t.w.launchBolt.bind(t.w); t.w.launchBolt = (...a: any[]) => { shots++; return fly(...a); };
+      t.step(6);
+      expect(shots, k).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it("The last boss fills the room with shots for ten seconds when it reaches its last phase, once", () => {
+    const t = bossAt(9, "archdemon");
+    t.step(1); t.e.hp = t.e.maxHp * 0.6; t.step(3); t.e.hp = t.e.maxHp * 0.3; t.step(3);
+    expect(t.e.boss.hellUntil).toBeGreaterThan(t.w.time);
+    let shots = 0; const fly = t.w.launchBolt.bind(t.w); t.w.launchBolt = (...a: any[]) => { shots++; return fly(...a); };
+    const x = t.e.x, y = t.e.y; t.step(8);
+    expect(shots).toBeGreaterThan(120);
+    expect(Math.hypot(t.e.x - x, t.e.y - y)).toBeLessThan(0.5);
+    const until = t.e.boss.hellUntil; t.step(12);
+    expect(t.e.boss.hellUntil).toBe(until);
+    const mid = bossAt(6, "archdemon"); mid.step(1); mid.e.hp = mid.e.maxHp * 0.3; mid.step(8);
+    expect(mid.e.boss.hellUntil).toBeUndefined();
+  });
+  it("The second level's boss shakes the tower every 30 seconds from its second phase", () => {
+    const t = bossAt(6, "gravelord"); let quakes = 0; const q = t.w.quake.bind(t.w); t.w.quake = () => { quakes++; q(); };
+    t.step(10); expect(quakes).toBe(0);
+    t.e.hp = t.e.maxHp * 0.6; t.step(8); expect(quakes).toBe(1);
+    t.step(30); expect(quakes).toBe(2);
+    const first = bossAt(3, "gravelord"); let n = 0; first.w.quake = () => { n++; };
+    first.e.hp = first.e.maxHp * 0.6; first.step(12); expect(n).toBe(0);
+  });
+  it("A bomber is faster than other enemies, blows itself up beside you, and only pops if killed first", () => {
+    for (const [k, d] of Object.entries(ENEMIES) as any) if (!d.boss && k !== "bomber" && k !== "napper" && k !== "haunt") expect(ENEMIES.bomber.speed, k).toBeGreaterThan(d.speed);
+    const t = bossAt(2, "bomber"); t.p.maxHp = t.p.hp = 1000;
+    for (let i = 0; i < 60 && t.w.enemies.includes(t.e); i++) t.step(TICK);
+    expect(t.w.enemies.includes(t.e)).toBe(false);
+    expect(t.p.hp).toBeLessThan(1000);
+    const u = bossAt(2, "bomber"); u.p.maxHp = u.p.hp = 1000; u.e.x = u.p.x + 8;
+    u.w.killEnemy(u.e, u.p); u.step(2);
+    expect(u.p.hp).toBe(1000);
   });
 });
