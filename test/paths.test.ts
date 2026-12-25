@@ -1,8 +1,8 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
-import { MAP_W } from "../src/tower/floor";
+import { GIANT, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { MAP_W, ARENA, inArena, touches } from "../src/tower/floor";
 import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
 
@@ -654,4 +654,66 @@ describe("bosses' ranged attacks, the storm of shots, the quakes and the bomber"
     u.w.killEnemy(u.e, u.p); u.step(2);
     expect(u.p.hp).toBe(1000);
   });
+});
+
+describe("the Giant's Shrine, the colosseum and the Giant's Heart", () => {
+  const party = (n: number, floor = 2, seed = 5) => {
+    const w: any = new World(seed, floor, 0, true); let ms = 0;
+    const ps = Array.from({ length: n }, (_, i) => w.addPlayer("p" + i, "P" + i, i ? "monk" : "crusader"));
+    const step = (secs: number) => { for (let i = 0; i < secs / TICK; i++) w.step((ms += 50)); }; step(0.1);
+    const at = w.floor.open.giant;
+    for (const p of ps) { p.conn = true; p.x = at.x; p.y = at.y + 1; }
+    return { w, ps, step, at };
+  };
+  it("The shrine stands on the second floor of each level and nowhere else", () => {
+    for (const seed of [1, 5, 77, 4242]) for (let f = 1; f <= 9; f++) expect(!!openAsFloor(seed, f).open!.giant, `${seed}/${f}`).toBe(f % 3 === 2);
+  });
+  it("The tribute is 50 gold a player, shared as the purses allow, and takes the whole party to the colosseum", () => {
+    const t = party(2); t.ps[0].gold = 30; t.ps[1].gold = 60;
+    t.w.buy("p0", "giant");
+    expect(t.w.giantState).toBe(0); expect(t.ps[0].gold).toBe(30);
+    t.ps[1].gold = 90; t.w.buy("p0", "giant");
+    expect(t.w.giantState).toBe(1); expect(t.ps[0].gold + t.ps[1].gold).toBe(20);
+    for (const p of t.ps) { expect(inArena(p.x)).toBe(true); expect(Math.hypot(p.x - ARENA.x, p.y - ARENA.y)).toBeLessThan(ARENA.r); }
+    expect(t.w.enemies.filter((e: any) => e.type === "giant").length).toBe(1);
+    // Paying twice is not possible: the shrine only lets a latecomer in.
+    t.w.buy("p0", "giant"); expect(t.w.enemies.filter((e: any) => e.type === "giant").length).toBe(1);
+  });
+  it("The Giant fights in the colosseum, nothing on the floor chases the party there, and the wall holds", () => {
+    const t = party(1); t.ps[0].gold = 50; const p = t.ps[0];
+    const near = t.w.spawnEnemy(t.w.foes.small, t.at.x + 2, t.at.y + 1, 0); near.idle = false;
+    t.w.buy("p0", "giant"); p.maxHp = p.hp = 1e6;
+    const g = t.w.enemies.find((e: any) => e.type === "giant"); const d0 = Math.hypot(g.x - p.x, g.y - p.y);
+    t.step(20);
+    expect(p.hp).toBeLessThan(1e6);
+    expect(Math.hypot(g.x - p.x, g.y - p.y)).toBeLessThan(d0);
+    expect(Math.hypot(g.x - ARENA.x, g.y - ARENA.y)).toBeLessThanOrEqual(ARENA.r);
+    expect(inArena(near.x)).toBe(false); expect(near.target ? t.w.players.get(near.target) && inArena(p.x) && near.state !== "wind" : true).toBe(true);
+    expect(touches(t.w.floor, new Set(), ARENA.x, ARENA.y + ARENA.r + 0.5, 0.2)).toBe(true);
+    expect(touches(t.w.floor, new Set(), ARENA.x, ARENA.y, 0.2)).toBe(false);
+  });
+  it("Killing the Giant leaves a heart for each player (+50% max health and mana, one a floor) and a portal back to the shrine", () => {
+    const t = party(2); for (const p of t.ps) p.gold = 50;
+    const other = t.w.spawnEnemy(t.w.foes.small, t.at.x + 30 > 5 ? t.at.x : t.at.x, t.at.y, 0);
+    t.w.buy("p1", "giant");
+    const g = t.w.enemies.find((e: any) => e.type === "giant");
+    // The portal does nothing while the Giant lives.
+    t.ps[0].x = ARENA.x; t.ps[0].y = ARENA.y; t.w.buy("p0", "giant"); expect(inArena(t.ps[0].x)).toBe(true);
+    t.w.killEnemy(g, t.ps[0]);
+    expect(t.w.giantState).toBe(2); expect(t.w.giantHearts.length).toBe(2);
+    expect(t.w.enemies.includes(other)).toBe(true);
+    const p = t.ps[0], hp = p.maxHp, mana = t.w.manaOf(p), h = t.w.giantHearts[0];
+    for (const o of t.w.giantHearts) expect(Math.hypot(o.x - ARENA.x, o.y - ARENA.y)).toBeGreaterThan(GIANT.portal);
+    p.x = h.x; p.y = h.y; t.step(0.1);
+    expect(p.maxHp).toBe(Math.round(hp * 1.5)); expect(t.w.manaOf(p)).toBe(Math.round(mana * 1.5)); expect(p.hearts).toBe(1);
+    expect(t.w.giantHearts.length).toBe(1);
+    // The other heart is not his to eat.
+    p.x = t.w.giantHearts[0].x; p.y = t.w.giantHearts[0].y; t.step(0.1); expect(p.hearts).toBe(1); expect(t.w.giantHearts.length).toBe(1);
+    p.x = ARENA.x + 1; p.y = ARENA.y; t.w.buy("p0", "giant");
+    expect(inArena(p.x)).toBe(false); expect(Math.hypot(p.x - t.at.x, p.y - t.at.y)).toBeLessThan(3);
+    // The hearts last: they come along in the save.
+    const again: any = World.load(JSON.parse(JSON.stringify(t.w.save())));
+    expect(again.players.get("p0").hearts).toBe(1); expect(again.players.get("p0").maxHp).toBe(p.maxHp); expect(again.giantState).toBe(2);
+  });
+  it("The Haunt hits half as hard again as it did", () => { expect(ENEMIES.haunt.dmg).toBe(45); });
 });

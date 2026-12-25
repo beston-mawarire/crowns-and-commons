@@ -666,6 +666,15 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
   // Some slot machines are the royal kind. Decided last of all, so nothing above moves because of it.
   const royal = !!slots && r() < PLACES.royal;
+  // The Giant's Shrine: on the second floor of each level. Its own dice, and chosen last, so nothing above moves.
+  let giantAt: { x: number; y: number } | null = null;
+  if (floorNo % FLOORS_PER_LEVEL === 2) {
+    const gr = rng32(mix(seed, 8118, floorNo));
+    let gs = pool.filter((s) => free(s) && dry(s));
+    if (!gs.length) gs = pool.filter((s) => bare(s) && dry(s) && steps[s.x + s.y * m.w] >= 8 && taken.every((t) => far(t.x - s.x, t.y - s.y) >= 6));
+    const got = take(gs.length ? gs[int(gr, 0, gs.length - 1)] : undefined);
+    giantAt = got ? { x: got.x, y: got.y } : null;
+  }
   const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
   const rooms: Floor["rooms"] = [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { ...spawn }, links: [], depth: 0, doors: [] }];
   let elevator = { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 }, gate = { x: elevator.x, y: elevator.y };
@@ -687,6 +696,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots: slots ? { ...slots, royal } : null, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, giant: giantAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

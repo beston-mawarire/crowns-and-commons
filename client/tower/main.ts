@@ -2,9 +2,9 @@
 // Keyboard and mouse only. The server decides what happens; this file moves your own
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
-import { blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
+import { ARENA, inArena, blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { GIANT, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
@@ -75,12 +75,23 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   // The Haunt: drawn as a great black shape.
   { sprite: "big_demon", r: 0.9, zoom: 1.5, two: true },
   // The Voidnapper: tall, thin and violet-black, trailing dark.
-  { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#7a4fd0" },
+  { sprite: "necromancer", r: 0.8, zoom: 1.9, two: false, tint: "#1a0b33" },
   // The bomber: small, red-hot and quick. It runs at you and blows itself up.
   { sprite: "goblin", r: 0.4, zoom: 1.0, two: true, tint: "#ff3a1a" },
+  // The Giant of the colosseum: an ogre twice the size of the Ogre King, the colour of old bronze.
+  { sprite: "ogre", r: 1.2, zoom: 2.1, two: true, tint: "#c98a3a" },
 ];
-const NAPPER_TYPE = ENEMY_ART.length - 2;
-const BOMBER_TYPE = ENEMY_ART.length - 1;
+const NAPPER_TYPE = ENEMY_ART.length - 3;
+const BOMBER_TYPE = ENEMY_ART.length - 2;
+/** The Giant's Shrine as the server last told it: 0 waiting, 1 the fight is on, 2 won; whether it is paid for; hearts on the sand as [id, x, y]. */
+let giantNow: { s: number; paid: number; hearts: number[][] } = { s: 0, paid: 0, hearts: [] };
+/** Standing at the Giant's Shrine on the floor. */
+function nearGiantShrine() {
+  const at = S.floor?.open?.giant;
+  return !!at && !inArena(S.x) && (giantNow.s !== 2 || giantNow.hearts.length > 0) && Math.hypot(S.x - at.x, S.y - at.y) < GIANT.reach && myRow()?.[6] === 0;
+}
+/** Standing at the portal in the colosseum, once the Giant is dead. */
+function nearGiantPortal() { return giantNow.s === 2 && inArena(S.x) && Math.hypot(S.x - ARENA.x, S.y - ARENA.y) < GIANT.portal && myRow()?.[6] === 0; }
 /** Mana the Spell Charm takes off an ability's cost for you. */
 const charmLess = (k: AbilityId) => (S.you?.charm !== undefined && k === "eruption" ? CHARM.eruptionMana : 0);
 /** Whether the Summoner still waits on this floor. Warriors of light, as the last snapshot had them. Rings of light that go about with a player. */
@@ -476,6 +487,7 @@ function loadFloor(m: any) {
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
   summonerHere = !!m.conj; auras.clear();
+  giantNow = m.giant ? { s: m.giant.s, paid: m.giant.paid, hearts: m.giant.hearts ?? [] } : { s: 0, paid: 0, hearts: [] };
   warden = m.warden ? { x: m.warden[0], y: m.warden[1], secs: m.warden[2] } : null;
   if (m.warden) setTimeout(() => banner("Something old walks this floor", 5), 3200);
   if (S.dark) setTimeout(() => toast("A dark floor. You can only see what is close."), 2500); S.event = { hp: 0, lost: 0, ...(m.event ?? { kind: "", st: 0, wave: 0, held: 0 }) };
@@ -689,7 +701,18 @@ function onSnapshot(m: any) {
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
       const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
-      if (ev.t === "sorcerer") { summonerHere = false; banner("The Mad Sorcerer", 4.5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#3a0a4a" }; S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: performance.now(), life: 900, r: 1.4, colour: "200, 90, 255" }); toast(`The party paid ${ev.gold} gold.`); }
+      if (ev.t === "giant") {
+        const was = giantNow.s; giantNow = { s: ev.s, paid: ev.paid, hearts: ev.hearts ?? [] };
+        if (ev.s === 1 && was === 0) { S.flash = { t0: performance.now(), colour: "#e8c070" }; synth("boom", 0.8); sfx("door", 0.8, 0.6); banner("The Colosseum", 4); }
+        else if (ev.s === 2 && was === 1) { fanfare?.(); toast("Walk over a heart to eat it. The portal in the middle leads back."); }
+      } else if (ev.t === "heart") {
+        const t = performance.now();
+        S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: t, life: 900, r: 1.1, colour: "255, 90, 110" }, { kind: "ring", x: ev.x, y: ev.y, t0: t, life: 600, r: 2.6, colour: "#ff8fa0" });
+        emit(SPARK, ev.x, ev.y, 18, "#ff6f86", { speed: 4, up: 3, life: 0.7, z: 0.8 });
+        if (ev.id === S.me) { banner("Giant's Heart", 3.5); S.flash = { t0: t, colour: "#ff5a72" }; } else toast(`${who(ev.id)} ate a Giant's Heart.`);
+        sfx("loot", 0.9, 0.8); synth("boom", 0.35);
+      }
+      else if (ev.t === "sorcerer") { summonerHere = false; banner("The Mad Sorcerer", 4.5); synth("boom", 0.7); S.flash = { t0: performance.now(), colour: "#3a0a4a" }; S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: performance.now(), life: 900, r: 1.4, colour: "200, 90, 255" }); toast(`The party paid ${ev.gold} gold.`); }
       else if (ev.t === "sorcDead") { banner("A Spell Charm!", 5); fanfare?.(); toast("Press I and open Spell Charm to choose how to wear it."); }
       else if (ev.t === "napper") { banner("Something reaches out of the dark", 5); synth("boom", 0.6); synth("frost", 0.3); S.flash = { t0: performance.now(), colour: "#12062a" }; }
       else if (ev.t === "grab") { banner(ev.id === S.me ? "It has you!" : `It has ${who(ev.id)}!`, 4); synth("boom", 0.5); jolt(6); if (ev.id === S.me) grabbedUntil = performance.now() + ev.secs * 1000; }
@@ -1524,6 +1547,7 @@ function interact() {
   if (nearShop() || nearShrine() || nearMerchant() || nearMystic()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   if (nearSummoner()) return void send({ t: "buy", item: "conjure" });
+  if (nearGiantShrine() || nearGiantPortal()) return void send({ t: "buy", item: "giant" });
   // A chest you have opened but not chosen from opens again.
   if (S.pending.some((x) => x.what !== "level") && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
   send({ t: "act" });
@@ -2348,6 +2372,9 @@ function draw(now: number, dt: number) {
   // The floor, copied from the painting made when it loaded.
   ctx.drawImage(S.map!, camX * T - W / 2 / scale, camY * T - H / 2 / scale, W / scale, H / scale, 0, 0, W, H);
 
+  // In the Giant's colosseum there is no floor of the tower to copy: the sand and its wall are drawn by hand.
+  if (inArena(camX)) drawArena(now);
+
   // What fights leave on the floor: stains and scorch marks, fading.
   drawStains(now);
 
@@ -3118,6 +3145,48 @@ function drawProps(f: Floor, now: number) {
       glow(caller.x, caller.y - 0.3, 2.2, "#c85aff", 0.26 + 0.08 * Math.sin(now / 300));
     }
   }
+  const altar = f.open?.giant;
+  if (altar) {
+    // The Giant's Shrine: a block of stone with a great red heart of glass over it, between two fires.
+    const [mx, my] = toScreen(altar.x, altar.y + 0.4);
+    if (mx > -px * 5 && my > -px * 5 && mx < canvas.width + px * 5 && my < canvas.height + px * 5) {
+      const beat = 1 + 0.09 * Math.max(0, Math.sin(now / 180)) + 0.05 * Math.max(0, Math.sin(now / 180 - 0.9));
+      shadow(mx, my, px * 0.9);
+      ctx.fillStyle = "#4a4458"; ctx.fillRect(mx - px * 0.9, my - px * 0.45, px * 1.8, px * 0.5);
+      ctx.fillStyle = "#6b647c"; ctx.fillRect(mx - px * 0.75, my - px * 0.95, px * 1.5, px * 0.55);
+      ctx.fillStyle = "#8a829c"; ctx.fillRect(mx - px * 0.75, my - px * 0.95, px * 1.5, scale * 2);
+      ctx.fillStyle = "#3a3446"; ctx.fillRect(mx - px * 0.3, my - px * 0.75, px * 0.6, scale * 2);
+      for (const side of [-1, 1]) {
+        const bx = mx + side * px * 1.25;
+        ctx.fillStyle = "#3a3446"; ctx.fillRect(bx - scale * 2, my - px * 0.8, scale * 4, px * 0.8); ctx.fillRect(bx - scale * 4, my - px * 0.9, scale * 8, scale * 3);
+        ctx.fillStyle = Math.floor(now / 110 + side) % 2 ? "#ffd23a" : "#ff8a2e"; ctx.fillRect(bx - scale * 2, my - px * 0.9 - scale * 5, scale * 4, scale * 5);
+        ctx.fillStyle = "#fff2a8"; ctx.fillRect(bx - scale, my - px * 0.9 - scale * 3, scale * 2, scale * 3);
+        glow(altar.x + side * 1.25, altar.y - 0.7, 1.2, "#ffa23a", 0.25);
+      }
+      heartShape(mx, my - px * 1.75 + Math.sin(now / 500) * px * 0.06, px * 0.5 * beat, giantNow.s === 2 ? "#7a6a70" : "#e8334f", giantNow.s === 2 ? "#a89aa0" : "#ff8fa0");
+      if (giantNow.s !== 2) glow(altar.x, altar.y - 1.3, 2.2, "#ff3a5a", 0.22 + 0.1 * Math.sin(now / 180));
+      label("Giant's Shrine", mx, my - px * 2.7, "#ff9aa8", 0.8);
+    }
+  }
+  if (inArena(camX)) {
+    // Hearts on the sand, and the portal back once the Giant is dead.
+    for (const h of giantNow.hearts) {
+      const [hx, hy] = toScreen(h[1], h[2]);
+      const beat = 1 + 0.12 * Math.max(0, Math.sin(now / 170 + h[0]));
+      shadow(hx, hy + px * 0.3, px * 0.3);
+      glow(h[1], h[2] - 0.2, 1.3, "#ff3a5a", 0.35 + 0.15 * Math.sin(now / 170 + h[0]));
+      heartShape(hx, hy - px * 0.25 + Math.sin(now / 400 + h[0]) * px * 0.08, px * 0.36 * beat, "#e8334f", "#ff8fa0");
+    }
+    if (giantNow.s === 2) {
+      const [gx, gy] = toScreen(ARENA.x, ARENA.y);
+      ctx.save(); ctx.translate(gx, gy); ctx.scale(1, 0.5);
+      for (let i = 0; i < 4; i++) { const rr = px * (1.5 - i * 0.33) * (1 + 0.05 * Math.sin(now / 240 + i)); ctx.beginPath(); ctx.arc(0, 0, rr, 0, 7); ctx.fillStyle = ["rgba(60, 20, 110, 0.85)", "rgba(110, 60, 200, 0.85)", "rgba(170, 130, 255, 0.9)", "rgba(240, 230, 255, 0.95)"][i]; ctx.fill(); }
+      ctx.lineWidth = scale * 1.5; ctx.strokeStyle = "#e6dcff"; ctx.setLineDash([scale * 4, scale * 4]); ctx.lineDashOffset = -now / 40; ctx.beginPath(); ctx.arc(0, 0, px * 1.7, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+      glow(ARENA.x, ARENA.y, 3, "#a07aff", 0.3 + 0.1 * Math.sin(now / 300));
+      if (Math.random() < 0.5) emit(SPARK, ARENA.x + (Math.random() - 0.5) * 2, ARENA.y + (Math.random() - 0.5), 1, "#d8c8ff", { up: 3, speed: 0.4, life: 0.8, z: 0.2 });
+    }
+  }
   const seer = f.open?.mystic;
   if (seer) {
     // The Mystic: a robed figure on a round blue rug, with a glass ball that floats and turns beside her.
@@ -3353,6 +3422,64 @@ function bar(x: number, y: number, w: number, frac: number, colour: string) {
  * The void: black, with a night sky that slides past as you walk (far stars slowly, near ones faster), a faint ring
  * under your feet, and the door, a tall arch of light, only once it is near enough to be on the screen. Nothing points to it.
  */
+/** A heart of flat colour, `r` from its middle to its side, with a light on its left lobe. */
+function heartShape(x: number, y: number, r: number, colour: string, light: string) {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(x, y + r);
+  ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.75, y - r * 1.15, x, y - r * 0.4);
+  ctx.bezierCurveTo(x + r * 0.75, y - r * 1.15, x + r * 1.5, y - r * 0.1, x, y + r);
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, scale); ctx.strokeStyle = "#3b0a1a"; ctx.stroke();
+  ctx.fillStyle = light; ctx.fillRect(Math.round(x - r * 0.55), Math.round(y - r * 0.5), Math.max(1, Math.round(r * 0.25)), Math.max(1, Math.round(r * 0.25)));
+}
+/**
+ * The Giant's colosseum: a round floor of raked sand under a hot sky, a stone wall all round it, and above the wall
+ * rows of seats full of a crowd that never sits still. Drawn in the world's own space, so everything else lands on it.
+ */
+function drawArena(now: number) {
+  const W = canvas.width, H = canvas.height, px = tilePx();
+  const [cx, cy] = toScreen(ARENA.x, ARENA.y);
+  ctx.fillStyle = "#1c1210"; ctx.fillRect(0, 0, W, H);
+  const ring = (r: number, colour: string) => { ctx.beginPath(); ctx.arc(cx, cy, r * px, 0, 7); ctx.fillStyle = colour; ctx.fill(); };
+  // The stands, from the back row down to the wall.
+  const rows = ["#2a1c1a", "#3a2622", "#4a302a", "#5a3a30"];
+  rows.forEach((c, i) => ring(ARENA.r + 6.4 - i * 1.3, c));
+  // The crowd: dots of colour on every row, each bobbing to its own time.
+  const cloth = ["#e8c070", "#d9534f", "#5fa8d3", "#8fd16a", "#f2f0e6", "#c58bff", "#ff9a4a"];
+  for (let row = 0; row < 4; row++) {
+    const r = ARENA.r + 5.75 - row * 1.3, n = Math.floor(r * 5.2);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.2832 + row * 0.37, hop = Math.max(0, Math.sin(now / 160 + i * 1.7 + row * 2.1)) * 0.16;
+      const x = cx + Math.cos(a) * r * px, y = cy + Math.sin(a) * r * px - hop * px;
+      if (x < -px || y < -px || x > W + px || y > H + px) continue;
+      ctx.fillStyle = cloth[(i * 7 + row * 3) % cloth.length]; ctx.fillRect(Math.round(x - px * 0.16), Math.round(y - px * 0.1), Math.round(px * 0.32), Math.round(px * 0.36));
+      ctx.fillStyle = "#e9c9a4"; ctx.fillRect(Math.round(x - px * 0.1), Math.round(y - px * 0.3), Math.round(px * 0.2), Math.round(px * 0.2));
+    }
+  }
+  // The wall, and the sand inside it.
+  ring(ARENA.r + 1.15, "#3b2a4a"); ring(ARENA.r + 0.95, "#8a7a6a"); ring(ARENA.r + 0.45, "#6d5f52"); ring(ARENA.r + 0.2, "#4a3f38");
+  ring(ARENA.r + 0.1, "#d9b36a"); ring(ARENA.r - 0.5, "#e3bf78");
+  // Blocks in the wall, and banners hung on it.
+  for (let i = 0; i < 44; i++) { const a = (i / 44) * 6.2832; ctx.fillStyle = "#3b2a4a"; ctx.fillRect(Math.round(cx + Math.cos(a) * (ARENA.r + 0.7) * px), Math.round(cy + Math.sin(a) * (ARENA.r + 0.7) * px), Math.max(1, scale), Math.round(px * 0.3)); }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * 6.2832 + 0.39, bx = cx + Math.cos(a) * (ARENA.r + 0.7) * px, by = cy + Math.sin(a) * (ARENA.r + 0.7) * px;
+    ctx.fillStyle = i % 2 ? "#c0392b" : "#e8c070"; ctx.fillRect(Math.round(bx - px * 0.25), Math.round(by - px * 0.35), Math.round(px * 0.5), Math.round(px * 0.8 + Math.sin(now / 300 + i) * scale));
+    ctx.fillStyle = "#3b0a1a"; ctx.fillRect(Math.round(bx - px * 0.08), Math.round(by - px * 0.05), Math.round(px * 0.16), Math.round(px * 0.16));
+  }
+  // Raked sand: rings, and darker flecks that stay where they are.
+  ctx.lineWidth = Math.max(1, scale); ctx.strokeStyle = "rgba(160, 120, 60, 0.28)";
+  for (const r of [3, 6, 9]) { ctx.beginPath(); ctx.arc(cx, cy, r * px, 0, 7); ctx.stroke(); }
+  for (let i = 0; i < 160; i++) {
+    const a = (Math.abs(Math.sin(i * 127.1) * 43758.5453) % 1) * 6.2832, d = Math.sqrt(Math.abs(Math.sin(i * 269.5) * 43758.5453) % 1) * (ARENA.r - 0.4);
+    ctx.fillStyle = i % 3 ? "rgba(150, 110, 55, 0.5)" : "rgba(245, 222, 160, 0.7)";
+    ctx.fillRect(Math.round(cx + Math.cos(a) * d * px), Math.round(cy + Math.sin(a) * d * px), Math.max(1, scale * (1 + (i % 2))), Math.max(1, scale));
+  }
+  // The wall's shadow on the sand, along its upper side.
+  const sh = ctx.createRadialGradient(cx, cy + px * 1.2, (ARENA.r - 1.6) * px, cx, cy + px * 1.2, (ARENA.r + 1.2) * px);
+  sh.addColorStop(0, "rgba(60, 30, 20, 0)"); sh.addColorStop(1, "rgba(60, 30, 20, 0.45)");
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, (ARENA.r + 0.1) * px, 0, 7); ctx.clip(); ctx.fillStyle = sh; ctx.fillRect(cx - (ARENA.r + 2) * px, cy - (ARENA.r + 2) * px, (ARENA.r + 2) * 2 * px, (ARENA.r + 2) * 2 * px); ctx.restore();
+}
 function drawVoid(now: number, me: Drawn | undefined) {
   const W = canvas.width, H = canvas.height, px = tilePx();
   const sky = ctx.createLinearGradient(0, 0, 0, H);
@@ -3472,9 +3599,10 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
     if (Math.random() < 0.5) emit(SPARK, x, y - 0.2, 1, Math.random() < 0.5 ? "#ffd23a" : "#ff7a2a", { up: 2.5, speed: 1.2, life: 0.35, z: 1 });
   }
   if (rb[1] === NAPPER_TYPE) {
-    // The Voidnapper: a violet glow, dark motes falling from it, and its name.
-    glow(x, y - 0.8, 2.4, "#7a3cff", 0.4 + 0.15 * Math.sin(now / 140));
-    if (Math.random() < 0.5) emit(DUST, x + (Math.random() - 0.5) * 1.1, y - 0.6, 1, Math.random() < 0.5 ? "#1a0a2e" : "#7a3cff", { z: 1.4, up: -0.6, life: 0.8, speed: 0.4 });
+    // The Voidnapper: almost black, with a thin violet glow, dark motes falling from it, and its name.
+    spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#05020c", 0.8);
+    glow(x, y - 0.8, 2.2, "#5a28c8", 0.22 + 0.1 * Math.sin(now / 140));
+    if (Math.random() < 0.5) emit(DUST, x + (Math.random() - 0.5) * 1.1, y - 0.6, 1, Math.random() < 0.75 ? "#0a0414" : "#4a22a8", { z: 1.4, up: -0.6, life: 0.8, speed: 0.4 });
     label("The Voidnapper", sx, feet - tall - scale * 9, "#b89cff", 0.9);
   }
   if (role & 32) {
@@ -4099,6 +4227,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (f.shop && known(f.shop.x, f.shop.y)) mark(f.shop.x, f.shop.y, "$", "#4faa55");
   if (f.open!.merchant && known(f.open!.merchant.x, f.open!.merchant.y)) mark(f.open!.merchant.x, f.open!.merchant.y, "$", "#c58bff");
   if (summonerHere && f.open!.conjurer && known(f.open!.conjurer.x, f.open!.conjurer.y)) mark(f.open!.conjurer.x, f.open!.conjurer.y, "✪", "#c85aff");
+  if (f.open!.giant && known(f.open!.giant.x, f.open!.giant.y)) mark(f.open!.giant.x, f.open!.giant.y, "♥", "#ff5a72");
   if (f.open!.mystic && known(f.open!.mystic.x, f.open!.mystic.y)) mark(f.open!.mystic.x, f.open!.mystic.y, "✦", "#7fe3ff");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
@@ -4367,12 +4496,14 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     : site.kind === "cursed" ? "Press F to open the cursed chest: rich gear, but you take more damage for the rest of the floor"
     : site.kind === "horde" ? "Press F to raise the banner"
     : `Press F to begin. Hold the circle for ${OPEN.event.hold} seconds for a chest.`;
+  if (nearGiantPortal()) text = "Press F to take the portal back";
   if (f.open && (!text || text.startsWith("Press F to see"))) {
     const wi = f.open.wells.findIndex((w) => Math.hypot(w.x - S.x, w.y - S.y) <= 2.2);
     if (wi >= 0 && !S.wells.includes(`${S.floorNo}:${wi}`)) text = f.open.wells[wi].kind === "hp" ? "Press F to drink: full health and a health potion" : "Press F to drink: full mana and a mana potion";
     else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
     else if (nearMerchant()) text = "Press F to see the merchant's wares";
     else if (nearMystic()) text = "Press F to see what the Mystic offers";
+    else if (nearGiantShrine()) text = giantNow.s === 1 ? "Press F to follow your party into the colosseum" : giantNow.s === 2 ? "Press F to go back for your heart" : giantNow.paid ? "Press F to enter the colosseum" : `Press F to pay the Giant's tribute: ${GIANT.gold * S.seats.length} gold from the party's purses. You will be taken to its colosseum.`;
     else if (nearSummoner()) text = `Press F to pay the Summoner ${SUMMONER.gold * S.seats.length} gold from the party's purses. He will call something up.`;
     else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";
   }

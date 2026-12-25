@@ -9,7 +9,7 @@
 //  - an enemy's attack is judged against the player's last reported position, and a roll
 //    the player saw succeed, succeeds.
 
-import { doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, MAP_H, MAP_W, type Floor, type Room } from "./floor";
+import { ARENA, inArena, doorsInto, blocked, clearLine, makeFloor, moveCircle, roomAt, touches, MAP_H, MAP_W, type Floor, type Room } from "./floor";
 import { openAsFloor, walkFrom, FLOORS_PER_LEVEL, OPEN_FLOORS } from "./maps";
 import { int, mix, pick, rng32, type Rng } from "./rng";
 import { noQuestRun, QUEST, type QuestKind, type QuestRun, type QuestView, type TrialKind } from "./quests";
@@ -321,6 +321,13 @@ export const CHARM = {
   spirit: { secs: 8, haste: 1.4, every: 0.3, r: 0.9, lasts: 2, trail: 0.5, range: 11, burst: 2.2, dmg: 2.4 },
 };
 /** The Summoner: for `gold` from the party's purses for each player, he calls up the Mad Sorcerer. Once a run. */
+/**
+ * The Giant's Shrine, on the second floor of each level. `gold` from every player (shared out as with the Summoner) takes
+ * the whole party to the colosseum, where the Giant waits. Beaten, it leaves a Giant's Heart for each player and a portal back.
+ * `heart`: what each heart adds to max health and max mana, of their value without hearts. `reach`: how near to use the
+ * shrine or the portal; `take`: how near to pick up a heart.
+ */
+export const GIANT = { gold: 50, reach: 3, heart: 0.5, take: 1.1, portal: 2.2 };
 export const SUMMONER = { gold: 100, reach: 3, hp: 6, nova: 3.5, bolts: 10, dmg: 12, hop: 6 };
 /** What holding the ability costs a second. */
 export function drainOf(k: AbilityId, ranks: Ranks, forks: Forked): number {
@@ -546,14 +553,14 @@ export type EnemyType =
   | "skelet" | "hollow" | "necromancer" | "frostzombie" | "tinyzombie" | "gravelord" | "lich"
   | "wogol" | "chort" | "cultist" | "magma" | "emberling" | "archdemon" | "pyrelord"
   | "barrel" | "frostbarrel"
-  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt" | "napper" | "bomber";
+  | "leaper" | "archer" | "seer" | "lancer" | "burster" | "stalker" | "spitter" | "haunt" | "napper" | "bomber" | "giant";
 /** The order matters: browsers are sent an enemy's kind as its place in this list. New kinds go at the end. */
 export const ENEMY_TYPES: EnemyType[] = [
   "goblin", "orc", "shaman", "slime", "slugling", "ogre", "warlord", "hexer", "imp", "rift",
   "skelet", "hollow", "necromancer", "frostzombie", "tinyzombie", "gravelord", "lich",
   "wogol", "chort", "cultist", "magma", "emberling", "archdemon", "pyrelord",
   "barrel", "frostbarrel",
-  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt", "napper", "bomber",
+  "leaper", "archer", "seer", "lancer", "burster", "stalker", "spitter", "haunt", "napper", "bomber", "giant",
 ];
 /**
  * Enemies that jump and shoot, met in packs on the open floors of every level (the seer from Level 2, the lancer on
@@ -662,9 +669,11 @@ export const ENEMIES: Record<EnemyType, { hp: number; speed: number; r: number; 
   /** Spitter: keeps away and spits slow globs straight at you. No warning on the floor: the glob itself is the warning. */
   spitter: { hp: 30, speed: 2.7, r: 0.42, cost: 2, dmg: 9, warn: 0.65, rest: 2.2, ai: "spit" },
   /** The Haunt: comes out of the dark now and then. Very hard to kill, and it hits like a boss. */
-  haunt: { hp: 1400, speed: 4.0, r: 0.9, cost: 0, dmg: 30, warn: 0, rest: 1.1, touch: true },
+  haunt: { hp: 1400, speed: 4.0, r: 0.9, cost: 0, dmg: 45, warn: 0, rest: 1.1, touch: true },
   // The bomber: a fast runner that blows itself up beside you (BOMBER).
   bomber: { hp: 22, speed: 5.4, r: 0.4, cost: 1.5, dmg: 16, warn: 0.7, rest: 1, ai: "bomb" },
+  // The Giant of the colosseum (GIANT): met only by paying at its shrine.
+  giant: { hp: 1500, speed: 3.3, r: 1.2, cost: 0, dmg: 12, warn: 0.8, rest: 1, touch: true, boss: true },
   // The Voidnapper. It never strikes: it seizes one player and carries them off (HAP.napper, stepNapper).
   napper: { hp: 260, speed: 5.4, r: 0.8, cost: 0, dmg: 0, warn: 0, rest: 1 },
   /** Boss body, Stalker: quick, leaps on players and throws fans of bolts and orbs. On any level. */
@@ -740,6 +749,8 @@ const BOSS = {
     archdemon: ["charge", "sweep", "slam", "circles", "pools"],
     pyrelord: ["pools", "circles", "slam", "charge", "sweep"],
     stalker: ["leap", "volley", "orbs", "sweep", "summon"],
+    // Nothing that needs the floor's map: the colosseum is not on it.
+    giant: ["slam", "leap", "charge", "sweep", "circles", "volley"],
   } as Record<string, BossPart[]>,
   names: {
     ogre: [["Grumblegut", "Mossback", "Old Thunderbelly", "Bonecruncher"], ["the Ogre King", "the Unwashed", "of the Keep"]],
@@ -749,6 +760,7 @@ const BOSS = {
     lich: [["Archivist Null", "Mistress Hollowbone", "The Pale Abbot", "Candlewick"], ["the Lich", "of the Last Page", "the Unforgetting"]],
     archdemon: [["Cindermaw", "Lord Scorch", "Ashhorn", "The Furnace Prince"], ["the Archdemon", "of the Ember Crown", "the Unquenched"]],
     stalker: [["Quickfang", "The Grey Pounce", "Needle", "Longshadow"], ["the Stalker", "of the High Rafters", "the Unseen"]],
+    giant: [["Gorm", "Old Hildebrand", "Urzak", "Big Maudlin"], ["the Giant", "the Mountain", "of the Sands"]],
     pyrelord: [["Mother Emberwick", "Kindlefinger", "The Coal Oracle", "Sootveil"], ["the Pyrelord", "of the Thousand Candles", "the Smiling"]],
   } as Record<string, string[][]>,
   /** Seconds between attacks in phases 1, 2 and 3. */
@@ -908,6 +920,8 @@ export interface Player {
   flameTick?: number; flameSince?: number;
   /** Wears a Spell Charm, and which of its five ways is chosen. */
   charm?: boolean; charmPick?: string;
+  /** Giant's Hearts eaten this run, and the floor the last one was eaten on (one a floor). */
+  hearts?: number; heartFloor?: number;
   /** The charm's clocks: a Fire Spirit, a Pilgrim's Path, a Mending Staff, a Titan's Blessing, drawing a Focus Shot. */
   spiritUntil?: number; trailNext?: number; pilgrimUntil?: number; orbsUntil?: number; titanUntil?: number; drawUntil?: number; danceNext?: number; danceA?: number;
   /** The void weapon may open its next singularity at this time. */
@@ -1205,7 +1219,7 @@ export type PackKind = (typeof PACK_KIND.kinds)[number];
  */
 export const BOSS_SHOTS = {
   every: [7, 5.5, 4.5], dmg: 8,
-  kind: { ogre: "boulders", warlord: "fan", hexer: "spiral", gravelord: "cross", lich: "seekers", archdemon: "twinfan", pyrelord: "ring", stalker: "daggers" } as Partial<Record<EnemyType, string>>,
+  kind: { ogre: "boulders", warlord: "fan", hexer: "spiral", gravelord: "cross", lich: "seekers", archdemon: "twinfan", pyrelord: "ring", stalker: "daggers", giant: "rocks" } as Partial<Record<EnemyType, string>>,
   hell: { secs: 10, arms: 5, beat: 0.25, turn: 0.29, ring: 12, ringEvery: 1.4, dmg: 7 },
   quake: { every: 30, first: 3 },
 };
@@ -1252,9 +1266,9 @@ export interface Save {
   /** The Voidnapper has already come in this run. */
   napped?: boolean;
   /** The Summoner has been paid in this run. */
-  conjDone?: boolean;
+  conjDone?: boolean; giantPaid?: boolean; giantDone?: boolean;
   quest?: QuestView | null; questChosen?: boolean; run?: QuestRun; escort?: World["escort"];
-  players: { charm?: boolean; charmPick?: string; rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
+  players: { hearts?: number; heartFloor?: number; charm?: boolean; charmPick?: string; rerolls?: number; spent?: number; ranks?: Ranks; forks?: Forked; wares?: { item: Item; price: number; paid: number; sold: boolean }[]; svc?: Partial<Record<ServiceId, number>>; pick?: boolean; ore?: number; wells?: string[]; forges?: Forges; faith?: boolean; fell?: boolean; bag?: Item[]; boons?: [StatId, number][]; keys?: number; orbs?: number; heraldKeys?: number; gotSecret?: boolean; gotHidden?: boolean; bless?: { id: BlessId; left: number }[]; ups?: Partial<Record<UpId, number>>; id: string; name: string; cls: ClassId; gear?: Partial<Record<Slot, Item>>; sigils?: string[]; pending?: Pending[]; sawLegend?: boolean; cursed?: boolean; shrineUsed?: boolean; hp: number; potions: number; manaPots: number; feather: boolean; gold: number; state: PlayerState; soloRevive: boolean; selfRevive: boolean; ressLevel: number; gotChest: boolean; gotBossChest: boolean; stats: Player["stats"] }[];
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
@@ -1446,7 +1460,7 @@ export class World {
   }
   private fastOf(p: Player) { return (this.time < (p.spiritUntil ?? 0) ? CHARM.spirit.haste : 1) * (this.knack(p, "monk") ? KNACK.monk.haste : 1) * (this.time < p.tonicUntil ? AID.tonic.haste : 1) * (1 + p.st.haste / 100) * (this.time < p.fastUntil ? POWER.potion.fast : 1) * (this.time < p.avengeUntil ? POWER.avenge.mult : 1) * (this.time < p.slowUntil ? p.slowBy : 1) * (this.time < p.stunUntil || this.time < p.rootUntil ? 0 : 1); }
   private speedOf(p: Player) { return CLASSES[p.cls].speed * this.fastOf(p) * (p.state === "downed" ? DOWN.crawl : 1); }
-  private manaOf(p: Player) { return CLASSES[p.cls].mana + p.st.mana; }
+  private manaOf(p: Player) { return Math.round((CLASSES[p.cls].mana + p.st.mana) * (1 + GIANT.heart * (p.hearts ?? 0))); }
   /** Multipliers from gear and Lesser Blessings on basic attacks, on abilities, and on reach. */
   private B(p: Player) { return 1 + p.st.basic / 100; }
   private A(p: Player) { return (1 + p.st.ability / 100) * (this.time < (p.empowerUntil ?? 0) ? POWER.attunedStaff : 1); }
@@ -1485,7 +1499,7 @@ export class World {
     for (const k of Object.keys(p.charges) as AbilityId[]) if (this.maxCharges(p, k) < 2) delete p.charges[k];
     st.ease = Math.min(EASE_CAP, st.ease);
     p.st = st;
-    const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100) * (this.time < (p.titanUntil ?? 0) ? CHARM.titan.times : 1));
+    const max = Math.round(CLASSES[p.cls].hp * (1 + st.hp / 100) * (1 + GIANT.heart * (p.hearts ?? 0)) * (this.time < (p.titanUntil ?? 0) ? CHARM.titan.times : 1));
     if (max > p.maxHp && p.state === "alive") p.hp += max - p.maxHp;
     p.maxHp = max;
     p.hp = Math.min(p.hp, max);
@@ -2004,6 +2018,7 @@ export class World {
     if (p && item.startsWith("shrine:")) return this.shrine(p, item.slice(7));
     if (p && item === "spin") return this.spin(p);
     if (p && item === "conjure") return this.conjure(id);
+    if (p && item === "giant") return this.tribute(id);
     if (p && item.startsWith("mystic:")) {
       // The Mystic: wider, quicker or longer abilities, dearer each time.
       const at = this.floor.open?.mystic, up = item.slice(7) as UpId;
@@ -3451,6 +3466,7 @@ export class World {
       this.booming = false;
       this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: 2.5, c: 4 });
     }
+    if (e.type === "giant") this.giantFell(e);
     if (e.boss) {
       // The boss's helpers fall with it.
       for (const o of [...this.enemies]) if (o.room === e.room) this.killEnemy(o, null);
@@ -4381,11 +4397,11 @@ export class World {
   private chooseTarget(e: Enemy): Player | null {
     if (e.taunt && this.time < e.tauntUntil) {
       const t = this.players.get(e.taunt);
-      if (t && this.inPlay(t)) return t;
+      if (t && this.inPlay(t) && inArena(t.x) === inArena(e.x)) return t;
     }
     const cur = e.target ? this.players.get(e.target) : null;
-    if (cur && this.inPlay(cur) && this.time < e.retarget) return cur;
-    const options = [...this.players.values()].filter((p) => this.inPlay(p) && (!this.open || e.boss || e.haunt || Math.hypot(p.x - e.x, p.y - e.y) <= OPEN.chase));
+    if (cur && this.inPlay(cur) && inArena(cur.x) === inArena(e.x) && this.time < e.retarget) return cur;
+    const options = [...this.players.values()].filter((p) => this.inPlay(p) && inArena(p.x) === inArena(e.x) && (!this.open || e.boss || e.haunt || Math.hypot(p.x - e.x, p.y - e.y) <= OPEN.chase));
     if (!options.length) return null;
     const weights = options.map((p) => {
       const near = Math.hypot(p.x - e.x, p.y - e.y) < 4 ? 2 : 1;
@@ -4828,7 +4844,7 @@ export class World {
     const b = e.boss!, S = BOSS_SHOTS, dmg = this.scaleDmg(S.dmg);
     const here = [...this.players.values()].filter((p) => this.inPlay(p));
     // The second level's boss: from its second phase, the tower quakes.
-    if (this.level === 2 && b.phase >= 2 && this.time >= (b.quakeAt ?? (b.quakeAt = this.time + S.quake.first))) { b.quakeAt = this.time + S.quake.every; this.quake(); }
+    if (this.level === 2 && e.type !== "giant" && b.phase >= 2 && this.time >= (b.quakeAt ?? (b.quakeAt = this.time + S.quake.first))) { b.quakeAt = this.time + S.quake.every; this.quake(); }
     // The last boss: on reaching its last phase, ten seconds of shots from every side.
     if (this.floorNo === this.lastFloor && b.phase >= 3 && !b.hellDone) { b.hellDone = true; b.hellUntil = this.time + S.hell.secs; b.hellNext = this.time + 0.6; b.hellRing = this.time + 1; b.hellA = this.rng() * 6.283; this.events.push({ k: "mech", m: "storm" }); }
     if (this.time < (b.hellUntil ?? 0)) {
@@ -4850,6 +4866,7 @@ export class World {
     else if (kind === "cross") { ring(4, "shard", aim); later(0.5, () => ring(4, "shard", aim + Math.PI / 4)); later(1, () => ring(4, "shard", aim)); }
     else if (kind === "seekers") for (const p of here) fan(at(p), 3, 0.5, "orb");
     else if (kind === "twinfan") { fan(aim, 7, 0.2, "bolt"); later(0.6, () => fan(aim, 6, 0.2, "bolt")); }
+    else if (kind === "rocks") { ring(10, "glob", this.rng() * 6.283); later(0.6, () => fan(aim, 3, 0.28, "glob")); }
     else if (kind === "ring") { ring(14, "bolt", this.rng() * 6.283); later(0.7, () => ring(14, "bolt", this.rng() * 6.283)); }
     else for (const p of here) for (let i = 0; i < 3; i++) later(i * 0.18, () => this.launchBolt(e, e.x, e.y, at(p), "shard", dmg));
     this.events.push({ k: "mech", m: "shots" });
@@ -5122,6 +5139,7 @@ export class World {
     const lucky = rng32(mix(this.seed, 6161, this.floorNo))();
     this.secret = lucky < (f.bossChest ? SECRET_CHANCE.boss[this.level - 1] ?? 0.7 : f.chest ? SECRET_CHANCE.room : 0) ? this.secretSpot() : null;
     this.heraldOn = false;
+    this.giantState = 0; this.giantPaid = false; this.giantHearts = [];
     this.drops = [];
     this.offers = f.shrine ? shrineOffers(rng32(mix(this.seed, 5151, this.floorNo)), this.floorNo) : [];
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
@@ -5167,7 +5185,7 @@ export class World {
     this.liftFound = false; this.vaultDone = false;
     this.startHappenings();
     this.event = f.open.event ? { ...f.open.event, state: 0, wave: 0, held: 0, next: 0, hp: OPEN.event.crystalHp, burnAt: 0 } : null;
-    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.merchant ? { ...f.open.merchant, room: 0 } : null, f.open.mystic ? { ...f.open.mystic, room: 0 } : null, f.open.conjurer ? { ...f.open.conjurer, room: 0 } : null, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
+    const quiet = [f.shop, f.shrine, f.slots, f.quest, f.open.merchant ? { ...f.open.merchant, room: 0 } : null, f.open.mystic ? { ...f.open.mystic, room: 0 } : null, f.open.conjurer ? { ...f.open.conjurer, room: 0 } : null, f.open.giant ? { ...f.open.giant, room: 0 } : null, ...f.open.wells.map((w) => ({ ...w, room: 0 })), ...f.open.jumps.filter((j): j is { x: number; y: number } => !!j).map((j) => ({ ...j, room: 0 })), f.open.event ? { ...f.open.event, room: 0 } : null, ...(kind === "seals" ? f.open.goals : [])].filter((o): o is { x: number; y: number; room: number } => !!o);
     const fits = (x: number, y: number) => steps[x + y * MAP_W] >= OPEN.fromStart && f.region[x + y * MAP_W] === 0 && Math.hypot(x + 0.5 - f.open!.gate.x, y + 0.5 - f.open!.gate.y) >= 10
       && quiet.every((q) => Math.hypot(q.x - x - 0.5, q.y - y - 0.5) >= OPEN.clearOf) && this.packs.every((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) >= OPEN.apartBy[f.open!.theme]);
     const add = (x: number, y: number) => this.packs.push({ id: this.packs.length, x: x + 0.5, y: y + 0.5, met: false });
@@ -5273,6 +5291,7 @@ export class World {
     else if (cmd === "charm" && p) { p.charm = true; }
     else if (cmd === "sorcerer" && p) { for (const o of this.players.values()) o.gold += SUMMONER.gold; const f0 = this.floor.open; if (f0) { f0.conjurer = { x: p.x + 2, y: p.y }; this.conjDone = false; this.conjure(id); } }
     else if (cmd === "void" && p) { this.toVoid(p); }
+    else if (cmd === "giant" && p) { const f0 = this.floor.open; if (f0) { f0.giant ??= { x: p.x + 2, y: p.y }; this.giantPaid = true; this.teleport(p, f0.giant.x, f0.giant.y + 1); this.tribute(id); } }
     else if (cmd === "pick") { p.pick = true; p.ore += 3; }
     else if (cmd === "warden") { const w = this.hap.warden; if (w) this.teleport(p, w.x + 6, w.y); else say("No guardian on this floor."); }
     else if (cmd === "spawn") {
@@ -5287,7 +5306,7 @@ export class World {
 
   /** Put every player beside a place on an open floor. Used only by the developer's test start. */
   devGo(where: string) {
-    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "merchant" ? f.open?.merchant : where === "mystic" ? f.open?.mystic : where === "summoner" ? f.open?.conjurer : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
+    const f = this.floor, o = where === "gate" ? f.open?.gate : where === "goal" ? f.open?.goals[0] : where === "shop" ? f.shop : where === "shrine" ? f.shrine : where === "slots" ? f.slots : where === "vault" ? f.open?.vault : where === "event" ? f.open?.event : where === "pool" ? f.open?.wells[0] : where === "vein" ? f.open?.veins[0] : where === "merchant" ? f.open?.merchant : where === "mystic" ? f.open?.mystic : where === "summoner" ? f.open?.conjurer : where === "giant" ? f.open?.giant : where === "acid" ? f.open?.pools[0] : where === "jump" ? f.open?.jumps.find((j) => !!j) : where === "quest" ? f.quest : null;
     if (!o) return;
     for (const [dx, dy] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) if (!touches(f, this.shut, o.x + dx, o.y + dy, 0.6)) { for (const p of this.players.values()) this.teleport(p, o.x + dx, o.y + dy); return; }
   }
@@ -5509,6 +5528,90 @@ export class World {
     if (p && p.state === "alive") p.drawUntil = on ? this.time + CHARM.dance.most : 0;
   }
   /** Whether the Summoner has been paid in this run. He comes once. */
+  /** The Giant's Shrine on this floor: 0 waiting for its tribute, 1 the fight is on, 2 the Giant is dead and the portal is open. */
+  giantState: 0 | 1 | 2 = 0;
+  /** Paid for on this floor already (a run picked up again after the fight had started goes in free). */
+  giantPaid = false;
+  /** Hearts lying in the colosseum. */
+  giantHearts: { id: number; x: number; y: number }[] = [];
+  /** Where the Giant's Shrine stands on this floor, if it has one. */
+  private get giantShrine() { return this.floor.open?.giant ?? null; }
+  /** What browsers need to draw the shrine, the hearts and the portal. */
+  private giantEvent() { return { k: "hap", t: "giant", s: this.giantState, paid: this.giantPaid ? 1 : 0, hearts: this.giantHearts.map((h) => [h.id, round2(h.x), round2(h.y)]) }; }
+  /**
+   * F at the Giant's Shrine or at the portal. At the shrine: pay the tribute (GIANT.gold from every player, shared as
+   * evenly as the purses allow) and the whole party is taken to the colosseum; once the fight is on, it takes a
+   * latecomer in, and after it only someone whose heart still lies on the sand. At the portal, once the Giant is dead: back to the shrine.
+   */
+  tribute(id: string) {
+    const p = this.players.get(id), at = this.giantShrine;
+    if (!p || p.state !== "alive" || !at) return;
+    const n = [...this.players.keys()].indexOf(id);
+    if (inArena(p.x)) {
+      if (this.giantState !== 2 || Math.hypot(p.x - ARENA.x, p.y - ARENA.y) > GIANT.portal) return;
+      const a = (n * Math.PI) / 2;
+      let x = at.x + Math.cos(a) * 1.3, y = at.y + 0.6 + Math.sin(a) * 1.3;
+      if (touches(this.floor, this.shut, x, y, 0.4)) { x = at.x; y = at.y + 1; }
+      if (touches(this.floor, this.shut, x, y, 0.3)) { x = at.x; y = at.y; }
+      this.stopChannel(p);
+      this.teleport(p, x, y); p.invulnUntil = this.time + 2.5;
+      this.events.push({ k: "hap", t: "back", id: p.id, x: round2(x), y: round2(y) });
+      return;
+    }
+    if (Math.hypot(p.x - at.x, p.y - at.y) > GIANT.reach) return;
+    const into = (o: Player, i: number) => { this.stopChannel(o); this.teleport(o, ARENA.x + (i - (this.players.size - 1) / 2) * 1.6, ARENA.y + ARENA.r - 3); };
+    // The fight is on, or won: whoever was left behind may follow.
+    if (this.giantState === 1 || (this.giantState === 2 && this.giantHearts.length && p.heartFloor !== this.floorNo)) return void into(p, n);
+    if (this.giantState !== 0) return;
+    if (this.locked.size) return;
+    const party = [...this.players.values()].filter((o) => o.conn), price = GIANT.gold * party.length;
+    if (!this.giantPaid) {
+      if (party.reduce((sum, o) => sum + o.gold, 0) < price) return void this.tell(id, { k: "shop", ok: 0, text: `The party needs ${price} gold between you.` });
+      let owed = price;
+      [...party].sort((a, b) => a.gold - b.gold).forEach((o, i) => { const share = Math.min(o.gold, Math.ceil(owed / (party.length - i))); o.gold -= share; owed -= share; });
+    }
+    this.giantPaid = true; this.giantState = 1; this.giantHearts = [];
+    // Everyone goes, the fallen too: nobody is left where no one can reach them.
+    [...this.players.values()].forEach((o, i) => { if (o.state !== "void" && o.conn) into(o, i); });
+    const e = this.spawnEnemy("giant", ARENA.x, ARENA.y - 4, ARENA.room);
+    e.idle = false; e.boss!.next = this.time + 3;
+    this.events.push(this.giantEvent());
+    this.dirty = true;
+  }
+  /** The Giant is dead: a heart for every player in the run, and the way back opens in the middle of the sand. */
+  private giantFell(e: Enemy) {
+    this.giantState = 2;
+    const n = [...this.players.values()].filter((p) => p.state !== "ghost").length || 1;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI + 0.6;
+      let x = e.x + Math.cos(a) * 1.8, y = e.y + Math.sin(a) * 1.8;
+      // Never in the wall, never on the portal.
+      const d = Math.hypot(x - ARENA.x, y - ARENA.y), most = ARENA.r - 1.5, least = GIANT.portal + 1.2;
+      if (d > most) { x = ARENA.x + ((x - ARENA.x) * most) / d; y = ARENA.y + ((y - ARENA.y) * most) / d; }
+      else if (d < least) { const b = d < 0.01 ? a : Math.atan2(y - ARENA.y, x - ARENA.x); x = ARENA.x + Math.cos(b) * least; y = ARENA.y + Math.sin(b) * least; }
+      this.giantHearts.push({ id: this.nextId++, x, y });
+    }
+    this.events.push(this.giantEvent());
+    this.dirty = true;
+  }
+  /** Walk over a Giant's Heart to eat it: one for each player on a floor. */
+  private stepGiant() {
+    if (this.giantState !== 2 || !this.giantHearts.length) return;
+    for (const p of this.players.values()) {
+      if (!this.inPlay(p) || !inArena(p.x) || p.heartFloor === this.floorNo) continue;
+      const h = this.giantHearts.find((o) => Math.hypot(o.x - p.x, o.y - p.y) <= GIANT.take);
+      if (!h) continue;
+      this.giantHearts.splice(this.giantHearts.indexOf(h), 1);
+      const mana = this.manaOf(p);
+      p.hearts = (p.hearts ?? 0) + 1; p.heartFloor = this.floorNo;
+      this.recalc(p);
+      // The new mana comes full, as the new health does.
+      p.mana = Math.min(this.manaOf(p), p.mana + this.manaOf(p) - mana);
+      this.events.push({ k: "hap", t: "heart", id: p.id, n: p.hearts, x: round2(p.x), y: round2(p.y) }, this.giantEvent());
+      this.tell(p.id, { k: "loot", text: "Giant's Heart: +50% max health and mana" });
+      this.dirty = true;
+    }
+  }
   conjDone = false;
   /** Whether the Summoner stands on this floor, still waiting to be paid. */
   private get summoner() { return !this.conjDone && this.floor.open?.conjurer ? this.floor.open.conjurer : null; }
@@ -5645,7 +5748,9 @@ export class World {
   private stepHappenings() {
     const f = this.floor, H = this.hap;
     if (!f.open) return;
-    this.stepSpirits(); this.stepSorcerer();
+    this.stepSpirits(); this.stepSorcerer(); this.stepGiant();
+    // While anyone is in the colosseum, the floor holds its breath: no quake, Haunt or Voidnapper.
+    if ([...this.players.values()].some((p) => p.conn && inArena(p.x))) return;
     // The guardian: put down when the party comes near its place, gone when its time is up.
     if (H.warden && !H.wardenGone) {
       if (this.time - this.floorT0 >= HAP.guardian.secs) {
@@ -5773,6 +5878,7 @@ export class World {
     const no = (text: string) => void this.tell(id, { k: "shop", ok: 0, text });
     if (!this.liftFound) return no("Find the way out first.");
     if (this.locked.size) return no("Not during a boss fight.");
+    if (inArena(p.x)) return no("Not from here.");
     if (this.enemies.some((e) => !e.idle && !e.asleep && !this.isProp(e) && Math.hypot(e.x - p.x, e.y - p.y) <= OPEN.chase)) return no("Not while enemies are after you.");
     const n = [...this.players.keys()].indexOf(id), a = (n * Math.PI) / 2;
     let x = open.gate.x + Math.cos(a) * 1.2, y = open.gate.y + Math.sin(a) * 1.2;
@@ -5792,7 +5898,7 @@ export class World {
   full() {
     const boss = this.enemies.find((e) => e.boss);
     return {
-      t: "floor", conj: this.summoner ? 1 : 0, revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? [round2(this.hap.warden.x), round2(this.hap.warden.y), HAP.guardian.secs] : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
+      t: "floor", giant: this.giantEvent(), conj: this.summoner ? 1 : 0, revive: this.reviveCost, quest: (this.chooseQuest(), this.quest), run: this.run, par: parFor(this.floor), fl0: this.floorMs0, lastPar: this.lastPar, seed: this.seed, no: this.floorNo, last: this.lastFloor, warden: this.hap.warden && !this.hap.wardenGone ? [round2(this.hap.warden.x), round2(this.hap.warden.y), HAP.guardian.secs] : undefined, veins: this.veinsDone, dev: this.devUsed ? 1 : undefined, dark: this.dark ? 1 : undefined, tier: this.tier, vd: this.vaultDone ? 1 : 0, event: this.eventEvent(), goal: this.goalEvent(), lf: this.liftFound ? 1 : 0, open: this.open ? 1 : undefined, lvl: this.level, ms0: this.ms0, rooms: this.roomState, rewards: this.rewards, mods: this.mods,
       chests: this.chests.map((c) => ({ id: c.id, x: c.x, y: c.y, kd: c.kind })),
       fights: [...this.modState].map(([room, st]) => this.modEvent(room, st)),
       offers: this.offers, xp: this.xpEvent(), secret: this.secret, herald: this.heraldOn ? 1 : 0, drops: this.drops.map((d) => this.dropEvent(d)),
@@ -5865,11 +5971,11 @@ export class World {
     return {
       open: this.open || undefined, packsMet: this.open ? this.packs.filter((p) => p.met).map((p) => p.id) : undefined,
       goalDone: this.goal ? this.goal.spots.flatMap((g, i) => (g.state === 2 ? [i] : [])) : undefined, liftFound: this.liftFound || undefined, vaultDone: this.vaultDone || undefined, eventDone: this.event?.state === 2 || undefined,
-      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, napped: this.napped, conjDone: this.conjDone, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
+      seed: this.seed, floor: this.floorNo, ms0: this.ms0, pars: this.pars, napped: this.napped, conjDone: this.conjDone, giantPaid: this.giantPaid || undefined, giantDone: this.giantState === 2 || undefined, quest: this.quest, questChosen: this.questChosen, run: this.run, escort: this.escort, level: this.partyLevel, xp: this.xp, heraldOn: this.heraldOn, heralds: this.heralds, drops: this.drops,
       cleared: this.roomState.flatMap((s, i) => (s === 2 ? [i] : [])),
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, cls: p.cls, gear: p.gear, sigils: p.sigils, pending: p.pending, sawLegend: p.sawLegend, hp: p.hp, potions: p.potions, manaPots: p.manaPots, feather: p.feather, gold: p.gold, state: p.state,
-        charm: p.charm, charmPick: p.charmPick, soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, rerolls: p.rerolls, spent: p.spent, ranks: p.ranks, forks: p.forks, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
+        charm: p.charm, charmPick: p.charmPick, hearts: p.hearts, heartFloor: p.heartFloor, soloRevive: p.soloRevive, selfRevive: p.selfRevive, ressLevel: p.ressLevel, gotChest: p.gotChest, gotBossChest: p.gotBossChest, gotHidden: p.gotHidden, faith: p.faith, fell: p.fell, bag: p.bag, boons: p.boons, cursed: p.cursed, shrineUsed: p.shrineUsed, bless: p.bless, ups: p.ups, forges: p.forges, wells: p.wells, pick: p.pick, ore: p.ore, svc: p.svc, wares: p.wares, rerolls: p.rerolls, spent: p.spent, ranks: p.ranks, forks: p.forks, keys: p.keys, orbs: p.orbs, heraldKeys: p.heraldKeys, gotSecret: p.gotSecret, stats: p.stats,
       })),
     };
   }
@@ -5887,13 +5993,14 @@ export class World {
     if (w.event && s.eventDone) w.event.state = 2;
     for (const p of w.packs) if (p.vault && w.vaultDone) p.met = true;
     w.partyLevel = s.level ?? 1; w.xp = s.xp ?? 0;
-    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0; w.napped = !!s.napped; w.conjDone = !!s.conjDone;
+    w.heralds = s.heralds ?? 0; w.drops = s.drops ?? []; w.pars = s.pars ?? 0; w.napped = !!s.napped; w.conjDone = !!s.conjDone; w.giantPaid = !!s.giantPaid; if (s.giantDone) w.giantState = 2;
     w.run = { ...noQuestRun(), ...(s.run ?? {}) }; w.quest = s.quest ?? null; w.questChosen = !!s.questChosen; w.escort = s.escort ? { ...s.escort, room: -1 } : null;
     for (const d of w.drops) w.nextId = Math.max(w.nextId, d.id + 1);
     if (s.heraldOn) { w.heraldOn = true; w.secret ??= w.secretSpot(); }
     for (const sp of s.players) {
       const p = w.addPlayer(sp.id, sp.name, sp.cls, sp.state === "ghost");
       p.gear = sp.gear ?? {}; p.sigils = sp.sigils ?? []; p.pending = sp.pending ?? []; p.sawLegend = !!sp.sawLegend;
+      p.hearts = sp.hearts ?? 0; p.heartFloor = sp.heartFloor;
       p.charm = !!sp.charm; p.charmPick = sp.charmPick && sp.charmPick in CHARMS[p.cls].picks ? sp.charmPick : undefined; p.bless = sp.bless ?? []; p.ups = { area: 0, cd: 0, dur: 0, ...sp.ups }; p.forges = { ...(sp.forges ?? {}) }; p.wells = sp.wells ?? []; p.pick = !!sp.pick; p.ore = sp.ore ?? 0; p.svc = { ...(sp.svc ?? {}) }; p.wares = sp.wares ?? []; p.rerolls = sp.rerolls ?? 0; p.spent = sp.spent ?? 0; p.ranks = { ...(sp.ranks ?? {}) }; p.forks = { ...(sp.forks ?? {}) };
       p.keys = sp.keys ?? 0; p.orbs = sp.orbs ?? 0; p.heraldKeys = sp.heraldKeys ?? 0; p.gotSecret = !!sp.gotSecret; p.gotHidden = !!sp.gotHidden; p.faith = !!sp.faith; p.fell = !!sp.fell; p.bag = sp.bag ?? []; p.boons = sp.boons ?? [];
       w.recalc(p);

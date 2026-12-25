@@ -106,6 +106,8 @@ export interface Floor {
     merchant: { x: number; y: number } | null;
     /** Where the Summoner waits, on the one floor of a run that has him (floor 1 or 3). The fight decides whether he is still there. */
     conjurer?: { x: number; y: number } | null;
+    /** The Giant's Shrine, on the second floor of each level of the tower: a tribute there takes the party to the colosseum. */
+    giant?: { x: number; y: number } | null;
     /** The Mystic, on every floor: sells wider, quicker and longer abilities for gold. Absent on floors saved before there was one. */
     mystic?: { x: number; y: number } | null;
     /** Pools of acid (caves, labyrinth) or lava (palace) lying about on some floors: standing in one hurts. */
@@ -403,6 +405,7 @@ function tryFloor(seed: number, no: number, attempt: number, acceptAny: boolean)
 
 /** Can nothing stand at this point? Walls, pillars, and the doorways of rooms whose doors are shut. */
 export function blocked(f: Floor, locked: ReadonlySet<number>, x: number, y: number): boolean {
+  if (inArena(x)) return Math.hypot(x - ARENA.x, y - ARENA.y) > ARENA.r;
   const tx = Math.floor(x), ty = Math.floor(y);
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
   const i = tx + ty * MAP_W;
@@ -410,6 +413,15 @@ export function blocked(f: Floor, locked: ReadonlySet<number>, x: number, y: num
   const d = f.door[i];
   return d >= 0 && locked.has(d);
 }
+
+/**
+ * The Giant's colosseum: a round floor of sand far off the map, walled all round. It is not part of any floor's map:
+ * anything standing past `from` on the x axis is in it, and its wall is the circle of radius `r` about (x, y).
+ * `room`: the room number its enemies carry, so nothing done to "the room" there touches the floor itself.
+ */
+export const ARENA = { x: 2000, y: 2000, r: 11, from: 1900, room: 9999 };
+/** Is this x in the colosseum and not on the floor's map? */
+export const inArena = (x: number) => x >= ARENA.from;
 
 /** Does a circle of radius r at this point touch anything it cannot pass? */
 export function touches(f: Floor, locked: ReadonlySet<number>, x: number, y: number, r: number): boolean {

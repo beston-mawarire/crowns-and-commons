@@ -450,3 +450,21 @@ the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
 - **Bombers** (`BOMBER`, `ENEMIES.bomber`): red, faster than every other ordinary enemy, run in, swell for 0.7 s and
   blow up in a 2.3 m circle. Killed first, they only pop. They come with the other extra enemies on every level.
 - Dev command `bosshp <share>` sets the boss's health.
+
+## As built, 25 December 2026: the Giant's Shrine, the colosseum, Giant's Hearts
+
+- **Where.** The second floor of each level (floors 2, 5, 8) has a Giant's Shrine (`Floor.open.giant`, placed last with
+  its own dice so nothing else on the map moves). Marked with a heart on the map once seen.
+- **Tribute.** F at the shrine: 50 gold for every player (`GIANT.gold`), shared out as with the Summoner. The whole
+  party, the fallen too, is taken to the colosseum. Optional: the lift does not need it.
+- **The colosseum** is not on the floor's map: a walled circle of sand far off it (`ARENA` in `floor.ts`; `blocked`
+  knows its wall). Nothing on the floor chases anyone there, and no quake, Haunt or Voidnapper starts while anyone is in it.
+  Teleport-to-lift does not work from it.
+- **The Giant** (`ENEMIES.giant`) is a boss with its own name, three phases, mechanics and a ranged attack (a ring of
+  rocks, then three at you). It never uses attacks that need the map (pools, summons).
+- **Won.** A Giant's Heart for every player lies on the sand; walking over one eats it: +50% max health and mana for
+  the rest of the run (`GIANT.heart`, adds up across floors, one a floor each). A portal opens in the middle: F takes
+  you back to the shrine. Someone who left their heart behind can go back for it from the shrine.
+- A run picked up again after a server restart mid-fight goes in again free (`giantPaid`).
+- The Haunt's hit is 45 (was 30). The Voidnapper is drawn almost black.
+- Dev: start option `at: "giant"`, command `giant` (skips the payment).
