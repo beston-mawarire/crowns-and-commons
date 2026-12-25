@@ -498,3 +498,22 @@ the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
   320 kbps to VBR quality 6 (26 MB down to 8 MB).
 - **Boss warnings.** A boss's own attacks (`b` on the telegraph event) are red on level 1, pink on level 2, dark
   purple on level 3 (`BOSS_TONE`). Shared, spread-out and rock warnings keep their own colours.
+
+## As built, 25 December 2026 (4): the Collector, transmigration and the islands; furniture; ability effects
+
+- **Wandering Collector.** In 65% of runs he is on floor 1 or 2 (`collectorFloor`), in a 7 by 5 room of his own cut
+  into rock beside the map with a three-wide passage (`carveCollector`, `COLLECTOR_ROOM`). A Transmigrate Scroll costs
+  80 gold and each player needs their own (`COLLECTOR`, `Player.scroll`).
+- **The question.** When the first level's boss dies and every player in the run holds a scroll, all are asked
+  (`World.rite`, message `rite`). All yes: scrolls are spent and `World.alt` is set (saved). One no: nothing changes.
+- **Islands.** With `alt`, floors 4 to 6 use the map kind `island`: shaped by the cave maker, water where a cave has
+  rock, never a dark floor, goal "hunt". `openAsFloor(seed, floor, alt)`; the floor message carries `alt`.
+  Painted by `paintIsland` from Pixel_Poem's 24-pixel tiles at their own size: land is read at the middle of each
+  24-pixel cell, so the drawn shore and the walkable edge can differ by up to three quarters of a tile, under the rocks.
+  Trees are drawn among the players and fade when someone stands behind one. Water stops shots as walls do.
+- **Furniture** (`paintDecor`): props from the same pack painted against the upper wall of the tower's own floors,
+  torches on cave and crypt walls, banners in the crypt. Painted, not built: nothing blocks the way.
+- **Ability effects** (`vfx`, strips in `public/tower/vfx/`, CodeManu's pack, CC BY 4.0): Crusader: Avatar, Smite,
+  Aegis, Shield Bash. Monk: Resurrection, Sanctuary, Palm, Mend. Ranger: Focus Shot, Swift Dash, a trap springing.
+  Wizard: Eruption, Fireball, Blink.
+- Dev: start options `alt: 1`, `at: "collector"`; commands `scrolls`, `rite`.

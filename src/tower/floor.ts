@@ -91,7 +91,7 @@ export interface Floor {
    * it. Such a floor has one "room", the whole map, and no doors.
    */
   open?: {
-    theme: "cave" | "maze" | "palace"; areas: { id: number; x: number; y: number; r: number; kind: string }[]; path: number[];
+    theme: "cave" | "maze" | "palace" | "island"; areas: { id: number; x: number; y: number; r: number; kind: string }[]; path: number[];
     /** The three places of the floor's goal (none on a boss floor, where the boss is the goal). */
     goals: { x: number; y: number }[];
     /** Where a player who teleports to the way out arrives: the lift, or the door of the boss's hall. */
@@ -106,6 +106,8 @@ export interface Floor {
     merchant: { x: number; y: number } | null;
     /** Where the Summoner waits, on the one floor of a run that has him (floor 1 or 3). The fight decides whether he is still there. */
     conjurer?: { x: number; y: number } | null;
+    /** The Wandering Collector, on one floor of the first level in some runs, in a small room of his own cut into the rock: where he stands, and the room (in tiles). */
+    collector?: { x: number; y: number; room: { x: number; y: number; w: number; h: number } } | null;
     /** A royal slot machine: its own machine, on some floors, whether or not the floor has an ordinary one. */
     royal?: { x: number; y: number } | null;
     /** The Task Master, on some floors: for gold he sets the party a test in the colosseum (TASK in sim.ts). */

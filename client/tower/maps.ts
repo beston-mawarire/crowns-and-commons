@@ -6,6 +6,7 @@ import { makeOpenMap, mapHash, MAP_RULES, THEMES, type OpenMap, type Theme } fro
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
 /** Colours for each kind of map: floor, a second floor shade, the top of a wall, the face of a wall, and the road (the shortest route). */
 const LOOK: Record<Theme, { name: string; level: string; floor: string; alt: string; top: string; face: string; road: string }> = {
+  island: { name: "Islands", level: "Level 2, transmigrated", floor: "#2f6b2f", alt: "#357a35", top: "#3f8fc0", face: "#6b6470", road: "#a8743c" },
   cave: { name: "Caves", level: "Level 1, the Goblin Keep", floor: "#8a7658", alt: "#806c50", top: "#2e2622", face: "#54463a", road: "#c9b27a" },
   maze: { name: "Labyrinth", level: "Level 2, the Restless Crypt", floor: "#77849a", alt: "#6e7b91", top: "#232a3a", face: "#454f66", road: "#b9c6dc" },
   palace: { name: "Palace halls", level: "Level 3, the Ember Crown", floor: "#a27458", alt: "#986b50", top: "#35202c", face: "#6a3b44", road: "#d9a15c" },

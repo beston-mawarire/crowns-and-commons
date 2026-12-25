@@ -144,6 +144,12 @@ kbd { font: 700 13px "Baloo 2", sans-serif; background: #fffaf0; border: 2px sol
 #bossbar .meter span { background: #b0306a; transition: width 0.15s; }
 #shop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; width: min(92vw, 460px); cursor: default; }
 #shop h2 { font: 900 38px/1 "Grenze Gotisch", serif; margin: 0; color: var(--red); }
+/* The question put to the party after the first boss: transmigrate or not. */
+#rite { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); margin: 0; width: min(92vw, 480px); cursor: default; z-index: 6; text-align: center; }
+#rite h2 { font: 900 36px/1 "Grenze Gotisch", serif; margin: 0 0 6px; color: #1f6f8a; }
+#rite .row { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+#rite .row .btn { min-width: 150px; }
+#rite .said { margin: 8px 0 0; font-weight: 700; color: #2f7a3a; }
 .buy { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; text-align: left; padding: 6px 14px 6px 6px; }
 .buy small { display: block; font-weight: 500; font-size: 14px; line-height: 1.2; }
 .buy em { font-style: normal; font-size: 24px; }

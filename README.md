@@ -94,5 +94,7 @@ The design is in the "Tower Raid: game design" document.
 
 - Tower Raid's art: "16x16 DungeonTileset II" by 0x72 (CC0).
 - Tower Raid's sound effects: "RPG Audio" and "Impact Sounds" by Kenney (CC0).
+- Tower Raid's island tiles and furniture: "Free 24x24 Pixel RPG Tileset" by Pixel_Poem (https://pixel-poem.itch.io/free-rpg-tileset), offered free and royalty free.
+- Tower Raid's animated ability effects: "Free VFX Asset Pack" by CodeManu (https://codemanu.itch.io/vfx-free-pack), CC BY 4.0. The frames were scaled down and thinned to every second one.
 - Tower Raid's music: from Deck Dungeon, "Moonlight" by alkakrab and the Deck Dungeon gameplay theme.
 - Typefaces: Grenze Gotisch and Baloo 2 (SIL Open Font License).

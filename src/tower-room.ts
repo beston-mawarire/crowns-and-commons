@@ -155,6 +155,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "givepot") return w.givePotion(pid, String(m.to), String(m.kind));
       if (m.t === "charm") return w.charmPick(pid, String(m.pick));
       if (m.t === "draw") return w.drawing(pid, !!m.on);
+      if (m.t === "rite") return w.riteVote(pid, !!m.yes);
       if (m.t === "devcmd") return w.dev(pid, String(m.cmd), String(m.arg ?? ""));
       if (m.t === "orb") return w.orb(pid);
       if (m.t === "herald") return w.herald(pid);
@@ -211,7 +212,7 @@ export class TowerRoom extends DurableObject<Env> {
       const dev = (this.env as { DEV_TOOLS?: string }).DEV_TOOLS === "1";
       const firstFloor = dev && m.floor >= 1 && m.floor <= (m.old ? LAST_FLOOR : 9) ? Math.floor(m.floor) : 1;
       // Anyone may name the tower's seed: the same seed builds the same floors, rooms and chests.
-      this.world = new World(m.seed > 0 && m.seed <= 0xffffffff ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0] || 1, firstFloor, Date.now(), !(dev && m.old));
+      this.world = new World(m.seed > 0 && m.seed <= 0xffffffff ? Math.floor(m.seed) : crypto.getRandomValues(new Uint32Array(1))[0] || 1, firstFloor, Date.now(), !(dev && m.old), !!(dev && m.alt));
       // Developer's machine only: every fight room gets one modifier, for looking at it.
       if (dev && typeof m.mod === "string" && m.mod in MOD_NAME) this.world.mods = this.world.floor.rooms.map((r, i) => (r.kind === "combat" && this.world!.rewards[i] !== "champion" ? (m.mod as RoomMod) : ""));
       // Developer's machine only: every fight but a fork's is already won, for walking straight to a shrine or a fork.

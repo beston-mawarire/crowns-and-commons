@@ -4,10 +4,10 @@
 
 import { ARENA, inArena, blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { GIANT, TASK, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { COLLECTOR, GIANT, TASK, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor, isBossFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
-import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
+import { ppProp, vfxSheet, VFX, islandTrees, glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
 import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound, windUp, windFull, levelUp } from "./sound";
 
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as E;
@@ -91,6 +91,36 @@ function nearTasker() {
   const at = taskNow.done ? null : S.floor?.open?.tasker;
   return !!at && !inArena(S.x) && Math.hypot(S.x - at.x, S.y - at.y) < TASK.reach && myRow()?.[6] === 0;
 }
+/** The question after the first boss, as the server last told it: whether it is being asked, who has said yes, and how many must. */
+let riteNow: { on: number; yes: string[]; n: number } = { on: 0, yes: [], n: 0 };
+let riteHtml = "";
+/** Show or hide the question, with what has been answered so far. */
+function renderRite() {
+  const el = $("#rite");
+  el.hidden = !riteNow.on;
+  if (!riteNow.on) { riteHtml = ""; return; }
+  const said = riteNow.yes.includes(S.me);
+  const html = `<h2>Transmigrate?</h2><p class="note">Your scrolls stir. Burn them, and the next level of the tower will be somewhere else: islands under an open sky.</p>` +
+    (said ? `<p class="said">You said yes. Waiting for the others: ${riteNow.yes.length} of ${riteNow.n}.</p>` : `<p class="note">Everyone must agree. ${riteNow.yes.length} of ${riteNow.n} have said yes.</p>`) +
+    `<div class="row">${said ? "" : `<button class="btn" data-v="1">Transmigrate</button>`}<button class="btn" data-v="0">${said ? "Change my mind: stay" : "Stay the course"}</button></div>`;
+  if (html === riteHtml) return;
+  el.innerHTML = riteHtml = html;
+  for (const b of el.querySelectorAll<HTMLElement>("button")) b.onclick = () => { send({ t: "rite", yes: b.dataset.v === "1" }); sfx("page", 0.7); };
+}
+function nearCollector() {
+  const at = S.floor?.open?.collector;
+  return !!at && Math.hypot(S.x - at.x, S.y - at.y) < COLLECTOR.reach && myRow()?.[6] === 0;
+}
+/**
+ * Play one of the pack's animated effects at a place in the world. `size`: how many tiles wide. `ms`: how long it runs
+ * (its frames are spread over that; `loops` runs through them more than once). `turn`: an angle to turn it by.
+ * `lift`: tiles above the ground. Its strip is fetched on first use, so the very first time it may show a moment late.
+ */
+function vfx(name: string, x: number, y: number, size: number, ms: number, o: { turn?: number; lift?: number; loops?: number; delay?: number; soft?: boolean } = {}) {
+  if (!VFX[name]) return;
+  vfxSheet(name);
+  S.fx.push({ kind: "vfx", text: name, x, y: y - (o.lift ?? 0), t0: performance.now() + (o.delay ?? 0), life: ms, r: size, a: o.turn ?? 0, n: o.loops ?? 1, half: o.soft ? 1 : 0 });
+}
 /** The slot machine you stand at, if any: the floor's ordinary one or its royal one. */
 function slotsHere(): { x: number; y: number; royal: boolean } | null {
   const f = S.floor;
@@ -142,6 +172,7 @@ function charmFlare(x: number, y: number, pick: string) {
 /** A fireball's flight: a line of fire from the hand to where it bursts. */
 function fireballFx(x: number, y: number, ang: number, len: number, mine: boolean) {
   const c = Math.cos(ang), s2 = Math.sin(ang), now = performance.now();
+  vfx("fire", x + c * len, y + s2 * len, 4.2, 520, { lift: 0.4 });
   for (let d = 0.6; d < len; d += 0.45) emit(EMBER, x + c * d, y + s2 * d, 2, d % 0.9 < 0.45 ? "#ffc04a" : "#ff7a2e", { speed: 1.2, up: 1.5, life: 0.45, z: 0.5 });
   S.fx.push({ kind: "glow", x: x + c * len, y: y + s2 * len, t0: now, life: 380, r: 3.4, colour: "#ff8a2e", n: 1 });
   emit(SPARK, x + c * len, y + s2 * len, 16, "#ffe9a8", { speed: 8, z: 0.3 });
@@ -209,7 +240,7 @@ interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
 /** The colour a player's Legendary weapon gives their shots and slashes ("" without one). It is the weapon's own glow. */
 const legendTint = (id: string): string => { const st = weaponStyle((S.looks.get(id) ?? "").split("~")[0] ?? ""); return st.rarity >= 3 ? st.glow : ""; };
-interface Fx { kind: "storm" | "skybolt" | "firering" | "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
+interface Fx { kind: "vfx" | "storm" | "skybolt" | "firering" | "sing" | "wings" | "cracks" | "halo" | "spiral" | "toss" | "bash" | "slash" | "num" | "puff" | "ring" | "bolt" | "cone" | "pillar" | "streak" | "sparks" | "arc" | "glow"; pts?: number[][]; x: number; y: number; t0: number; life: number; a?: number; half?: number; r?: number; text?: string; colour?: string; big?: boolean; n?: number }
 interface Drawn { id: string; x: number; y: number; aim: number; row: PRow; mine: boolean }
 
 const S = {
@@ -524,7 +555,8 @@ function onMessage(m: any) {
 
 function loadFloor(m: any) {
   // An open floor of the rebuilt tower is made here from the seed, as the room-by-room floors are.
-  S.floor = m.open ? openAsFloor(m.seed, m.no) : makeFloor(m.seed, m.no);
+  S.floor = m.open ? openAsFloor(m.seed, m.no, !!m.alt) : makeFloor(m.seed, m.no);
+  riteNow = m.rite ? { on: m.rite.on, yes: m.rite.yes ?? [], n: m.rite.n } : { on: 0, yes: [], n: 0 }; renderRite();
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
   summonerHere = !!m.conj; auras.clear();
@@ -620,7 +652,7 @@ function onSnapshot(m: any) {
       emit(DUST, ev.x, ev.y + 0.2, 6, "#cdbfa8", { speed: 2, z: 0.05 }); emit(SPARK, ev.x, ev.y, 6, "#e6e6f2", { speed: 4, up: 2, z: 0.2, life: 0.35 });
       setTimeout(() => { if (S.traps.has(ev.id)) { S.fx.push({ kind: "ring", x: ev.x, y: ev.y, t0: performance.now(), life: 300, r: 0.9, colour: "#ff7a84" }); sfx("lock", 0.3, 2); } }, 500);
     }
-    else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) { S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); sfx("lock", 0.6, 0.8); sfx("hit", 0.4, 0.7); } S.traps.delete(ev.id); }
+    else if (ev.k === "trapx") { const t = S.traps.get(ev.id); if (t) { vfx("flames", t.x, t.y, 2.6, 520, { lift: 0.5 }); S.fx.push({ kind: "puff", x: t.x, y: t.y, t0: performance.now(), life: 300 }); sfx("lock", 0.6, 0.8); sfx("hit", 0.4, 0.7); } S.traps.delete(ev.id); }
     else if (ev.k === "pj") {
       // Our own shot is already on screen; this only tells us which one it is.
       const own = ev.o === S.me && !ev.c ? S.shots.find((s) => s.mine && !s.id && s.kd === ev.kd) : null;
@@ -743,7 +775,11 @@ function onSnapshot(m: any) {
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
       const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
-      if (ev.t === "task") taskNow = { done: ev.done, kind: ev.kind, s: ev.s, wave: ev.wave, cleared: ev.cleared, out: ev.out ?? [] };
+      if (ev.t === "rite") { const was = riteNow.on; riteNow = { on: ev.on, yes: ev.yes ?? [], n: ev.n }; renderRite(); if (ev.on && !was) { sfx("page", 0.9, 0.7); synth("frost", 0.3); } }
+      else if (ev.t === "riteNo") toast(ev.id === S.me ? "You stay the course." : `${who(ev.id)} would rather stay the course.`);
+      else if (ev.t === "riteYes") { banner("The scrolls burn", 4.5); S.flash = { t0: performance.now(), colour: "#7fe3ff" }; fanfare?.(); toast("The next level will be the islands."); vfx("vortex", S.x, S.y, 6, 900, { lift: 0.4 }); }
+      else if (ev.t === "scroll") { sfx("page", 0.8); toast(ev.id === S.me ? `A Transmigrate Scroll. ${ev.have} of ${ev.of} of you hold one.` : `${who(ev.id)} bought a scroll: ${ev.have} of ${ev.of}.`); }
+      else if (ev.t === "task") taskNow = { done: ev.done, kind: ev.kind, s: ev.s, wave: ev.wave, cleared: ev.cleared, out: ev.out ?? [] };
       else if (ev.t === "taskGo") {
         S.flash = { t0: performance.now(), colour: "#e8c070" }; synth("boom", 0.8); sfx("door", 0.8, 0.6); openShop(false);
         banner(ev.kind === "might" ? "Test of Might" : "Test of Skill", 3.5); toast(ev.kind === "might" ? "Beat every wave. Fall and you are out." : "Every player for themselves. Wait for the word.");
@@ -913,6 +949,7 @@ function onSnapshot(m: any) {
 
 /** Shield Bash: its whole reach lights up on the floor, the way an enemy's warning does, in the Crusader's blue. */
 function bashFx(x: number, y: number, ang: number, now: number, wide = 1) {
+  vfx("bighit", x + Math.cos(ang) * 1.5, y + Math.sin(ang) * 1.5, 3.4 * wide, 420, { lift: 0.3 });
   S.fx.push({ kind: "bash", x, y, t0: now, life: 420, a: ang, r: 2.2 * wide, colour: "111, 182, 255" });
   emit(DUST, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2 + 0.3, 7, "#d9cdb8", { dir: ang, spread: 1.4, speed: 4, z: 0.1 });
   emit(SPARK, x + Math.cos(ang) * 1.2, y + Math.sin(ang) * 1.2, 6, "#bfe0ff", { dir: ang, spread: 1.2, speed: 7 });
@@ -947,6 +984,7 @@ function venomFx(x: number, y: number, ang: number) {
 function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 1) {
   const flash = (colour: string) => { S.flash = { t0: now, colour }; };
   if (a === "avatar") {
+    vfx("wheel", x, y, 7.5, 650, { lift: 0.4 }); vfx("ring", x, y, 4.2, 1600, { lift: 0.3, loops: 2, soft: true, delay: 150 });
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 900, r: 1.3, colour: "255, 214, 90" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 650, r: 10, colour: "#f2b33d" }, { kind: "ring", x, y, t0: now + 120, life: 650, r: 6, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 800, r: 5, n: 28, colour: "255, 226, 120" });
@@ -957,6 +995,7 @@ function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 
     jolt(9); flash("#ffd65a"); if (Math.hypot(x - S.x, y - S.y) < 6) hitstop(70);
     sfx("smite", 0.9, 0.55); sfx("bash", 0.6, 0.7); synth("boom", 0.5);
   } else if (a === "resurrect") {
+    vfx("anima", x, y, 5, 1100, { lift: 1.1 }); vfx("stars", x, y, 5.5, 1300, { lift: 0.6, soft: true, delay: 200 });
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 1200, r: 1.5, colour: "150, 240, 170" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 800, r: 4, colour: "#c8f7c0" }, { kind: "ring", x, y, t0: now + 200, life: 800, r: 2.5, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 1000, r: 3.5, n: 24, colour: "200, 255, 200" });
@@ -967,12 +1006,16 @@ function ultimateFx(a: string, x: number, y: number, now: number, ang = 0, ch = 
     jolt(5); flash("#b6f5c0");
     sfx("aegis", 0.9, 0.7); sfx("loot", 0.8, 0.8); synth("frost", 0.25);
   } else if (a === "focus") {
+    // A burst of light at the bow, opening along the shot, and lines of speed after the arrow.
+    vfx("burst", x + Math.cos(ang) * (1.2 + ch), y + Math.sin(ang) * (1.2 + ch), 2.6 + 2.2 * ch, 420, { turn: ang - Math.PI / 2, lift: 0.4 });
+    vfx("speed", x + Math.cos(ang) * 3.5, y + Math.sin(ang) * 3.5, 5, 380, { turn: ang, lift: 0.4, soft: true });
     S.fx.push({ kind: "streak", x, y, t0: now, life: 420, a: ang, r: FOCUS.range, n: 0.25 + 0.75 * ch, colour: "255, 240, 190" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 300, r: 1.5 + ch, colour: "#fff6d6" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 400, r: 2, n: 10, colour: "255, 240, 190" });
     jolt(3 + 5 * ch); if (ch > 0.6) flash("#fff6d6");
     sfx("swing", 0.9, 0.6); sfx("smite", 0.4 + 0.4 * ch, 1.3);
   } else if (a === "eruption") {
+    vfx("boom", x, y, 8, 700, { lift: 0.6 }); vfx("magma", x, y, 7, 1500, { lift: 0.9, loops: 2, delay: 250 }); vfx("ring", x, y, 6.5, 1400, { loops: 2, soft: true, delay: 100 });
     S.fx.push({ kind: "pillar", x, y, t0: now, life: 700, r: 2.4, colour: "255, 150, 50" });
     S.fx.push({ kind: "ring", x, y, t0: now, life: 500, r: 3, colour: "#ffb04a" }, { kind: "ring", x, y, t0: now + 100, life: 600, r: 5, colour: "#ffe08a" });
     S.fx.push({ kind: "sparks", x, y, t0: now, life: 900, r: 5.5, n: 36, colour: "255, 170, 60" });
@@ -1108,6 +1151,7 @@ function playEvent(ev: any, now: number) {
   else if (ev.k === "cast") {
     const mine = ev.id === S.me;
     if (ev.a === "smite") {
+      vfx("bighit", ev.x, ev.y, 4.2, 450, { lift: 0.4 }); vfx("ring", ev.x, ev.y, 2.6, 500, { soft: true });
       S.fx.push({ kind: "bolt", x: ev.x, y: ev.y, t0: now, life: 300 }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 320, r: 2.6, colour: "#ffe58a", n: 1 });
       // A shaft of gold comes down with the blow, and the ground rings twice under it.
       S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 420, r: 0.9, colour: "255, 226, 120" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 320, r: 1.6, colour: "#fff6d6" }, { kind: "ring", x: ev.x, y: ev.y, t0: now + 90, life: 420, r: 2.6, colour: "#f2b33d" }, { kind: "sparks", x: ev.x, y: ev.y, t0: now, life: 500, r: 2.6, n: 14, colour: "255, 226, 120" });
@@ -1118,6 +1162,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "aegis") {
       // The dome goes up: a column of light, a ring racing out to its edge, and sparks thrown up all round it.
       const r = 2.4 * (S.areas.get(ev.id) ?? 1);
+      vfx("shield", ev.x, ev.y, r * 2.5, 900, { lift: 0.2, loops: 2 });
       sfx("aegis", 0.7); synth("frost", 0.25);
       S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 520, r: 1, colour: "170, 215, 255" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 380, r: r * 1.08, colour: "#f2faff" }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 480, r: r * 1.6, colour: "#8ec8ff", n: 1 });
       emit(SPARK, ev.x, ev.y, 30, "#e6f4ff", { ring: r * 0.95, speed: 1.5, up: 4, z: 0.1, life: 0.7 });
@@ -1127,6 +1172,7 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "sanctuary") {
       // Holy ground is laid: a shaft of green light, a ring running out to the edge, and motes thrown up along it.
       const r = 3.5 * (S.areas.get(ev.id) ?? 1);
+      vfx("stars", ev.x, ev.y, r * 1.9, 1200, { lift: 0.3 });
       sfx("aegis", 0.6, 1.25); sfx("loot", 0.3, 1.7);
       S.fx.push({ kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 560, r: 1.1, colour: "150, 240, 170" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 420, r: r * 1.05, colour: "#eaffd6" }, { kind: "glow", x: ev.x, y: ev.y, t0: now, life: 520, r: r * 1.5, colour: "#5fd97a", n: 1 });
       emit(SPARK, ev.x, ev.y, 28, "#d4ffd9", { ring: r * 0.95, speed: 1.2, up: 3.5, z: 0.1, life: 0.8 });
@@ -1140,12 +1186,14 @@ function playEvent(ev: any, now: number) {
       synth("blink", 0.2);
       setTimeout(() => {
         const [x, y] = ev.id === S.me ? [S.x, S.y] : where(ev.id), t = performance.now();
+        vfx("bighit", x, y, 3.6, 420, { lift: 0.3 });
         S.fx.push({ kind: "ring", x, y, t0: t, life: 420, r: 1.9, colour: "#b9ffc4" }, { kind: "glow", x, y, t0: t, life: 480, r: 2.8, colour: "#5fd97a", n: 1 }, { kind: "pillar", x, y, t0: t, life: 380, r: 0.7, colour: "150, 240, 170" });
         emit(SPARK, x, y, 18, "#d4ffd9", { ring: 0.5, speed: 6, z: 0.3, life: 0.5 });
         sfx("loot", 0.35, 1.9);
       }, 280);
     }
     else if (ev.a === "backflip") {
+      vfx("speed", ev.x, ev.y, 3.4, 360, { turn: ev.ang ?? 0, lift: 0.4, soft: true });
       // Caltrops thrown down: steel glints and a puff of dust where the Ranger stood.
       emit(SPARK, ev.x, ev.y, 16, "#e6e6f2", { speed: 5, up: 3, z: 0.4, life: 0.45, size: 3 });
       emit(DUST, ev.x, ev.y + 0.2, 8, "#cdbfa8", { speed: 2.5, z: 0.05 });
@@ -1159,11 +1207,14 @@ function playEvent(ev: any, now: number) {
     else if (ev.a === "mend") {
       // A shaft of green light on the one healed, small crosses winding up round them, and a soft glow.
       const [x, y] = where(ev.to);
+      vfx("stars", x, y, 3, 800, { lift: 0.6, soft: true });
       S.fx.push({ kind: "pillar", x, y, t0: now, life: 600, r: 0.8, colour: "150, 240, 170" }, { kind: "ring", x, y, t0: now, life: 600, r: 1.5, colour: "#7be08a" }, { kind: "spiral", x, y, t0: now, life: 900, r: 1.2, n: 7, colour: "200, 255, 205", text: "+" }, { kind: "glow", x, y, t0: now, life: 600, r: 2.6, colour: "#5fd97a", n: 0.9 });
       emit(SPARK, x, y, 12, "#d4ffd9", { up: 3, speed: 1.2, life: 0.8, z: 0.3 });
       sfx("loot", 0.6, 1.5);
     }
     else if (ev.a === "blink") {
+      vfx("vortex", ev.x, ev.y, 3, 420, { lift: 0.4 });
+      setTimeout(() => { const [bx, by] = mine ? [S.x, S.y] : where(ev.id); vfx("vortex", bx, by, 3.6, 480, { lift: 0.4 }); }, 120);
       // Where they left: a thin shaft of violet and a ring closing. Where they land, a moment later: a burst of the same.
       S.fx.push({ kind: "puff", x: ev.x, y: ev.y, t0: now, life: 300 }, { kind: "pillar", x: ev.x, y: ev.y, t0: now, life: 380, r: 0.5, colour: "190, 160, 255" }, { kind: "ring", x: ev.x, y: ev.y, t0: now, life: 320, r: 1.2, colour: "#c9a8ff" });
       emit(SPARK, ev.x, ev.y, 10, "#d9c8ff", { up: 3, speed: 1.5, life: 0.5, z: 0.3 });
@@ -1614,6 +1665,7 @@ function interact() {
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   if (nearSummoner()) return void send({ t: "buy", item: "conjure" });
   if (nearGiantShrine() || nearGiantPortal()) return void send({ t: "buy", item: "giant" });
+  if (nearCollector()) return void send({ t: "buy", item: "scroll" });
   // A chest you have opened but not chosen from opens again.
   if (S.pending.some((x) => x.what !== "level") && !fighting() && (nearChest() || near2(S.floor?.bossChest) || near2(S.floor?.chest) || near2(S.floor?.hidden))) return openPick(true);
   send({ t: "act" });
@@ -2507,6 +2559,36 @@ function draw(now: number, dt: number) {
     things.push({ y, draw: () => { if (air > 0.05) shadow(...toScreen(x, y + 0.4), tilePx() * 0.35); drawEnemy(rb, ra, x, y - air, now); } });
   }
   // Warriors of light from a Holy Company: pale gold knights.
+  for (const tr of islandTrees) {
+    const [tx2, ty2] = toScreen(tr.x, tr.y);
+    if (tx2 < -px * 4 || ty2 < -px * 2 || tx2 > W + px * 4 || ty2 > H + px * 8) continue;
+    things.push({ y: tr.y - 0.3, draw: () => {
+      // Whoever stands behind the crown of a tree can still be seen through it.
+      const hid = players.some((p) => p.row[6] !== 2 && Math.abs(p.x - tr.x) < 2.2 && p.y < tr.y - 0.2 && p.y > tr.y - 4.6);
+      shadow(tx2, ty2, px * 1.1);
+      ctx.globalAlpha = hid ? 0.45 : 1; ppProp(ctx, 3, 3, 3, 3, tx2, ty2 + scale * 2, scale); ctx.globalAlpha = 1;
+    } });
+  }
+  const keeper = f.open?.collector;
+  if (keeper) things.push({ y: keeper.y, draw: () => {
+    // The Wandering Collector: a masked doctor on a blue rug, his scrolls and boxes about him, a lamp at each side.
+    const [mx, my] = toScreen(keeper.x, keeper.y + 0.4);
+    if (mx < -px * 6 || my < -px * 6 || mx > W + px * 6 || my > H + px * 6) return;
+    ctx.fillStyle = "#274a7a"; ctx.fillRect(mx - px * 1.6, my - px * 0.55, px * 3.2, px * 1.2);
+    ctx.strokeStyle = "#7fe3ff"; ctx.lineWidth = scale; ctx.strokeRect(mx - px * 1.6 + scale * 2, my - px * 0.55 + scale * 2, px * 3.2 - scale * 4, px * 1.2 - scale * 4);
+    ppProp(ctx, 0, 0, 1, 1, mx - px * 2.4, my - px * 0.5, scale); ppProp(ctx, 0, 1, 1, 1, mx + px * 2.4, my + px * 0.1, scale); ppProp(ctx, 3, 0, 1, 1, mx + px * 2.3, my - px * 0.7, scale);
+    for (const side of [-1, 1]) { ppProp(ctx, 1, 3, 1, 1, mx + side * px * 1.5, my - px * 0.7, scale); glow(keeper.x + side * 1.5, keeper.y - 0.9, 1.3, "#ffb04a", 0.22 + 0.06 * Math.sin(now / 130 + side)); }
+    shadow(mx, my, px * 0.36);
+    sprite(ctx, frame("doc", "idle", now), mx, my, scale * 1.15);
+    // A scroll turning slowly in the air over his hand.
+    const sy2 = my - px * 1.9 + Math.sin(now / 420) * px * 0.08;
+    ctx.save(); ctx.translate(mx + px * 0.65, sy2); ctx.rotate(Math.sin(now / 800) * 0.25);
+    ctx.fillStyle = "#f4e9d0"; ctx.fillRect(-px * 0.2, -px * 0.14, px * 0.4, px * 0.28); ctx.fillStyle = "#b08a4a"; ctx.fillRect(-px * 0.24, -px * 0.16, scale * 1.5, px * 0.32); ctx.fillRect(px * 0.2, -px * 0.16, scale * 1.5, px * 0.32);
+    ctx.fillStyle = "#1f6f8a"; ctx.fillRect(-px * 0.1, -px * 0.03, px * 0.2, scale);
+    ctx.restore();
+    glow(keeper.x + 0.65, keeper.y - 1.5, 1.2, "#7fe3ff", 0.25 + 0.1 * Math.sin(now / 300));
+    label("Wandering Collector", mx, my - px * 2.5, "#9fe9ff", 0.8);
+  } });
   for (const sp of spiritsNow) things.push({ y: sp[1], draw: () => {
     const [wx2, wy2] = toScreen(sp[0], sp[1] + 0.4);
     glow(sp[0], sp[1] - 0.4, 1.6, "#ffe58a", 0.4);
@@ -4062,6 +4144,17 @@ function drawFx(now: number) {
     // Not yet: some effects are set down a moment ahead of time (a second slash, a lunge after its pause).
     if (k < 0) continue;
     const [x, y] = toScreen(e.x, e.y);
+    if (e.kind === "vfx") {
+      // A strip of frames from the effects pack, drawn as light added to what is under it; faded out over its last fifth.
+      const m = VFX[e.text!], im = vfxSheet(e.text!);
+      if (!m || !im) continue;
+      const fr = Math.min(m[2] - 1, Math.floor(((k * (e.n ?? 1)) % 1) * m[2])), w = e.r! * px, h = (w * m[1]) / m[0];
+      ctx.save(); ctx.translate(x, y); if (e.a) ctx.rotate(e.a);
+      ctx.globalAlpha = (e.half ? 0.7 : 1) * (k > 0.8 ? (1 - k) / 0.2 : 1); ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(im, fr * m[0], 0, m[0], m[1], -w / 2, -h / 2, w, h);
+      ctx.restore();
+      continue;
+    }
     if (e.kind === "slash") {
       ctx.beginPath(); ctx.arc(x, y, e.r! * px * (0.75 + 0.25 * k), e.a! - e.half!, e.a! + e.half!);
       ctx.lineCap = "round";
@@ -4337,6 +4430,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (f.open!.mystic && known(f.open!.mystic.x, f.open!.mystic.y)) mark(f.open!.mystic.x, f.open!.mystic.y, "✦", "#7fe3ff");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
+  if (f.open!.collector && known(f.open!.collector.x, f.open!.collector.y + 3)) mark(f.open!.collector.x, f.open!.collector.y, "✉", "#7fe3ff");
   if (f.open!.royal && known(f.open!.royal.x, f.open!.royal.y)) mark(f.open!.royal.x, f.open!.royal.y, "7", "#b98cff");
   if (!taskNow.done && f.open!.tasker && known(f.open!.tasker.x, f.open!.tasker.y)) mark(f.open!.tasker.x, f.open!.tasker.y, "⚔", "#ffb04a");
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
@@ -4612,6 +4706,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     else if (nearMerchant()) text = "Press F to see the merchant's wares";
     else if (nearMystic()) text = "Press F to see what the Mystic offers";
     else if (nearTasker()) text = "Press F to see what the Task Master sets";
+    else if (nearCollector()) text = (S.you as any)?.scroll ? "You hold a Transmigrate Scroll. Every player needs one of their own." : `Press F to buy a Transmigrate Scroll for ${COLLECTOR.gold} gold. Every player needs one of their own.`;
     else if (nearGiantShrine()) text = giantNow.s === 1 ? "Press F to follow your party into the colosseum" : giantNow.s === 2 ? "Press F to go back for your heart" : giantNow.paid ? "Press F to enter the colosseum" : `Press F to pay the Giant's tribute: ${GIANT.gold * S.seats.length} gold from the party's purses. You will be taken to its colosseum.`;
     else if (nearSummoner()) text = `Press F to pay the Summoner ${SUMMONER.gold * S.seats.length} gold from the party's purses. He will call something up.`;
     else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";

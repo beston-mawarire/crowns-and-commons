@@ -8,8 +8,9 @@ import { int, mix, rng32, type Rng } from "./rng";
 import { MAP_H, MAP_W, type Floor } from "./floor";
 
 /** The three kinds of map, one for each level of the tower. */
-export type Theme = "cave" | "maze" | "palace";
-export const THEMES: Theme[] = ["cave", "maze", "palace"];
+/** "island" is the second level as the party finds it after transmigrating: land in open water, in place of the labyrinth. */
+export type Theme = "cave" | "maze" | "palace" | "island";
+export const THEMES: Theme[] = ["cave", "maze", "palace", "island"];
 /** The tower after the rebuild: three floors to a level, nine in all. */
 export const FLOORS_PER_LEVEL = 3;
 export const OPEN_FLOORS = 9;
@@ -395,14 +396,16 @@ function makePalace(r: Rng): { g: Uint8Array; areas: Area[] } {
 // ---------------------------------------------------------------- finishing and checking
 
 /** The limits a map must be inside before the game may use it. */
-export const MAP_RULES = { path: { cave: [190, 520], maze: [190, 520], palace: [150, 400] } as Record<Theme, number[]>, detour: 260, open: [16, 64], ways: 1, tries: 8 };
+export const MAP_RULES = { path: { cave: [190, 520], maze: [190, 520], palace: [150, 400], island: [190, 520] } as Record<Theme, number[]>, detour: 260, open: [16, 64], ways: 1, tries: 8 };
 
 /** Make one open map of a kind from a seed. The same seed and kind always give the same map, on any machine. */
 export function makeOpenMap(seed: number, theme: Theme): OpenMap {
   let last: OpenMap | null = null;
   for (let attempt = 0; attempt < MAP_RULES.tries; attempt++) {
     const r = rng32(mix(seed, 20261223, THEMES.indexOf(theme), attempt));
-    const made = theme === "cave" ? makeCave(r) : theme === "maze" ? makeMaze(r) : makePalace(r);
+    // Islands are shaped as caves are: round chambers and winding ways between them, with water where a cave has rock.
+    const cavey = theme === "cave" || theme === "island";
+    const made = cavey ? makeCave(r) : theme === "maze" ? makeMaze(r) : makePalace(r);
     const g = made.g, areas = made.areas;
     const startArea = areas.find((a) => a.kind === "start")!;
     // Nothing narrower than three tiles: every floor tile must lie in some three-by-three square of floor.
@@ -415,14 +418,14 @@ export function makeOpenMap(seed: number, theme: Theme): OpenMap {
     // (The tight spots are found first and opened afterwards, so that opening one cannot make another.)
     const tight: number[] = [];
     for (let y = EDGE; y < H - EDGE; y++) for (let x = EDGE; x < W - EDGE; x++) if (!g[at(x, y)] && !cover[at(x, y)]) tight.push(at(x, y));
-    if (theme === "cave") for (const i of tight) carveRect(g, (i % W) - 1, ((i - (i % W)) / W) - 1, (i % W) + 1, ((i - (i % W)) / W) + 1);
-    const pinches = theme === "cave" ? 0 : tight.length;
+    if (cavey) for (const i of tight) carveRect(g, (i % W) - 1, ((i - (i % W)) / W) - 1, (i % W) + 1, ((i - (i % W)) / W) + 1);
+    const pinches = cavey ? 0 : tight.length;
     // What cannot be reached from the way in is filled with rock.
     let dist = walkFrom(g, startArea.x, startArea.y);
     let floor = 0;
     for (let i = 0; i < W * H; i++) { if (!g[i] && dist[i] < 0) g[i] = 1; if (!g[i]) floor++; }
     // Caves: the way out is the chamber furthest from the way in by foot.
-    if (theme === "cave") { let far = startArea; for (const a of areas) if (dist[at(a.x, a.y)] > dist[at(far.x, far.y)]) far = a; far.kind = "exit"; }
+    if (cavey) { let far = startArea; for (const a of areas) if (dist[at(a.x, a.y)] > dist[at(far.x, far.y)]) far = a; far.kind = "exit"; }
     const exitArea = areas.find((a) => a.kind === "exit") ?? startArea;
     const path: number[] = [];
     if (dist[at(exitArea.x, exitArea.y)] > 0) {
@@ -458,7 +461,44 @@ export function makeOpenMap(seed: number, theme: Theme): OpenMap {
 /** Which kind of map a floor of the rebuilt tower has: floors 1 to 3 are caves, 4 to 6 the labyrinth, 7 to 9 the palace. */
 export const themeOfFloor = (floorNo: number): Theme => THEMES[Math.min(2, Math.floor((floorNo - 1) / FLOORS_PER_LEVEL))];
 /** The open map for a floor of a tower. */
-export const openFloor = (seed: number, floorNo: number): OpenMap => makeOpenMap(mix(seed, 9000 + floorNo), themeOfFloor(floorNo));
+/** Has a transmigrated party this floor as islands? Only the second level changes. */
+export const isIslandFloor = (floorNo: number, alt: boolean) => alt && themeOfFloor(floorNo) === "maze";
+export const openFloor = (seed: number, floorNo: number, alt = false): OpenMap => makeOpenMap(mix(seed, 9000 + floorNo), isIslandFloor(floorNo, alt) ? "island" : themeOfFloor(floorNo));
+/**
+ * The Wandering Collector: in `chance` of runs he is on one of the first level's floors before its boss floor (the seed
+ * says which). His room is `w` by `h` tiles inside, cut into solid rock with walls `wall` thick, and joined to the map by
+ * a passage three tiles wide and at most `reach` long. He sells Transmigrate Scrolls (COLLECTOR in sim.ts).
+ */
+export const COLLECTOR_ROOM = { chance: 0.65, w: 7, h: 5, wall: 2, reach: 5, fromStart: 30 };
+/** The floor of a run that has the Collector, or 0 for none. */
+export function collectorFloor(seed: number): number {
+  const d = rng32(mix(seed, 2772, 41));
+  return d() < COLLECTOR_ROOM.chance ? 1 + int(d, 0, FLOORS_PER_LEVEL - 2) : 0;
+}
+/** Cut the Collector's room out of rock beside the map. Null when no rock fits (then the run has no Collector). */
+function carveCollector(g: Uint8Array, seed: number, floorNo: number, start: { x: number; y: number }) {
+  const C = COLLECTOR_ROOM, d = rng32(mix(seed, 2772, floorNo)), reach0 = walkFrom(g, start.x, start.y);
+  const spots: { x: number; y: number; len: number }[] = [];
+  for (let y = C.wall + 2; y + C.h + C.reach + 2 < H; y++) for (let x = C.wall + 2; x + C.w + C.wall + 2 < W; x++) {
+    let rock = true;
+    for (let oy = -C.wall; oy < C.h + 2 && rock; oy++) for (let ox = -C.wall; ox < C.w + C.wall; ox++) if (!g[at(x + ox, y + oy)]) { rock = false; break; }
+    if (!rock) continue;
+    // The passage runs down from the middle of the room's lower wall until it meets floor three tiles wide.
+    const mx = x + (C.w >> 1);
+    for (let len = 2; len <= C.reach; len++) {
+      const yy = y + C.h + len;
+      const open = !g[at(mx - 1, yy)] && !g[at(mx, yy)] && !g[at(mx + 1, yy)];
+      if (!open) { if (!g[at(mx - 1, yy)] || !g[at(mx, yy)] || !g[at(mx + 1, yy)]) break; continue; }
+      if (reach0[at(mx, yy)] >= C.fromStart) spots.push({ x, y, len });
+      break;
+    }
+  }
+  if (!spots.length) return null;
+  const sp = spots[int(d, 0, spots.length - 1)], mx = sp.x + (C.w >> 1);
+  for (let oy = 0; oy < C.h; oy++) for (let ox = 0; ox < C.w; ox++) g[at(sp.x + ox, sp.y + oy)] = 0;
+  for (let n = 0; n < sp.len; n++) for (let k = -1; k <= 1; k++) g[at(mx + k, sp.y + C.h + n)] = 0;
+  return { x: mx + 0.5, y: sp.y + 1.5, room: { x: sp.x, y: sp.y, w: C.w, h: C.h } };
+}
 /** A fingerprint of a map's walls, so that a server and a browser can check they built the same one. */
 export function mapHash(m: OpenMap): number {
   let h = 2166136261;
@@ -554,12 +594,14 @@ function carveArena(g: Uint8Array, exit: { x: number; y: number }, start: { x: n
  * floor's three goal places set down in it. On the last floor of a level the boss's hall is a second room behind a door,
  * with the lift and the boss chests inside.
  */
-export function openAsFloor(seed: number, floorNo: number): Floor {
-  const m = openFloor(seed, floorNo), tiles = m.w * m.h;
+export function openAsFloor(seed: number, floorNo: number, alt = false): Floor {
+  const m = openFloor(seed, floorNo, alt), tiles = m.w * m.h;
   const solid = Uint8Array.from(m.solid);
   // The boss's hall goes in first, so nothing else is set down where it will stand.
   const bossFloor = isBossFloor(floorNo);
   const hall = bossFloor ? carveArena(solid, m.exit, m.start) : null;
+  // The Collector's room is cut next: a pocket in the rock, so the rest of the map is as it would be without him.
+  const collector = collectorFloor(seed) === floorNo ? carveCollector(solid, seed, floorNo, m.start) : null;
   const r = rng32(mix(seed, 4545, floorNo));
   const spawn = { x: m.start.x + 0.5, y: m.start.y + 0.5 };
   const steps = walkFrom(solid, m.start.x, m.start.y);
@@ -573,6 +615,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
   const taken: { x: number; y: number }[] = [];
   const free = (s: { x: number; y: number }) => {
+    if (collector && s.x >= collector.room.x - 4 && s.y >= collector.room.y - 4 && s.x < collector.room.x + collector.room.w + 4 && s.y < collector.room.y + collector.room.h + COLLECTOR_ROOM.reach + 3) return false;
     let clear = steps[s.x + s.y * m.w] >= PLACES.fromStart && far(s.x - m.exit.x, s.y - m.exit.y) >= PLACES.fromExit && taken.every((t) => far(t.x - s.x, t.y - s.y) >= PLACES.apart);
     for (let oy = -1; oy <= 1 && clear; oy++) for (let ox = -1; ox <= 1; ox++) if (solid[s.x + ox + (s.y + oy) * m.w]) clear = false;
     if (hall && s.x >= hall.x - 3 && s.y >= hall.y - 3 && s.x < hall.x + hall.w + 3 && s.y < hall.y + hall.h + 3) clear = false;
@@ -705,6 +748,6 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
     spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, giant: giantAt, royal: royalAt, tasker: taskerAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, collector, giant: giantAt, royal: royalAt, tasker: taskerAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

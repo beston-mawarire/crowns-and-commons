@@ -12,7 +12,34 @@ export const VOID = "#2b1d3a";
 const A = atlasData as unknown as Record<string, [number, number, number, number]>;
 export const atlas = new Image();
 atlas.src = "/tower/atlas.png";
-export const atlasReady = new Promise<void>((done) => (atlas.onload = () => done()));
+/**
+ * A second sheet: the "Free 24x24 Pixel RPG Tileset" by Pixel_Poem. Its tiles are 24 pixels square. The island tiles are
+ * at the top (9 columns, 8 rows); the props (bookshelf, barrels, pillar, banners, torch, tree and so on) start `PP_DECOR` pixels down.
+ */
+export const pp = new Image();
+pp.src = "/tower/pp.png";
+const PP = 24, PP_DECOR = 192;
+/** Ready when both sheets have loaded (or the second has failed: the game still runs without its decorations). */
+export const atlasReady = Promise.all([new Promise<void>((done) => (atlas.onload = () => done())), new Promise<void>((done) => { pp.onload = () => done(); pp.onerror = () => done(); })]).then(() => {});
+/** Draw props from the second sheet, `w` by `h` cells from cell (col, row), with their bottom middle at (x, y) on the screen. */
+export function ppProp(ctx: CanvasRenderingContext2D, col: number, row: number, w: number, h: number, x: number, y: number, scale: number) {
+  if (!pp.naturalWidth) return;
+  ctx.drawImage(pp, col * PP, PP_DECOR + row * PP, w * PP, h * PP, Math.round(x - (w * PP * scale) / 2), Math.round(y - h * PP * scale), w * PP * scale, h * PP * scale);
+}
+/**
+ * The animated effects from CodeManu's "Free VFX Asset Pack": one strip of frames for each, `[frame width, frame height, frames]`.
+ * A strip is fetched the first time its effect is wanted.
+ */
+export const VFX: Record<string, [number, number, number]> = { wheel: [128, 128, 15], shield: [128, 128, 15], anima: [128, 128, 15], stars: [122, 128, 15], burst: [128, 87, 15], speed: [128, 128, 15], magma: [128, 62, 15], boom: [128, 128, 15], vortex: [127, 128, 15], fire: [115, 128, 15], charged: [111, 128, 20], ring: [127, 128, 15], flames: [128, 95, 15], bighit: [128, 127, 15], worm: [128, 114, 15] };
+const vfxSheets = new Map<string, HTMLImageElement>();
+/** The strip for an effect, or null until it has loaded. */
+export function vfxSheet(name: string): HTMLImageElement | null {
+  let im = vfxSheets.get(name);
+  if (!im) { im = new Image(); im.src = `/tower/vfx/${name}.png`; vfxSheets.set(name, im); }
+  return im.naturalWidth ? im : null;
+}
+/** Where an island floor's trees stand (their trunks' feet, in tiles), worked out when the floor is painted. */
+export let islandTrees: { x: number; y: number }[] = [];
 
 /**
  * A sprite as a page element (for cards and lists, outside the canvas): it fits a box `size` pixels square.
@@ -181,11 +208,126 @@ const LEVEL_LIGHT = ["rgba(255, 224, 150, 0.30)", "rgba(150, 200, 255, 0.26)", "
  * Walls are drawn from the tiles themselves: a brick face above every floor edge, a cap on top of it,
  * and a light edge down the sides.
  */
+/** Everything set down on an open floor that a decoration must keep clear of. */
+function keySpots(f: Floor): { x: number; y: number }[] {
+  const o = f.open;
+  const list: ({ x: number; y: number } | null | undefined)[] = [f.spawn, f.elevator, f.shop, f.shrine, f.slots, f.quest, f.chest, f.bossChest];
+  if (o) list.push(o.gate, o.vault, o.merchant, o.mystic, o.conjurer, o.giant, o.royal, o.tasker, o.collector, o.event, ...o.goals, ...o.wells, ...o.jumps, ...o.pools, ...o.veins);
+  return list.filter((p): p is { x: number; y: number } => !!p);
+}
+/**
+ * An island floor: grass with a shore of rocks, a cliff along its lower edge, and water all round. The tiles are 24
+ * pixels square, half as big again as the game's own, so the land is read off the map at the middle of each one; the
+ * rocks along the shore cover the small difference between what is drawn and where you can walk.
+ */
+function paintIsland(f: Floor, c: HTMLCanvasElement, g: CanvasRenderingContext2D) {
+  const AW = Math.ceil(c.width / PP), AH = Math.ceil(c.height / PP);
+  const land = (ax: number, ay: number) => { const tx = Math.floor((ax * PP + PP / 2) / T), ty = Math.floor((ay * PP + PP / 2) / T); return tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && !f.solid[tx + ty * MAP_W]; };
+  const put = (col: number, row: number, ax: number, ay: number) => g.drawImage(pp, col * PP, row * PP, PP, PP, ax * PP, ay * PP, PP, PP);
+  const prop = (col: number, row: number, ax: number, ay: number, w = 1, h = 1) => g.drawImage(pp, col * PP, PP_DECOR + row * PP, w * PP, h * PP, ax * PP, (ay + 1 - h) * PP, w * PP, h * PP);
+  const seed = f.seed + f.no * 31;
+  const keys = keySpots(f), clear = (ax: number, ay: number, by: number) => keys.every((k) => Math.hypot(k.x - ((ax + 0.5) * PP) / T, k.y - ((ay + 0.5) * PP) / T) >= by);
+  islandTrees = [];
+  g.fillStyle = "#3f8fc0"; g.fillRect(0, 0, c.width, c.height);
+  if (!pp.naturalWidth) { g.fillStyle = "#2f6b2f"; for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) if (!f.solid[x + y * MAP_W]) g.fillRect(x * T, y * T, T, T); return; }
+  /** Which column of the shore tiles a cell takes: its left end, its right end, or one of the two middles. */
+  const col = (ax: number, ay: number) => (!land(ax - 1, ay) ? 0 : !land(ax + 1, ay) ? 3 : 1 + (ax & 1));
+  // Water first, with the cliff under every lower shore and its shadow on the water under that.
+  for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++) {
+    if (land(ax, ay)) continue;
+    const h = hash(ax, ay, seed);
+    if (land(ax, ay - 1)) put(col(ax, ay - 1), 6, ax, ay);
+    else if (land(ax, ay - 2)) put(col(ax, ay - 2), 7, ax, ay);
+    else {
+      put(4, 7, ax, ay);
+      const shore = land(ax - 1, ay) || land(ax + 1, ay) || land(ax, ay + 1) || land(ax - 2, ay) || land(ax + 2, ay) || land(ax, ay - 3);
+      if (shore && h < 0.1) put(h < 0.05 ? 5 : 6, 6, ax, ay);
+      else if (h > 0.985) put(4, 5, ax, ay);
+      else if (h > 0.972) put(5, 5, ax, ay);
+      else if (shore && h > 0.955) put(4, 6, ax, ay);
+    }
+  }
+  const inland = (ax: number, ay: number, r: number) => { for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) if (!land(ax + ox, ay + oy)) return false; return true; };
+  for (let ay = 0; ay < AH; ay++) for (let ax = 0; ax < AW; ax++) {
+    if (!land(ax, ay)) continue;
+    const up = !land(ax, ay - 1), left = !land(ax - 1, ay), right = !land(ax + 1, ay), h = hash(ax, ay, seed + 5);
+    if (up) put(left ? 0 : right ? 3 : 1 + (ax & 1), 3, ax, ay);
+    else if (left) put(0, 4 + (ay & 1), ax, ay);
+    else if (right) put(3, 4 + (ay & 1), ax, ay);
+    else if (h < 0.5) put(1 + (ax & 1), 4 + (ay & 1), ax, ay);
+    else {
+      // Grass with tufts: the nine tiles at the sheet's top left, and the one beside them in the top row. (The others in that block have the corner of a path in them.)
+      const v = Math.min(9, Math.floor(((h - 0.5) / 0.5) * 10));
+      if (v === 9) put(3, 0, ax, ay); else put(v % 3, Math.floor(v / 3), ax, ay);
+    }
+  }
+  // Flowers, a stump or a stone here and there, and one tree to a patch of ground, kept off the shore and off anything set down.
+  for (let ay = 1; ay < AH - 1; ay++) for (let ax = 1; ax < AW - 1; ax++) {
+    if (!inland(ax, ay, 1)) continue;
+    const h = hash(ax, ay, seed + 9);
+    if (h < 0.035) put(8, Math.floor(h / 0.035 * 3), ax, ay);
+    else if (h > 0.994 && clear(ax, ay, 4)) prop(h > 0.9975 ? 1 : 5, h > 0.9975 ? 2 : 1, ax, ay);
+  }
+  const BLOCK = 5;
+  for (let by = 0; by < AH / BLOCK; by++) for (let bx = 0; bx < AW / BLOCK; bx++) {
+    const h = hash(bx, by, seed + 13);
+    if (h > 0.4) continue;
+    const ax = bx * BLOCK + Math.floor(hash(bx, by, seed + 14) * BLOCK), ay = by * BLOCK + Math.floor(hash(bx, by, seed + 15) * BLOCK);
+    if (!inland(ax, ay, 1) || !clear(ax, ay, 5)) continue;
+    islandTrees.push({ x: ((ax + 0.5) * PP) / T, y: ((ay + 0.85) * PP) / T });
+  }
+}
+/**
+ * Furniture for the tower's own floors, painted onto the floor once: things that stand against a wall (shelves, barrels,
+ * crates, a stone bowl, pillars), banners and torches on the walls, and a stone on the open floor now and then. Which of
+ * them depends on the level. None of it is in the way: it is painted, not built.
+ */
+function paintDecor(f: Floor, g: CanvasRenderingContext2D, isFloor: (x: number, y: number) => boolean, isFace: (x: number, y: number) => boolean) {
+  const theme = f.open?.theme;
+  if (!theme || !pp.naturalWidth) return;
+  const keys = keySpots(f), seed = f.seed * 3 + f.no;
+  const clear = (x: number, y: number) => keys.every((k) => Math.hypot(k.x - x - 0.5, k.y - y - 0.5) >= 3);
+  /** A prop with its bottom middle on the bottom middle of a tile. */
+  const stand = (col: number, row: number, x: number, y: number, h = 1) => {
+    g.fillStyle = "rgba(0, 0, 0, 0.22)"; g.beginPath(); g.ellipse(x * T + T / 2, y * T + T - 2, 8, 3, 0, 0, 7); g.fill();
+    g.drawImage(pp, col * PP, PP_DECOR + row * PP, PP, h * PP, x * T + T / 2 - PP / 2, y * T + T - 1 - h * PP, PP, h * PP);
+  };
+  // What each level keeps along its walls: [column, row, height in cells] on the props sheet.
+  const BY_WALL: Record<string, [number, number, number][]> = {
+    cave: [[1, 1, 1], [2, 1, 1], [0, 1, 1], [5, 1, 1], [1, 1, 1], [3, 1, 1]],
+    maze: [[0, 0, 1], [3, 0, 1], [5, 0, 1], [6, 0, 2], [2, 1, 1], [0, 0, 1]],
+    palace: [[0, 0, 1], [6, 0, 2], [0, 1, 1], [1, 1, 1], [3, 0, 1], [6, 0, 2]],
+  };
+  const list = BY_WALL[theme];
+  if (!list) return;
+  for (let y = 2; y < MAP_H - 2; y++) for (let x = 2; x < MAP_W - 2; x++) {
+    const h = hash(x, y, seed + 71);
+    if (isFloor(x, y)) {
+      // Against the wall above, with floor on both sides so nothing stands in a doorway or a corner's shadow.
+      if (isFace(x, y - 1) && isFace(x - 1, y - 1) && isFace(x + 1, y - 1) && isFloor(x - 1, y) && isFloor(x + 1, y) && isFloor(x, y + 1)) {
+        if (h < 0.11 && clear(x, y) && hash(x - 1, y, seed + 71) >= 0.11) { const p = list[Math.floor((h / 0.11) * list.length)]; stand(p[0], p[1], x, y, p[2]); }
+      } else if (theme === "cave" && h > 0.9975 && clear(x, y) && isFloor(x, y - 1) && isFloor(x, y + 1) && isFloor(x - 1, y) && isFloor(x + 1, y)) stand(5, 1, x, y);
+    } else if (isFace(x, y) && isFace(x - 1, y) && isFace(x + 1, y)) {
+      // On the wall itself: a torch with its light in the caves and the crypt, a banner in the crypt. (The palace has its own.)
+      const hw = hash(x, y, seed + 73);
+      if (theme !== "palace" && hw < 0.035) {
+        g.globalCompositeOperation = "lighter";
+        const light = g.createRadialGradient(x * T + 8, y * T + 12, 2, x * T + 8, y * T + 12, T * 2.8);
+        light.addColorStop(0, "rgba(255, 180, 100, 0.26)"); light.addColorStop(1, "rgba(255, 180, 100, 0)");
+        g.fillStyle = light; g.fillRect(x * T + 8 - T * 2.8, y * T + 12 - T * 2.8, T * 5.6, T * 5.6);
+        g.globalCompositeOperation = "source-over";
+        g.drawImage(pp, 1 * PP, PP_DECOR + 3 * PP, PP, PP, x * T + T / 2 - PP / 2, y * T + T - PP + 2, PP, PP);
+      } else if (theme === "maze" && hw > 0.965) g.drawImage(pp, 6 * PP, PP_DECOR + (hw > 0.983 ? 2 : 4) * PP, PP, PP, x * T + T / 2 - PP / 2, y * T + T - PP, PP, PP);
+    }
+  }
+}
 export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = MAP_W * T;
   c.height = MAP_H * T;
   const g = c.getContext("2d")!;
+  islandTrees = [];
+  if (f.open?.theme === "island") { paintIsland(f, c, g); return c; }
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H ? 1 : f.solid[x + y * MAP_W]);
   const isFloor = (x: number, y: number) => !at(x, y);
   /** A wall tile with floor right below it shows its brick face. */
@@ -319,6 +461,7 @@ export function paintFloor(f: Floor, wash: string | null = null): HTMLCanvasElem
       }
     }
   }
+  paintDecor(f, g, isFloor, isFace);
   return c;
 }
 

@@ -1,10 +1,10 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { GIANT, TASK, ENEMY_TYPES, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { COLLECTOR, GIANT, TASK, ENEMY_TYPES, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W, ARENA, inArena, touches } from "../src/tower/floor";
 import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
-import { openAsFloor } from "../src/tower/maps";
+import { openAsFloor, openFloor, collectorFloor, mapHash, walkFrom } from "../src/tower/maps";
 
 type Cls = "crusader" | "monk" | "ranger" | "wizard";
 /** A lone player on an open floor with nothing else about, and dummies that stand still. `path`: an ability and the path taken for it. */
@@ -806,5 +806,64 @@ describe("a harder Giant, royal machines of their own, and the Task Master's tes
     expect(t.w.enemies.some((e: any) => e.rival)).toBe(false);
     expect(t.w.common(0).p.find((r: any) => r[0] === "p1")[7] & 4096).toBe(4096);
     expect((World.load(JSON.parse(JSON.stringify(t.w.save()))) as any).players.get("p1").crown).toBe(true);
+  });
+});
+
+describe("the Wandering Collector, Transmigrate Scrolls and the islands", () => {
+  it("In some runs the Collector has a small room of his own on floor 1 or 2, cut into rock and reachable on foot", () => {
+    let with_ = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const no = collectorFloor(seed); expect([0, 1, 2]).toContain(no);
+      for (let f = 1; f <= 3; f++) { const c = openAsFloor(seed, f).open!.collector; if (f !== no) expect(c ?? null).toBeNull(); }
+      if (!no) continue;
+      const fl = openAsFloor(seed, no), c = fl.open!.collector;
+      if (!c) continue;
+      with_++;
+      for (let y = c.room.y; y < c.room.y + c.room.h; y++) for (let x = c.room.x; x < c.room.x + c.room.w; x++) expect(fl.solid[x + y * MAP_W]).toBe(0);
+      // Walled all round but for the passage below.
+      for (let x = c.room.x - 1; x <= c.room.x + c.room.w; x++) expect(fl.solid[x + (c.room.y - 1) * MAP_W]).toBe(1);
+      for (let y = c.room.y; y < c.room.y + c.room.h; y++) { expect(fl.solid[c.room.x - 1 + y * MAP_W]).toBe(1); expect(fl.solid[c.room.x + c.room.w + y * MAP_W]).toBe(1); }
+      expect(walkFrom(fl.solid, Math.floor(fl.spawn.x), Math.floor(fl.spawn.y))[Math.floor(c.x) + Math.floor(c.y) * MAP_W]).toBeGreaterThan(0);
+    }
+    expect(with_).toBeGreaterThan(12); expect(with_).toBeLessThan(36);
+  });
+  it("A transmigrated party's second level is islands: sound maps with every place reachable, a boss hall on floor 6, and the other levels unchanged", () => {
+    for (const seed of [3, 11, 58]) {
+      for (const f of [4, 5, 6]) {
+        const m = openFloor(seed, f, true); expect(m.theme).toBe("island"); expect(m.problems, `${seed}/${f}`).toEqual([]);
+        const fl = openAsFloor(seed, f, true); expect(fl.open!.theme).toBe("island");
+        const steps = walkFrom(fl.solid, Math.floor(fl.spawn.x), Math.floor(fl.spawn.y));
+        for (const o of [fl.shop, fl.shrine, fl.slots, fl.open!.mystic, fl.open!.gate, ...fl.open!.goals]) if (o) expect(steps[Math.floor(o.x) + Math.floor(o.y) * MAP_W], `${seed}/${f}`).toBeGreaterThanOrEqual(0);
+        expect(!!fl.boss).toBe(f === 6);
+        expect(mapHash(m)).not.toBe(mapHash(openFloor(seed, f)));
+      }
+      for (const f of [1, 3, 7, 9]) expect(mapHash(openFloor(seed, f, true))).toBe(mapHash(openFloor(seed, f)));
+    }
+  });
+  it("Each player buys their own scroll for 80 gold; when the first boss dies with a scroll in every hand all are asked, and only if all agree do the islands come", () => {
+    const make = () => {
+      const w: any = new World(5, 3, 0, true); let ms = 0;
+      const ps = [w.addPlayer("p0", "A", "crusader"), w.addPlayer("p1", "B", "monk")];
+      for (let i = 0; i < 3; i++) w.step((ms += 50));
+      for (const p of ps) { p.conn = true; p.gold = 100; }
+      w.floor.open.collector = { x: ps[0].x, y: ps[0].y, room: { x: 0, y: 0, w: 1, h: 1 } }; ps[1].x = ps[0].x; ps[1].y = ps[0].y;
+      const boss = () => { const e = w.spawnEnemy("ogre", ps[0].x + 2, ps[0].y, w.floor.boss.room); w.killEnemy(e, ps[0]); };
+      return { w, ps, boss };
+    };
+    let t = make();
+    t.w.buy("p0", "scroll"); expect(t.ps[0].scroll).toBe(true); expect(t.ps[0].gold).toBe(100 - COLLECTOR.gold);
+    t.w.buy("p0", "scroll"); expect(t.ps[0].gold).toBe(100 - COLLECTOR.gold);
+    // One scroll between two: nobody is asked.
+    t.boss(); expect(t.w.rite).toBeNull();
+    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); t.boss(); expect(t.w.rite).not.toBeNull();
+    t.w.riteVote("p0", true); expect(t.w.alt).toBe(false); t.w.riteVote("p1", false); expect(t.w.rite).toBeNull(); expect(t.w.alt).toBe(false); expect(t.ps[0].scroll).toBe(true);
+    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); t.boss();
+    t.w.riteVote("p0", true); t.w.riteVote("p1", true); expect(t.w.alt).toBe(true); expect(t.ps[0].scroll).toBe(false);
+    expect(t.w.full().alt).toBe(1);
+    const again: any = World.load(JSON.parse(JSON.stringify({ ...t.w.save(), floor: 4 })));
+    expect(again.alt).toBe(true); expect(again.floor.open.theme).toBe("island"); expect(again.dark).toBe(false);
+    const plain: any = new World(5, 4, 0, true); expect(plain.floor.open.theme).toBe("maze");
+    // Enemies are set down on the islands as on any floor.
+    expect(again.packs.length).toBeGreaterThan(10);
   });
 });
