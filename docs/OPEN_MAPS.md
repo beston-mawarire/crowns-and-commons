@@ -488,3 +488,13 @@ the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
     wears a crown for the rest of the run (`Player.crown`); everyone goes back whole.
 - The colosseum holds one thing at a time: no test while the Giant's fight is on or anyone is on the sand.
 - Dev: start options `at: "royal"`, `at: "tasker"`; command `task might|skill`.
+
+## As built, 25 December 2026 (3): more music, boss warnings in a colour for each level
+
+- **Music** (`musicFor` in `client/tower/main.ts`, checked twice a second; tracks fade over 0.45 s). Most pressing
+  first: `sorcerer` while the Mad Sorcerer lives; `boss_1..3` while a boss bar is up (the Giant too); `guardian` once
+  the Tower Guardian is hurt or within 11 tiles; `bossfloor_1..3` on floors 3, 6, 9 outside the fight; otherwise the
+  level's own track. `died` on the screen after the party falls. Beston supplied the nine tracks; re-encoded from
+  320 kbps to VBR quality 6 (26 MB down to 8 MB).
+- **Boss warnings.** A boss's own attacks (`b` on the telegraph event) are red on level 1, pink on level 2, dark
+  purple on level 3 (`BOSS_TONE`). Shared, spread-out and rock warnings keep their own colours.

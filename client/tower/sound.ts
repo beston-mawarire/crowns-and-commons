@@ -194,12 +194,23 @@ export function fanfare(mythic = false) {
   for (const s of [0, 4, 7, 12]) { note(s + 12, end, 1.4, 0.09, "triangle"); note(s, end, 1.4, 0.05, "square"); }
 }
 
-/** Loop a music track ("moonlight" in the lobby; "gameplay", "silent_reach" and "hollow_vale" for the tower's three levels). */
+/** How long the track before fades out when the music changes, in milliseconds. */
+const MUSIC_FADE = 450;
+/**
+ * Loop a music track: "moonlight" in the lobby; "gameplay", "silent_reach" and "hollow_vale" for the tower's three levels;
+ * "bossfloor_1..3" on each level's boss floor and "boss_1..3" in the fight; "guardian", "sorcerer" and "died".
+ * The track before fades out quickly under the new one.
+ */
 export function playMusic(name: string) {
   if (track === name && music) return;
   track = name;
   if (!ctx) return;
-  music?.pause();
+  const old = music;
+  if (old) {
+    const from = old.volume, t0 = performance.now();
+    const fade = () => { const k = (performance.now() - t0) / MUSIC_FADE; if (k >= 1) old.pause(); else { old.volume = from * (1 - k); setTimeout(fade, 40); } };
+    fade();
+  }
   music = new Audio(`/tower/music/${name}.mp3`);
   music.loop = true;
   music.volume = MUSIC_FULL * loud.music;

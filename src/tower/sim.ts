@@ -4382,7 +4382,9 @@ export class World {
   }
 
   private telegraphEvent(t: Telegraph) {
-    return { k: "tg", id: t.id, s: t.shape, x: round2(t.x), y: round2(t.y), a: round2(t.a), r: t.r, l: round2(t.l), w: t.w, h: round2(t.half), ms0: t.ms0, dur: t.dur, f: t.follow, c: t.rock ? 3 : t.share ? 1 : t.spread ? 2 : undefined };
+    return { k: "tg", id: t.id, s: t.shape, x: round2(t.x), y: round2(t.y), a: round2(t.a), r: t.r, l: round2(t.l), w: t.w, h: round2(t.half), ms0: t.ms0, dur: t.dur, f: t.follow, c: t.rock ? 3 : t.share ? 1 : t.spread ? 2 : undefined,
+      // A boss's own attack: drawn in its level's colour.
+      b: t.src !== undefined && this.enemies.find((e) => e.id === t.src)?.boss ? 1 : undefined };
   }
 
   private scaleHp(type: EnemyType) {

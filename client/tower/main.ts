@@ -5,7 +5,7 @@
 import { ARENA, inArena, blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { GIANT, TASK, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
-import { openAsFloor } from "../../src/tower/maps";
+import { openAsFloor, isBossFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
 import { punch, strike, footstep, foe, setVolume, volumeOf, holdSound, synth, fanfare, isMuted, playMusic, sfx, toggleMute, unlockSound, windUp, windFull, levelUp } from "./sound";
@@ -203,7 +203,7 @@ interface Seat { id: string; name: string; cls: ClassId; here: boolean }
 type PRow = [string, number, number, number, number, number, number, number, number, number, number, number];
 type ERow = [number, number, number, number, number, number, number, number, number?];
 interface Snap { ms: number; p: Map<string, PRow>; e: Map<number, ERow>; ev: any[]; el: number; done: boolean }
-interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number }
+interface Tg { id: number; s: string; x: number; y: number; a: number; r: number; l: number; w: number; h: number; ms0: number; dur: number; f?: string; c?: number; b?: number }
 interface Zone { kd: string; x: number; y: number; r: number; ms0: number; dur: number; pulse?: number; f?: string; /** 1: blood left by a Rupture. 2: embers left by a Cinderpop. */ v?: number }
 interface ShotAt { s: Shot; x: number; y: number }
 interface Shot { id: number; mine: boolean; kd: string; x: number; y: number; vx: number; vy: number; ms0: number; range: number; tint?: string; /** How many times the usual size (a bigger icicle, an orb). */ sz?: number }
@@ -366,6 +366,8 @@ const MECHS = {
   hex: ["Silencing Hex!", "Get out of the cone, or only your basic attack will work for a while."],
   spread: ["Chain Spark!", "Spread out. A purple circle only hurts when two of you are in it."],
 };
+/** The colour of a boss's attack warnings on each level, and how much heavier to lay it on so a dark colour still shows on the floor. */
+const BOSS_TONE: [string, number][] = [["255, 90, 60", 1], ["255, 92, 178", 1.15], ["92, 28, 150", 1.6]];
 /** The music for each of the tower's three levels. */
 const LEVEL_MUSIC = ["gameplay", "silent_reach", "hollow_vale"];
 /** Seconds as m:ss. */
@@ -382,9 +384,34 @@ function seedOf(text: string): number {
 
 // ---------- screens ----------
 
+/**
+ * The music for where you are and what is going on, most pressing first: the Mad Sorcerer's fight, a boss fight
+ * (the Giant's too), the Tower Guardian's fight, a level's boss floor before and after its fight, the level's own music.
+ * Out of the game: the dirge after the party falls, otherwise the lobby's music.
+ */
+function musicFor(): string {
+  if ($("#game").hidden) return S.phase === "over" && S.result?.how === "dead" ? "died" : "moonlight";
+  const lvl = Math.min(3, Math.max(1, S.lvl));
+  let sorcerer = false, guardian = false;
+  for (const row of S.snaps.at(-1)?.e.values() ?? []) {
+    const role = row[8] ?? 0;
+    if (role & 64) sorcerer = true;
+    // The guardian's music starts when it is hurt or close, not when it is only somewhere in sight.
+    if (role & 16 && (row[4] < 1 || Math.hypot(row[2] - S.x, row[3] - S.y) < 11)) guardian = true;
+  }
+  if (sorcerer) return "sorcerer";
+  if (S.boss) return `boss_${lvl}`;
+  if (guardian) return "guardian";
+  if (S.floor && isBossFloor(S.floorNo)) return `bossfloor_${lvl}`;
+  return LEVEL_MUSIC[lvl - 1] ?? "gameplay";
+}
+(window as any).towerMusic = musicFor;
+let musicCheck = 0;
+/** Keep the music in step with the game: looked at twice a second, and changed only when it should be something else. */
+function syncMusic(now: number) { if (now < musicCheck) return; musicCheck = now + 500; playMusic(musicFor()); }
 function show(which: "front" | "lobby" | "game") {
   for (const id of ["front", "lobby", "game"]) $("#" + id).hidden = id !== which;
-  playMusic(which === "game" ? LEVEL_MUSIC[S.lvl - 1] ?? "gameplay" : "moonlight");
+  playMusic(musicFor());
 }
 
 function toast(text: string) {
@@ -514,7 +541,7 @@ function loadFloor(m: any) {
   S.quest = m.quest ?? null; S.questRun = m.run ?? noQuestRun(); S.escort = null; openQuest(false);
   S.reviveCost = m.revive ?? 0;
   S.lvl = m.lvl ?? 1; S.par = m.par ?? 0; S.fl0 = m.fl0 ?? 0; S.seed = m.seed;
-  if (!$("#game").hidden) playMusic(LEVEL_MUSIC[S.lvl - 1] ?? "gameplay");
+  if (!$("#game").hidden) playMusic(musicFor());
   // How the floor below went against its par time.
   if (m.lastPar && m.no > 1 && S.parTold !== m.no) {
     S.parTold = m.no;
@@ -2356,6 +2383,7 @@ function blend(rt: number, now: number) {
 }
 
 function draw(now: number, dt: number) {
+  syncMusic(now);
   const f = S.floor!;
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
@@ -3432,7 +3460,7 @@ function drawTelegraphs(sNow: number, now: number) {
       continue;
     }
     if (prog >= 1) {
-      if (t.s !== "portal") S.fx.push({ kind: "ring", x: t.s === "line" ? t.x + (Math.cos(t.a) * t.l) / 2 : t.x, y: t.s === "line" ? t.y + (Math.sin(t.a) * t.l) / 2 : t.y, t0: now, life: 220, r: t.s === "circle" ? t.r : 1.2, colour: "#ff5a3c" });
+      if (t.s !== "portal") S.fx.push({ kind: "ring", x: t.s === "line" ? t.x + (Math.cos(t.a) * t.l) / 2 : t.x, y: t.s === "line" ? t.y + (Math.sin(t.a) * t.l) / 2 : t.y, t0: now, life: 220, r: t.s === "circle" ? t.r : 1.2, colour: t.b && !t.c ? `rgb(${BOSS_TONE[Math.min(3, Math.max(1, S.lvl)) - 1][0]})` : "#ff5a3c" });
       // A big one lands with dust thrown up round its edge; a boss's slam holds the picture for a beat.
       const big = t.s === "circle" && t.r >= 4.5, near = Math.hypot(t.x - S.x, t.y - S.y) < (t.r || 3) + 6;
       if (t.s === "circle" && t.r >= 2.5) emit(DUST, t.x, t.y + 0.2, big ? 22 : 10, "#d9cdb8", { ring: t.r * 0.85, speed: 2.5, z: 0.1, size: 4, life: 0.7 });
@@ -3453,7 +3481,9 @@ function drawTelegraphs(sNow: number, now: number) {
       continue;
     }
     // Red: get out. Blue: stand in it together. Purple: keep it to yourself.
-    const tone = t.c === 1 ? "58, 143, 255" : t.c === 2 ? "176, 108, 255" : "255, 90, 60";
+    // A boss's own attacks wear its level's colour: red on the first level, pink on the second, dark purple on the third.
+    const bossTone = t.b ? BOSS_TONE[Math.min(3, Math.max(1, S.lvl)) - 1] : null;
+    const tone = t.c === 1 ? "58, 143, 255" : t.c === 2 ? "176, 108, 255" : bossTone?.[0] ?? "255, 90, 60";
     ctx.lineWidth = t.c && t.c !== 3 ? scale * 2 : scale; ctx.strokeStyle = `rgb(${tone})`;
     const shape = (grow: number) => {
       ctx.beginPath();
@@ -3465,8 +3495,10 @@ function drawTelegraphs(sNow: number, now: number) {
         ctx.lineTo(x + c * len + s * hw, y + s * len - c * hw); ctx.lineTo(x + s * hw, y - c * hw); ctx.closePath();
       }
     };
-    shape(1); ctx.fillStyle = `rgba(${tone}, 0.16)`; ctx.fill(); ctx.stroke();
-    shape(p); ctx.fillStyle = `rgba(${tone}, 0.50)`; ctx.fill();
+    const deep = !t.c && bossTone ? bossTone[1] : 1;
+    if (deep > 1) ctx.lineWidth = scale * 2;
+    shape(1); ctx.fillStyle = `rgba(${tone}, ${0.16 * deep})`; ctx.fill(); ctx.stroke();
+    shape(p); ctx.fillStyle = `rgba(${tone}, ${Math.min(0.8, 0.5 * deep)})`; ctx.fill();
     if (t.c === 1 || t.c === 2) label(t.c === 1 ? "Bundle up" : "Spread out", x, y - t.r * px * 0.55, `rgb(${tone})`, 0.9);
   }
 }
