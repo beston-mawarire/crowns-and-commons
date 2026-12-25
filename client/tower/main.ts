@@ -3,7 +3,7 @@
 // character at once, shows everyone else a tenth of a second in the past, and draws.
 
 import { ARENA, inArena, blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
-import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
+import { HELM, ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
 import { COLLECTOR, GIANT, TASK, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor, isBossFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
@@ -431,8 +431,11 @@ function musicFor(): string {
     if (role & 16 && (row[4] < 1 || Math.hypot(row[2] - S.x, row[3] - S.y) < 11)) guardian = true;
   }
   if (sorcerer) return "sorcerer";
-  if (S.boss) return `boss_${lvl}`;
+  // The islands have music of their own: one piece for each of their floors, and one for a boss fight there.
+  const isle = S.floor?.open?.theme === "island";
+  if (S.boss) return isle ? "island_boss" : `boss_${lvl}`;
   if (guardian) return "guardian";
+  if (isle) return `island_${((S.floorNo - 1) % 3) + 1}`;
   if (S.floor && isBossFloor(S.floorNo)) return `bossfloor_${lvl}`;
   return LEVEL_MUSIC[lvl - 1] ?? "gameplay";
 }
@@ -731,7 +734,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "xp") S.xp = ev;
     else if (ev.k === "fl0") S.fl0 = ev.ms;
     else if (ev.k === "quest") { const was = S.quest; S.quest = ev.q; S.questRun = ev.run; if (S.talking) renderQuest();
-      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? (S.floor?.open ? "They follow you now. Bring them to the lift alive." : "They follow you now. Search every room, then the lift.") : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is in the deepest room on this floor." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
+      if (ev.q?.accepted && !was?.accepted) toast(ev.q.kind === "escort" ? (S.floor?.open ? "They follow you now. Bring them to the lift alive." : "They follow you now. Search every room, then the lift.") : ev.q.kind === "hunter" ? "The hunt is on: tusks from elites and champions." : ev.q.kind === "faith" ? "The test of faith begins: no health potions." : ev.q.kind === "fetch" ? "The strongbox is with a pack far from the way in." : "The trial is on."); if (ev.q?.done && !was?.done) { sfx("loot", 0.9, 0.8); if (ev.q.kind !== "escort") toast(ev.q.kind === "advBack" && !ev.q.alive ? "The adventurer did not make it. There is no reward." : "Quest done!"); } }
     else if (ev.k === "ail") {
       const word = { stun: "Stunned!", root: "Rooted!", silence: "Silenced!", bleed: "Bleeding!" }[ev.a as string] ?? "";
       const row = S.snaps.at(-1)?.p.get(ev.id), at = ev.id === S.me ? [S.x, S.y] : row ? [row[1], row[2]] : null;
@@ -873,7 +876,7 @@ function onSnapshot(m: any) {
     else if (ev.k === "rage") { if (ev.id === S.me) { toast("A friend is down. You are faster and stronger for 6 seconds!"); S.flash = { t0: performance.now(), colour: "#d94b3d" }; } }
     else if (ev.k === "drop") { S.drops.set(ev.id, ev); sfx("loot", 0.4, 1.4); }
     else if (ev.k === "dropx") S.drops.delete(ev.id);
-    else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward room.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
+    else if (ev.k === "herald") { S.herald = true; S.secret = ev.secret ?? S.secret; banner("The Herald is coming!"); toast(`${ev.by} used a herald key. A harder boss, a better reward.`); sfx("warn", 1, 0.5); S.flash = { t0: performance.now(), colour: "#d94b3d" }; }
     else if (ev.k === "hidden") { banner("A hidden room!"); toast(`${ev.by} broke the cracked wall.`); sfx("crack", 1); sfx("bell", 0.5, 1.3); jolt(6); }
     else if (ev.k === "legend") { if (ev.id === S.me) celebrate(ev.name, !!ev.my); else { toast(`${ev.by} found ${ev.name}!`); sfx("bell", 0.4, 1.2); } }
     else if (ev.k === "level") { banner(`Party level ${ev.lv}!`); sfx("loot", 1, 0.7); S.flash = { t0: performance.now(), colour: "#f2b33d" }; }
@@ -1346,7 +1349,7 @@ const HOW: Record<AbilityId, [string, string]> = {
   bash: ["Arc in front", "Hits every enemy in an arc toward your cursor for part of your armour, shoves them back, stuns them and makes them attack you."],
   aegis: ["Around you", "A dome appears where you stand for 3 seconds. Enemies are pushed out and players inside take no damage. It does not move."],
   smite: ["One target", "A heavy blow on the enemy under your cursor, within reach. With nothing under the cursor, nothing happens and nothing is spent."],
-  avatar: ["Around you", "Your ultimate. For 4 seconds you cannot be hurt and everything near must attack you. Use it when the party is in trouble."],
+  avatar: ["Around you", "Your ultimate. For 4 seconds you take 90% less damage, everything near must attack you, and you heal for 20%. Use it when the party is in trouble."],
   staff: ["Arc in front", "Click, click, click: a combo of three. The third hit is the strongest and knocks back. Each hit that lands gives 4 mana. Wait too long and the combo starts again."],
   sanctuary: ["Around you", "A circle appears where you stand for 4 seconds. It heals players inside for 20% in all and hurts enemies. Friends must stand in it."],
   mend: ["One target", "Heals the friend under your cursor for 40%, within 8 metres. With no friend under the cursor, it heals you."],
@@ -1368,48 +1371,36 @@ const HOW: Record<AbilityId, [string, string]> = {
   attune: ["On a player", "Point at a friend within 12 metres and press C: their mana comes back ten times as fast for 8 seconds. With nobody under your cursor it is cast on you."],
 };
 
-/** The second help page: what the things you find are for. */
+/** The second help page: how a run goes, and what the things you find are for. Kept in step with the game as it is now. */
 const GUIDE: [string, string][] = [
-  ["Chests", "Pack leaders, champions and bosses leave chests. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Pink, and shining: the armoury, a choice of three weapons that each change your basic attack. Gold: the boss. Everyone opens it with F and gets their own loot. A gear chest holds one piece, sometimes two, rarely three, and all of it is yours: wear it or scrap it for gold."],
-  ["Backpack", "Press I. The backpack holds six pieces of gear you are not wearing. From a chest you can wear a piece, keep it in the backpack or scrap it. When you put on something new, the old piece goes to the backpack; if it is full, the old piece is scrapped for gold."],
-  ["Barrels", "Hit a barrel and it goes off. A red powder barrel hurts everything near it, you included. A blue frost barrel freezes enemies and slows you almost to a stop. One barrel sets off the next."],
-  ["Stuns, roots, silences and bleeds", "Some hits leave more than damage. Stunned (stars): you cannot move or act for a moment. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Chargers stun. Skeletons and wogols make you bleed. Necromancers silence. Cultists root. Elites and bosses can do any of them, for longer. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
-  ["Weapon styles", "Some Rare weapons are a kind of their own, and make your basic attack in a different way: a Rapier lunges, a Greatsword sweeps wide, a Spear thrusts and shoves, a Fan Bow looses four arrows, a Glacier Staff throws one huge icicle that may freeze. The card says what it does. Each class has four. A pink armoury chest lets you choose one of three; one Rare weapon in four found elsewhere has a style too. Legendary weapons have powers of their own instead."],
-  ["Reactions", "Some effects set each other off. Shatter: a heavy blow (Smite, the third staff hit, a Focus Shot, a powder barrel) on a frozen enemy breaks the ice, hits half as hard again and chills everything near. Short-Circuit: an icicle or a bleed on a shocked enemy snaps lightning to the enemies around it. Cinderpop and Rupture: knock back a burning or bleeding enemy (Shield Bash, the third staff hit, Cleansing Palm) and it leaves fire or blood on the floor where it stood."],
-  ["Quick enemies", "On every floor, about one in five goblins, orcs, shamans and their like is a quick one: washed yellow, with a » over its head. It moves faster and its warning is much shorter. Kill it first or watch it closely."],
-  ["Slowing enemies", "Shamans, frost zombies and magma blobs slow you for 2 seconds when they hurt you. A blue ring at your feet means you are slowed."],
-  ["Falling", "A player who goes down can be helped up by a friend standing over them. Left too long, they become a ghost. A Monk's Resurrection raises a ghost for nothing. Otherwise the lift brings them back at the next floor for gold: from their own purse first, then shared by the living. If the party cannot pay, they stay a ghost for another floor."],
-  ["Armour", "Armour makes every enemy hit do a little less. Each class has a little of its own, but most of it comes from what you wear. Body armour gives armour by what it is made of: a Crusader's mail gives the most, a Ranger's jerkin half of that, a Monk's robes a quarter and a Wizard's mantle next to none. A Crusader's shield adds a good deal more, so a Crusader is as tough as his gear. Your gear window (I) shows your armour and how much it stops."],
-  ["Kinds of damage", "Some gear raises one kind of damage: blade (a sword's edge: the Crusader's swing and Smite), physical (staffs, arrows, fists, a shield bash), bleed, poison, cold, fire or lightning. It is a line on the item, such as +16% fire damage. Items only carry kinds their class deals, so nothing you find is wasted."],
-  ["Gear", "You wear a weapon, an offhand and armour. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary changes how you play. Each one also carries a bonus of its kind, such as more health or speed; there are no sets to collect. Many change how an attack or an ability works: orbs that circle you, a sword swing that splits the floor, icicles that wait in a ring. A Mythic has two such powers on one piece. Bosses drop Legendaries and Mythics far more often than chests do, and more again when a herald key has made them harder."],
-  ["Shops", "The gatekeeper by the way in on floor 1 sells potions, secret keys and chaos orbs. Every floor after has a peddler somewhere along the way, who also sells gear, a Phoenix Feather and a herald key. A $ on the map once you have seen them."],
-  ["Secret key", "Opens a teal secret chest: gold and Rare gear or better. Some floors hide one beside the small chest, and it is often behind the boss."],
-  ["Chaos orb", "Stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust. Otherwise it is better: a rarity higher, one more piece, a strong bonus with a drawback, or all Legendary."],
-  ["Herald key", "Press G at the boss's door, before the fight. The boss comes back harder, for everyone. Its chest pays twice, and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
-  ["Boss mechanics", "Every third boss attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out."],
-  ["Par time and seeds", "Each floor has a par time, shown under the floor number. Finish under it and everyone gets gold. Every tower has a seed, shown in the menu. Type a seed in the lobby to climb the same tower again."],
-  ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
-  ["Shrines", "Each shrine makes three offerings for gold or for some of your health, and you may take one. A shrine's enchantments are strong but wear off after 5 fights."],
-  ["Slot machine", "Costs gold each spin. It can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. Often it pays nothing."],
-  ["The forge", "An orange chest. Choose one of three reforges: a change to your basic attack that lasts the whole run. A Ranger or Wizard can add shots, make them go through, bounce, jump, split, come back, burst, or fly bigger and faster. A Crusader or Monk can swing wider and further, strike twice, throw a wave, shove, cause bleeding, or clap every third swing. Reforges are not weapons: they stay when you change weapon, they add to each other and to what your weapon already does, and most can be taken two or three times. With all of them taken, the forge betters a piece you wear instead."],
-  ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies and a boss in a hall on its third floor. New kinds of Legendary turn up on each level."],
-  ["The goal and the lift", "The lift is shut until the floor's goal is done; the orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Once anyone has seen the way out, press T to teleport to it, as long as no enemy is after you."],
-  ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming, for a mystery chest. A crystal: keep it whole for 25 seconds while enemies bite it. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
-  ["Enemies that jump and shoot", "Violet leapers jump onto you: leave the circle. Teal archers shoot a quick bolt down a thin line. Red bombers run at you fast and blow up: kill them first or get out of the circle. Pink seers send a slow orb that follows you for a few seconds. Ice-blue lancers draw a long line and fire a beam down it. Yellow bursters throw four shards as they die: up, down, left and right. Lime spitters spit slow green globs straight at you with no warning line: watch the spitter, and step aside. A dodge roll goes through any shot. An enemy shining gold is a jackpot: its chest is all Legendary."],
-  ["Pools and jump points", "A rare red pool fills your health and gives you a health potion; a blue one does the same for mana. Each player may drink once from each. Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you."],
-  ["Spending gold", "A peddler will put new stock on the stall for gold; it costs more each time. On some floors a travelling merchant in purple sells Legendary gear at a high price. For a quarter of the price he will hold a piece for you: it is still there the next time you meet him, and what you paid comes off the price. He will also show you other wares, for a price that rises each time. On every floor a Mystic in blue, marked ✦ on the map once seen, sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
-  ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability is a branch: three ranks along it (stronger, but it costs more mana), and then it splits into three paths. A path changes how the ability works. You may take one path for each ability, and it is for the rest of the run. The number on each ability button is its mana cost."],
-  ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer."],
-  ["The Spell Charm", "A fourth thing to wear, beside your weapon, offhand and armour. It does not come from chests. With one on, your ultimate is a little better, and on the Spell Charm page (press I) you choose one of five things it adds to your ultimate, on top of the ultimate's own path. You choose once for the run."],
-  ["Selling gear", "At a peddler's stall or beside the travelling merchant, press I: each piece in your backpack can be sold for three times what scrapping it pays."],
-  ["Giving gold", "With friends, press I, open Hero and use Give gold to hand a friend 10, 50 or all of your gold."],
-  ["Dark floors", "Some floors are dark: you can only see what is close to you."],
-  ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
+  ["The tower", "Three levels of three floors: the caves of the Goblin Keep, the labyrinth of the Restless Crypt and the halls of the Ember Crown. Each floor is one big map. Each level has its own enemies, and a boss in a hall on its third floor."],
+  ["The goal and the lift", "The lift is shut until the floor's goal is done; orange ! marks on the map show where. In the caves: kill three captains. In the labyrinth: pull three levers with F. In the halls: break three seals with F and kill the guards that come. On a boss floor: find the boss's hall and kill the boss. Then everyone stands on the lift. Once anyone has seen the lift, press T to teleport to it, as long as no enemy is after you."],
+  ["Keys", "Left mouse: basic attack. Right mouse, Q, E: abilities. R: ultimate. C: your support ability, used on the player under your cursor. Space: dodge roll. 1 and 2: health and mana potion. F: use, talk, open. G: chaos orb or herald key. I: gear, skills, Spell Charm and hero. M: the whole map. T: teleport to the lift."],
   ["Packs", "Enemies wait in packs all over the floor. A pack stands still until it sees you, then all of it comes. Run far enough and it gives up and heals. Some packs are led by an elite that drops a chest. A red ring of runes is a champion's vault: a champion guards a red chest there."],
-  ["Party level", "The whole party shares the purple bar at the top. When it fills, press L to pick one small upgrade to your abilities: wider, quicker or longer. It waits until you are ready."],
-  ["The map and the fog", "Ground nobody has been near is dark. The corner map shows what is around you; press M for the whole floor."],
-  ["Going down", "A friend can revive you by standing next to you. If nobody does in time, you come back at the next floor. If everyone is down, the run is over."],
-  ["Giving gear", "With friends, open your gear with I and put a piece down. A friend picks it up with F."],
+  ["Enemies to watch", "Violet leapers jump onto you: leave the circle. Teal archers shoot down a thin line. Red bombers run at you fast and blow up: kill them first or get out of the circle. Pink seers send a slow orb that follows you. Ice-blue lancers fire a beam down a long line. Yellow bursters throw four shards as they die. Lime spitters spit slow globs with no warning. One enemy in five is a quick one: washed yellow, with a » over its head, faster and with a shorter warning. An enemy shining gold is a jackpot: its chest is all Legendary. A dodge roll goes through any shot."],
+  ["Stuns, roots, silences, bleeds and slows", "Stunned (stars): you cannot move or act. Rooted (a chain at your feet): you cannot walk or roll, but you can attack. Silenced (a crossed mark): only your basic attack works. Bleeding (red drops): you lose health each second. Slowed (a blue ring): you walk slower. Dodge the hit and you dodge the effect. The Monk's Cleansing Palm removes them."],
+  ["Bosses", "A boss has three phases and gets faster in each. Every third attack is a mechanic. Crossfire: stand between the lines, then move. Cataclysm: get far away. Stunning Roar: get out of the ring. Grasping Chains: step out of the circle under you. Shared Doom, a blue circle on one of you: bundle up to share the hit. Chain Spark, purple circles on all of you: spread out. Every boss also has a ranged attack of its own. A boss's own warnings are red on the first level, pink on the second and dark purple on the third. Stuns only stagger a boss, and less each time."],
+  ["Falling", "A friend can help you up by standing next to you. Left too long, you become a ghost. A Monk's Resurrection raises a ghost. Otherwise the lift brings you back at the next floor for gold: from your own purse first, then shared by the living. If everyone is down, the run is over."],
+  ["Chests", "Pack leaders, champions and bosses leave chests. Brown: gold and a potion. Blue: gear. Purple: a Lesser Blessing. Green: a mystery. Red: a champion's gear. Orange: the forge. Pink, and shining: the armoury, a choice of three weapons that each change your basic attack. Gold: the boss. Everyone opens a chest with F and gets their own loot."],
+  ["Gear", "You wear headwear, armour, an offhand and a weapon. Gear comes only from chests and shops. Grey is Common, blue Magic, gold Rare, orange Legendary. A Legendary has a power: many change how an attack or an ability works. A Mythic has two powers on one piece. Headwear is always Legendary or Mythic; its powers stand on their own, so they go with anything else you wear. Bosses drop Legendaries and Mythics more often than chests do, and more again when a herald key has made them harder."],
+  ["Backpack", "Press I. The backpack holds six pieces you are not wearing. From a chest you can wear a piece, keep it or scrap it for gold. When you put on something new, the old piece goes to the backpack. At a peddler's stall or beside the travelling merchant, a piece sells for three times what scrapping pays. With friends, you can put a piece down for one of them to pick up with F."],
+  ["Weapon styles and the forge", "Some Rare weapons make your basic attack in a different way: a Rapier lunges, a Greatsword sweeps wide, a Fan Bow looses four arrows. The card says what it does. A pink armoury chest lets you choose one of three. An orange forge chest gives a reforge: a change to your basic attack that lasts the whole run, stays when you change weapon and adds to the others you have."],
+  ["Armour and kinds of damage", "Armour makes every enemy hit do a little less; the gear page shows how much. Most of it comes from body armour and a Crusader's shield. Some gear raises one kind of damage: blade, physical, bleed, poison, cold, fire or lightning. Items only carry kinds their class deals."],
+  ["Skills", "Every party level, and every boss beaten, gives each player a skill point. Press I and open Skills. Each ability can be ranked up three times (stronger, but it costs more mana) and can take one of three paths that change how it works. You may spend a point on a rank or on a path, in any order. A path is for the rest of the run. The number on each ability button is its mana cost."],
+  ["The Spell Charm", "On floor 1 or floor 3 a Summoner waits in a ring of candles. Pay him 100 gold a player and he calls up the Mad Sorcerer. Kill the Sorcerer and everyone gets a Spell Charm. On the Spell Charm page (press I) you choose one of five things it adds to your ultimate, on top of the ultimate's own path. You choose once for the run."],
+  ["Working together", "What one player does to an enemy helps the others. A bleeding enemy freezes twice as fast. A poisoned enemy takes 15% more from swords, staves, arrows and shields. A chilled or frozen enemy takes 20% more from lightning. A burning enemy takes 25% more from poison. A shocked enemy stays stunned longer. A heavy blow on a frozen enemy shatters the ice and chills everything near."],
+  ["Shops", "The gatekeeper by the way in on floor 1 sells potions, secret keys and chaos orbs. Every floor after has a peddler, who also sells gear, a Phoenix Feather and a herald key, and will put out new stock for gold. On some floors a travelling merchant in purple sells Legendary gear at a high price; for a quarter of it he will hold a piece until you meet him again. On every floor a Mystic in blue sells a little more reach, speed or lasting for all your abilities; each one costs more than the last."],
+  ["Shrines, pools and slot machines", "A shrine makes three offerings for gold or for some of your health; you may take one. Its enchantments are strong but wear off after 5 fights. A red pool fills your health and gives a health potion, a blue one does the same for mana; each player may drink once from each. A slot machine costs gold each spin and can pay gold, potions, an enchantment or, rarely, a Lesser Blessing. A violet royal machine costs four times as much and can pay Legendary gear."],
+  ["Lesser Blessings", "Small bonuses that last the whole run. You can hold six. They come from purple chests and some shrines."],
+  ["Secret keys, chaos orbs and herald keys", "A secret key opens a teal secret chest: gold and Rare gear or better. A chaos orb: stand at an unopened blue, red or boss chest and press G. One time in four the chest turns to dust; otherwise it gets better. A herald key: press G at the boss's door, before the fight. The boss comes back harder for everyone, its chest pays twice and a secret chest is certain. On Level 3 it also opens the Herald's Vault: choose one of three Mythics."],
+  ["Events", "A gold star on the map is an event; start it with F. A challenge stone calls three waves, each led by an elite, for a rich chest. A ring of fire is the same, but outside the ring you burn. A circle to hold: stand in it for 20 seconds in all while enemies keep coming. A crystal: keep it whole for 25 seconds. A cursed chest: rich gear at once, but you take a quarter more damage until the next floor."],
+  ["Quests", "A green ? on the map is someone who needs help. Talk with F. A healer wants health potions. Someone lost wants to be led to the lift alive; enemies go for them. A strongbox lies with a pack far from the way in: kill the pack and bring it back. A solo adventurer wants gold and may repay you on a higher level. A hunter wants tusks from elites and champions. Each class has a trial of its own."],
+  ["The Giant's Shrine", "On the second floor of each level, a shrine with a red heart, marked ♥ on the map. Pay 50 gold a player and the whole party is taken to a colosseum to fight the Giant. It is harder on each level. Beat it and every player gets 100 gold and a Giant's Heart: walk over yours for half as much health and mana again, for the rest of the run, and faster feet. A portal in the middle takes you back. The fight is optional."],
+  ["The Task Master", "On some floors, marked ⚔ on the map. Pay 60 gold a player and choose a test in the colosseum. Test of Might: fight wave after wave together, with a new kind of enemy every third wave; each wave beaten is 50 gold for every player, and it ends when you have all fallen. Test of Skill, for two or more: every player for themselves, and the last one standing wears a crown for the rest of the run. Nobody dies in a test."],
+  ["The Wandering Collector", "In some runs he has a small room of his own on floor 1 or 2, marked ✉ on the map. He sells Transmigrate Scrolls for 80 gold; every player needs one of their own. If you all hold one when you stand on the lift after the first boss, you are asked whether to transmigrate. If everyone says yes, the second level is islands under an open sky in place of the labyrinth."],
+  ["Jump points and the map", "Near each corner of a floor is a ring of teal runes: press F on it to jump to the opposite corner, as long as no enemy is after you. Ground nobody has been near is dark on the map. Some floors are dark all over: you can only see what is close to you."],
+  ["Par time and seeds", "Each floor has a par time, shown under the floor number. Finish under it and everyone gets gold. Every tower has a seed, shown in the menu. Type a seed in the lobby to climb the same tower again."],
+  ["Giving to friends", "Press I and open Hero to give a friend gold or a potion."],
 ];
 
 let helpTab = "";
@@ -1418,7 +1409,7 @@ function openHelp(tab: string | null) {
   $("#help").hidden = tab === null;
   if (tab === null) return;
   helpTab = tab;
-  const tabs = [...CLASS_IDS.map((c) => [c, CLASSES[c].name]), ["guide", "Keys, chests and shops"]];
+  const tabs = [...CLASS_IDS.map((c) => [c, CLASSES[c].name]), ["guide", "The tower and what you find"]];
   let body: string;
   if (tab === "guide") body = `<dl class="guide">${GUIDE.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
   else {
@@ -1429,7 +1420,7 @@ function openHelp(tab: string | null) {
         const cost = [a.how === "hold" ? `${a.drain} mana a second` : a.mana ? `${a.mana} mana` : "No mana", i === 0 ? "" : `${a.cd} s cooldown`].filter(Boolean).join(", ");
         return `<li><span class="slot static${i === 4 ? " ult" : ""}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><kbd>${KEYS[i]}</kbd></span><div><b>${a.name}</b> <em class="tag">${HOW[k][0]}</em> <small>${cost}</small><p class="howto">${HOW[k][1]}</p></div></li>`;
       }).join("")}</ul>` +
-      `<p class="note">Space is a dodge roll: nothing can hit you during it. Red shapes on the floor are attacks about to land.</p>`;
+      `<p class="note">Space is a dodge roll: nothing can hit you during it. Coloured shapes on the floor are attacks about to land. Press I and open Skills to rank an ability up or choose a path for it.</p>`;
   }
   $("#help-body").innerHTML = `<div class="tabs">${tabs.map(([id, name]) => `<button class="btn${id === tab ? " gold" : ""}" data-tab="${id}">${name}</button>`).join("")}</div>${body}`;
   for (const b of document.querySelectorAll<HTMLElement>("#help [data-tab]")) b.onclick = () => openHelp(b.dataset.tab!);
@@ -1466,7 +1457,7 @@ const SHOP_ITEMS: Record<string, { name: string; text: string; icon: string }> =
   feather: { name: "Phoenix Feather", text: "Gets you back up once, by itself.", icon: "flask yellow" },
   key: { name: "Secret Key", text: "Opens a locked secret chest: gold and a pick of Rare gear or better.", icon: "pix:key" },
   orb: { name: "Chaos Orb", text: "Press G at an unopened gear or boss chest. It may turn to dust, or come out far better.", icon: "pix:orb" },
-  herald: { name: "Herald Key", text: "Press G at the boss's door. A harder boss for everyone, and a much better reward room.", icon: "pix:herald" },
+  herald: { name: "Herald Key", text: "Press G at the boss's door. A harder boss for everyone, and a much better reward.", icon: "pix:herald" },
 };
 
 /** Small pictures drawn here, a pixel at a time: the secret key, the herald key and the chaos orb's gem. One letter is one colour. */
@@ -1687,6 +1678,21 @@ const SLOT_ICON: Record<Slot, string> = {
   weapon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3l2 2-9 10-3-3zM8 13l3 3-2 2-1-1-3 3-2-2 3-3-1-1z"/></svg>',
   offhand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z"/></svg>',
   armour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l4 2 4-2 5 4-3 4-2-1v11H8V10l-2 1-3-4z"/></svg>',
+  helm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11a6 6 0 0112 0v9h-4v-6h-4v6zM11 2h2v3h-2z"/></svg>',
+};
+/** Headwear, as small pictures: one for each shape a piece can have (HELM.shape). The item's colour fills the shape; holes are cut where two outlines cross. */
+const HELM_ICON: Record<string, string> = {
+  helm: "M6 20V11a6 6 0 0112 0v9h-4v-6h-4v6zM11 2h2v3h-2z",
+  visor: "M5 12a7 7 0 0114 0v3l-4 6H9l-4-6zM7 11h10v2H7zM11 15h2v4h-2z",
+  horned: "M7 20v-8a5 5 0 0110 0v8h-3v-5h-4v5zM2 3c0 5 2 8 5 9l1-2C6 9 4 7 4 3zM22 3c0 5-2 8-5 9l-1-2c2-1 4-3 4-7z",
+  crown: "M3 7l4 5 5-8 5 8 4-5-2 13H5zM7 16h10v2H7z",
+  circlet: "M3 11c3-3 6-4 9-4s6 1 9 4l-2 6c-2-2-4-3-7-3s-5 1-7 3zM12 2l2 3-2 3-2-3z",
+  crest: "M6 21v-8a6 6 0 0112 0v8h-4v-5h-4v5zM11 7c0-4 3-6 8-6-1 2-2 3-2 6 0 2 1 3 2 5-3 0-4-2-5-4z",
+  hood: "M12 2c5 0 8 4 8 10v9h-4c1-5-1-9-4-9s-5 4-4 9H4v-9C4 6 7 2 12 2z",
+  cap: "M5 13a7 7 0 0114 0v2H5zM2 16h20v3H2zM11 3h2v3h-2z",
+  mask: "M4 6c5-2 11-2 16 0v6c0 5-4 8-8 10-4-2-8-5-8-10zM7 10h4v3H7zM13 10h4v3h-4zM11 16h2v3h-2z",
+  halo: "M12 2c5 0 9 1.3 9 3.5S17 9 12 9 3 7.700 3 5.500 7 2 12 2zM12 4c-3 0-5 .7-5 1.500S9 7 12 7s5-.7 5-1.500S15 4 12 4zM8 14a4 4 0 018 0v7H8z",
+  hat: "M8 14l2-11h4l2 11zM1 15h22v3H1zM9 10h6v2H9z",
 };
 /** Each class's own offhand and armour, as small pictures: the item's colour fills the shape. */
 const GEAR_ICON: Record<string, string> = {
@@ -1701,6 +1707,7 @@ const GEAR_ICON: Record<string, string> = {
 };
 /** The picture for an offhand or a piece of armour: the wearer's class decides the shape. */
 function gearIcon(it: Item): string {
+  if (it.slot === "helm") return `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fillart" fill-rule="evenodd" d="${HELM_ICON[HELM.shape[it.legend ?? ""] ?? "helm"] ?? HELM_ICON.helm}"/></svg>`;
   const d = GEAR_ICON[`${S.cls}:${it.slot}`];
   return d ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fillart" d="${d}"/></svg>` : SLOT_ICON[it.slot];
 }
@@ -1927,15 +1934,16 @@ function charmHtml(): string {
 }
 
 function renderBag() {
-  const slots: Slot[] = ["weapon", "offhand", "armour"];
+  const slots: Slot[] = ["helm", "offhand", "armour", "weapon"];
+  const SLOT_NAME: Record<Slot, string> = { helm: "Headwear", offhand: "Offhand", armour: "Armour", weapon: "Weapon" };
   const st = S.st;
   // Armour first, with what it does: the class's own and the gear's together, and the share of each hit it stops on this floor.
   const guard = S.you?.arm !== undefined ? `<li><b>${S.you.arm} armour</b>: enemy hits do ${S.you.cut}% less on this floor</li>` : "";
   const totals = guard + (st ? (Object.keys(st) as (keyof Stats)[]).filter((k) => st[k] && k !== "armour").map((k) => `<li>${statLine(k, st[k])}</li>`).join("") : "");
   const tabs = `<nav class="tabs">${([["gear", "Gear"], ["skills", `Skills${S.pts > 0 ? ` <em>${S.pts}</em>` : ""}`], ["charm", `Spell Charm${S.you?.charm === "" ? " <em>!</em>" : ""}`], ["hero", "Hero"]] as const).map(([id, label]) => `<button class="tab${bagTab === id ? " on" : ""}" data-tab="${id}">${label}</button>`).join("")}<span class="note">Press I to close.</span></nav>`;
-  const gear = `<div class="cards">${slots.map((sl) => {
+  const gear = `<div class="cards worn">${slots.map((sl) => {
     const it = S.gear[sl];
-    return `<div class="lootcard r${it ? it.rarity : 0}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<b>Empty</b><small class="kind">${sl}</small>`}</div>`;
+    return `<div class="lootcard at-${sl} r${it ? it.rarity : 0}${it?.legend2 ? " mythic" : ""}">${it ? itemCard(it, false) + (S.seats.length > 1 && !fighting() ? `<button class="btn give" data-slot="${sl}">Put down for a friend</button>` : "") : `<span class="ghosticon">${SLOT_ICON[sl]}</span><b>Empty</b><small class="kind">${SLOT_NAME[sl]}${sl === "helm" ? ": always Legendary" : ""}</small>`}</div>`;
   }).join("")}</div>
   <h3>Backpack, ${S.pack.length} of ${BAG_SLOTS}</h3>
   <div class="pack">${Array.from({ length: BAG_SLOTS }, (_, i) => {
@@ -1947,7 +1955,7 @@ function renderBag() {
   const hero = `${totals ? `<h3>All together</h3><ul class="totals">${totals}</ul>` : ""}
   <h3>Party level ${S.xp.lv}</h3><p class="note">From the Mystic: abilities cover ${S.ups.area * UP_STEP}% more ground, come back ${S.ups.cd * UP_STEP}% faster and last ${S.ups.dur * UP_STEP}% longer.</p>
   <h3>You carry</h3><p class="note carried">${carried.map(([n, id, name]) => `<span>${pixHtml(id, 28)} ${n} ${name.toLowerCase()}</span>`).join("")}</p>
-  <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Rooms marked with a blue diamond pay one."}</p>
+  <h3>Lesser Blessings, ${S.sigils.length} of ${SIGIL_MAX}</h3><p class="note">${S.sigils.map((id) => SIGILS.find((x) => x.id === id)?.name.replace("Lesser Blessing of ", "")).join(", ") || "None yet. Purple chests and some shrines give them."}</p>
   ${Object.keys(S.forges).length ? `<h3>Reforges</h3><p class="note">${(Object.keys(S.forges) as ReforgeId[]).map((id) => `${REFORGES[id].name}${S.forges[id]! > 1 ? " ×" + S.forges[id] : ""}`).join(", ")}.</p>` : ""}
   ${S.bless.length ? `<h3>Enchantments</h3><p class="note">${S.bless.map((b) => `${BLESSINGS[b.id].name} (${BLESSINGS[b.id].text}, ${b.left} ${b.left === 1 ? "fight" : "fights"} left)`).join(". ")}.</p>` : ""}
   ${S.seats.length > 1 ? `<h3>Give gold</h3><p class="note givegold">${S.seats.filter((o) => o.id !== S.me).map((o) => `<span><b>${esc(o.name)}</b> ${[10, 50].map((n) => `<button class="btn" data-to="${o.id}" data-n="${n}"${(S.you?.gold ?? 0) < n ? " disabled" : ""}>${n}</button>`).join("")}<button class="btn" data-to="${o.id}" data-n="all"${(S.you?.gold ?? 0) < 1 ? " disabled" : ""}>All</button></span>`).join("")}</p>
@@ -4593,7 +4601,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   if (S.quest?.kind === "potions" && S.quest.given > 0 && !S.quest.done) log.push(`<li>Potions for the healer: ${S.quest.given} of ${S.quest.need}</li>`);
   if (R.hunter === 1) log.push(`<li>Tusks for the hunter: ${R.tusks} of ${QUEST.hunter.tusks}</li>`);
   if (R.faith) log.push(R.faith.broken ? '<li class="bad">Test of faith: broken</li>' : `<li>Test of faith: no health potions until floor ${R.faith.until}</li>`);
-  if (S.quest?.kind === "fetch" && S.quest.accepted && !S.quest.done) log.push(`<li>${S.quest.given ? "Take the strongbox back to the merchant" : "Find the strongbox in the deepest room"}</li>`);
+  if (S.quest?.kind === "fetch" && S.quest.accepted && !S.quest.done) log.push(`<li>${S.quest.given ? "Take the strongbox back to the merchant" : "Find the pack that has the strongbox"}</li>`);
   if (R.trial) log.push(R.trial.kind === "alchemy" ? `<li>Barrels for the alchemist: ${R.trial.n} of ${QUEST.alchemy.barrels}</li>` : R.trial.broken ? '<li class="bad">The oath is broken</li>' : R.trial.kind === "oath" ? `<li>Oath: nobody goes down before floor ${R.trial.until}</li>` : `<li>Wager: beat par on floor ${R.trial.until - 1}</li>`);
   if (R.adv && !R.advDone) log.push("<li>The adventurer you helped is somewhere above</li>");
   const html = log.join("");
@@ -4682,7 +4690,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if (f.hidden && S.rooms[f.hidden.room] === 3 && !fighting() && doorsInto(f, f.hidden.room).some((d) => Math.hypot(S.x - d.x, S.y - d.y) <= HIDDEN.reach)) text = "This wall is cracked. Press F to break it.";
   else if (near(f.hidden) && !you.hid && S.rooms[f.hidden!.room] === 2) text = "Press F to open the hidden chest";
   else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
-  else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
+  else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
   else if (nearSlots()) text = slotsHere()?.royal ? `Press F to spin the royal machine for ${slotPrice(S.tier) * ROYAL.price} gold. Three skulls pay Legendary gear.` : `Press F to spin for ${slotPrice(S.tier)} gold`;
   else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";

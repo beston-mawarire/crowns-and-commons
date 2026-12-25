@@ -159,7 +159,7 @@ export class TowerRoom extends DurableObject<Env> {
       if (m.t === "devcmd") return w.dev(pid, String(m.cmd), String(m.arg ?? ""));
       if (m.t === "orb") return w.orb(pid);
       if (m.t === "herald") return w.herald(pid);
-      if (m.t === "drop") return m.slot === "weapon" || m.slot === "offhand" || m.slot === "armour" ? w.drop(pid, m.slot) : undefined;
+      if (m.t === "drop") return m.slot === "weapon" || m.slot === "offhand" || m.slot === "armour" || m.slot === "helm" ? w.drop(pid, m.slot) : undefined;
       if (m.t === "pot") return w.potion(pid, m.k === "mp" ? "mp" : "hp");
       if (m.t === "buy") return w.buy(pid, String(m.item));
       if (m.t === "quest") return w.questAct(pid);

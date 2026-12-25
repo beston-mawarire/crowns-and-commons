@@ -346,6 +346,8 @@ export type TaskKind = "might" | "skill";
  * the second level's floors are islands. One "no" and the party goes on as it would have.
  */
 export const COLLECTOR = { gold: 80, reach: 3 };
+/** Kills by the party, without its wearer being hit, for each step of the Crown of Momentum on an open floor. */
+export const MOMENTUM_KILLS = 8;
 export const SUMMONER = { gold: 100, reach: 3, hp: 6, nova: 3.5, bolts: 10, dmg: 12, hop: 6 };
 /** What holding the ability costs a second. */
 export function drainOf(k: AbilityId, ranks: Ranks, forks: Forked): number {
@@ -941,7 +943,7 @@ export interface Player {
   /** Wears a Spell Charm, and which of its five ways is chosen. */
   charm?: boolean; charmPick?: string;
   /** Giant's Hearts eaten this run, and the floor the last one was eaten on (one a floor). */
-  hearts?: number; heartFloor?: number;
+  hearts?: number; heartFloor?: number; momKills?: number;
   /** Holds a Transmigrate Scroll. */
   scroll?: boolean;
   /** Out of the Task Master's test for now: cannot act or be hit. Wears the crown won in a Test of Skill. */
@@ -3474,6 +3476,8 @@ export class World {
         by.avatarBonus += POWER.avatarPlus.perKill; by.avatarUntil += POWER.avatarPlus.perKill;
       }
     }
+    // Crown of Momentum on the open floors, where there are no rooms to clear: a step for every eight kills by anyone.
+    if (this.open && !this.isProp(e) && !e.rival) for (const q of this.players.values()) if (q.powers.has("momentum") && q.state === "alive") { q.momKills = (q.momKills ?? 0) + 1; if (q.momKills >= MOMENTUM_KILLS) { q.momKills = 0; q.momentum = Math.min(POWER.momentum.most, q.momentum + 1); } }
     if (e.boss?.herald) this.heralds++;
     if (e.boss) this.gainXp(e.boss.herald ? HERALD.xp : XP.boss); else if (e.xp) this.gainXp(e.xp);
     if (e.runner && by) {
@@ -3505,7 +3509,7 @@ export class World {
       this.events.push({ k: "burst", x: round2(e.x), y: round2(e.y), r: 2.5, c: 4 });
     }
     if (e.type === "giant") this.giantFell(e);
-    else if (e.boss && this.open && this.level === 1 && this.floor.boss && e.room === this.floor.boss.room) this.riteAsk();
+
     if (e.boss) {
       // The boss's helpers fall with it.
       for (const o of [...this.enemies]) if (o.room === e.room) this.killEnemy(o, null);
@@ -3560,7 +3564,7 @@ export class World {
     if (this.time < p.guardUntil) dmg *= AID.guard.taken;
     if (blockedHit) { dmg *= 0.25; this.giveKnack(p); }
     if (blockedHit && p.powers.has("reprisal")) { p.ready.bash = 0; if (p.charges.bash) p.charges.bash.n = this.maxCharges(p, "bash"); }
-    p.hitInRoom = true; p.momentum = 0;
+    p.hitInRoom = true; p.momentum = 0; p.momKills = 0;
     // Mind over Matter: half of it comes out of mana, while there is any.
     if (p.powers.has("mindOverMatter") && p.mana > 0) { const paid = Math.min(p.mana, dmg * POWER.mindOverMatter); p.mana -= paid; dmg -= paid; }
     // Spitecoat: whoever struck is struck back.
@@ -3893,6 +3897,10 @@ export class World {
     const here = all.filter((p) => p.state !== "ghost" && p.conn);
     const e = f.elevator;
     const ready = !this.locked.size && this.goalMet && (!f.open || !f.boss || this.roomState[f.boss.room] === 2) && here.length > 0 && here.every((p) => p.state === "alive" && Math.hypot(p.x - e.x, p.y - e.y) <= ELEVATOR.r);
+    // On the first level's last floor, with a scroll in every hand, the lift waits while the party is asked whether to
+    // transmigrate. Stepping off withdraws the question; it is asked again when they all stand on the lift once more.
+    if (!ready && this.rite) { this.rite = null; this.events.push(this.riteEvent()); }
+    if (ready && this.open && !this.alt && !this.riteDone && this.level === 1 && !!f.boss) { if (!this.rite) this.riteAsk(); if (this.rite) { this.elevatorHeld = 0; return; } }
     this.elevatorHeld = ready ? this.elevatorHeld + TICK : 0;
     if (this.elevatorHeld >= ELEVATOR.hold) this.nextFloor();
   }
@@ -4216,7 +4224,7 @@ export class World {
       q.done = true; this.run.hunter = 2;
       // A Ranger is paid in a Legendary bow; everyone else in gold.
       for (const o of everyone) {
-        if (o.cls === "ranger") { const bow = makeItem(this.rng, "ranger", "weapon", 3, this.tier); this.announce(o, [{ kind: "gear", item: bow }]); o.pending.push({ id: this.nextId++, what: "gear", cards: [{ kind: "gear", item: bow }], gold: 0, chest: -7, all: true }); this.tell(o.id, { k: "pending", list: o.pending, fresh: 1 }); }
+        if (o.cls === "ranger") { const bow = makeItem(this.rng, "ranger", "weapon", 3, this.tier, true); this.announce(o, [{ kind: "gear", item: bow }]); o.pending.push({ id: this.nextId++, what: "gear", cards: [{ kind: "gear", item: bow }], gold: 0, chest: -7, all: true }); this.tell(o.id, { k: "pending", list: o.pending, fresh: 1 }); }
         else o.gold += QUEST.hunter.gold + QUEST.hunter.goldPerFloor * this.tier;
       }
     } else if (q.kind === "fetch") {
@@ -5186,9 +5194,11 @@ export class World {
     const lucky = rng32(mix(this.seed, 6161, this.floorNo))();
     this.secret = lucky < (f.bossChest ? SECRET_CHANCE.boss[this.level - 1] ?? 0.7 : f.chest ? SECRET_CHANCE.room : 0) ? this.secretSpot() : null;
     this.heraldOn = false;
+    // A new floor: what works once a floor works again.
+    for (const p of this.players.values()) p.standUsed = false;
     this.giantState = 0; this.giantPaid = false; this.giantHearts = [];
     this.task = null; this.taskDone = false; for (const p of this.players.values()) p.taskOut = false;
-    this.rite = null;
+    this.rite = null; this.riteDone = false;
     this.drops = [];
     this.offers = f.shrine ? shrineOffers(rng32(mix(this.seed, 5151, this.floorNo)), this.floorNo) : [];
     if (this.sealed >= 0) this.roomState[this.sealed] = 3;
@@ -5341,7 +5351,7 @@ export class World {
     else if (cmd === "sorcerer" && p) { for (const o of this.players.values()) o.gold += SUMMONER.gold; const f0 = this.floor.open; if (f0) { f0.conjurer = { x: p.x + 2, y: p.y }; this.conjDone = false; this.conjure(id); } }
     else if (cmd === "void" && p) { this.toVoid(p); }
     else if (cmd === "scrolls") { for (const o of this.players.values()) o.scroll = true; this.dirty = true; }
-    else if (cmd === "rite") { for (const o of this.players.values()) o.scroll = true; this.riteAsk(); }
+    else if (cmd === "rite") { for (const o of this.players.values()) o.scroll = true; this.riteDone = false; this.riteAsk(); }
     else if (cmd === "task" && p) { const f0 = this.floor.open; if (f0) { f0.tasker ??= { x: p.x + 2, y: p.y }; this.taskDone = false; for (const o of this.players.values()) o.gold += TASK.gold; this.teleport(p, f0.tasker.x, f0.tasker.y + 1); this.taskStart(id, arg === "skill" ? "skill" : "might"); } }
     else if (cmd === "giant" && p) { const f0 = this.floor.open; if (f0) { f0.giant ??= { x: p.x + 2, y: p.y }; this.giantPaid = true; this.teleport(p, f0.giant.x, f0.giant.y + 1); this.tribute(id); } }
     else if (cmd === "pick") { p.pick = true; p.ore += 3; }
@@ -5596,10 +5606,12 @@ export class World {
     this.events.push({ k: "hap", t: "scroll", id: p.id, have: all.filter((o) => o.scroll).length, of: all.length });
     this.dirty = true;
   }
-  /** The first level's boss is dead: if every player in the run holds a scroll, ask them all. */
+  /** The question has been answered on this floor: it is not asked twice. */
+  riteDone = false;
+  /** Everyone is on the lift on the first level's last floor: if every player in the run holds a scroll, ask them all. */
   private riteAsk() {
     const all = [...this.players.values()].filter((p) => p.conn && p.state !== "ghost");
-    if (this.alt || !all.length || all.some((p) => !p.scroll)) return;
+    if (this.alt || this.riteDone || this.rite || !all.length || all.some((p) => !p.scroll)) return;
     this.rite = { yes: [] };
     this.events.push(this.riteEvent());
   }
@@ -5607,11 +5619,11 @@ export class World {
   riteVote(id: string, yes: boolean) {
     const p = this.players.get(id);
     if (!this.rite || !p || !p.scroll) return;
-    if (!yes) { this.rite = null; this.events.push({ k: "hap", t: "riteNo", id }, this.riteEvent()); return; }
+    if (!yes) { this.rite = null; this.riteDone = true; this.events.push({ k: "hap", t: "riteNo", id }, this.riteEvent()); return; }
     if (!this.rite.yes.includes(id)) this.rite.yes.push(id);
     const all = [...this.players.values()].filter((o) => o.conn && o.state !== "ghost");
     if (all.every((o) => this.rite!.yes.includes(o.id))) {
-      this.rite = null; this.alt = true;
+      this.rite = null; this.alt = true; this.riteDone = true;
       for (const o of this.players.values()) o.scroll = false;
       this.events.push({ k: "hap", t: "riteYes" });
       this.dirty = true;

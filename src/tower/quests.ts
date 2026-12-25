@@ -78,9 +78,9 @@ export const noQuestRun = (): QuestRun => ({ hunter: 0, tusks: 0, adv: 0, advDon
 
 /** The escort's three stories: who they are and what they say. */
 export const ESCORTS: { name: string; sprite: string; ask: string; thanks: string }[] = [
-  { name: "Lost Squire", sprite: "knight_f", ask: "I lost my party somewhere on this floor. Help me look in every room, then take me to the lift. I will make it worth your while.", thanks: "No sign of them here, so they must have gone up. I can follow from the lift. Take this, with my thanks." },
-  { name: "Lost Child", sprite: "dwarf_f", ask: "I can't find my mum and dad. Can we look in every room? If they are not there, they said to wait at the lift.", thanks: "They're here, at the lift! Thank you! Dad says this is for you." },
-  { name: "Lone Climber", sprite: "elf_m", ask: "I came to climb this tower alone, and my pack was taken from me. Help me search every room for it, then get me to the lift.", thanks: "Found it, and still in one piece. I'll take it from here. You earned this." },
+  { name: "Lost Squire", sprite: "knight_f", ask: "I lost my party somewhere on this floor. Take me to the lift, and I will make it worth your while.", thanks: "No sign of them here, so they must have gone up. I can follow from the lift. Take this, with my thanks." },
+  { name: "Lost Child", sprite: "dwarf_f", ask: "I can't find my mum and dad. They said to wait at the lift if I got lost. Can you take me there?", thanks: "They're here, at the lift! Thank you! Dad says this is for you." },
+  { name: "Lone Climber", sprite: "elf_m", ask: "I came to climb this tower alone, and my pack was taken from me. Get me to the lift and I can go on.", thanks: "Found it, and still in one piece. I'll take it from here. You earned this." },
 ];
 
 /** Who a quest giver is: the name over their head and the picture used for them. */
@@ -110,8 +110,8 @@ export function questSay(q: QuestView, run: QuestRun, floorNo: number, has: { go
     const e = ESCORTS[q.story % ESCORTS.length];
     if (q.done) return { lines: [e.thanks], ...no };
     if (q.failed) return { lines: ["They did not make it."], ...no };
-    if (q.accepted) return { lines: ["Lead on. We look in every room, then the lift. I will stay in the middle when a fight starts. Keep them off me!"], ...no };
-    return { lines: [e.ask, "They follow you. Clear every fight room on this floor with them alive, then bring them to the lift. In a fight they sit in the middle and enemies go for them."], button: "Take them with you", ok: true };
+    if (q.accepted) return { lines: ["Lead on, to the lift. I will stay close. Keep them off me!"], ...no };
+    return { lines: [e.ask, "They follow you. Bring them to the lift alive. Enemies go for them."], button: "Take them with you", ok: true };
   }
   if (q.kind === "adventurer") {
     if (q.done) return { lines: ["A weapon, a shield and armour! I will not forget this. If I find riches higher up, half are yours."], ...no };
@@ -133,8 +133,8 @@ export function questSay(q: QuestView, run: QuestRun, floorNo: number, has: { go
   if (q.kind === "fetch") {
     if (q.done) return { lines: ["My strongbox! Bless you. Here, take this."], ...no };
     if (q.given) return { lines: ["You have it! Please, hand it over."], button: "Give back the strongbox", ok: true };
-    if (q.accepted) return { lines: ["I dropped it in the deepest room on this floor. Clear that room and it will be on the floor."], ...no };
-    return { lines: ["I ran from the monsters and dropped my strongbox. It is in the deepest room on this floor.", "Clear that room, pick the strongbox up and bring it back. I will pay each of you in gold and a piece of gear."], button: "Find the strongbox", ok: true };
+    if (q.accepted) return { lines: ["I dropped it far from the way in. A pack of them has it. Kill them and it will be on the ground."], ...no };
+    return { lines: ["I ran from the monsters and dropped my strongbox. A pack far from the way in has it.", "Kill them, pick the strongbox up and bring it back. I will pay each of you in gold and a piece of gear."], button: "Find the strongbox", ok: true };
   }
   if (q.kind === "oath" || q.kind === "wager" || q.kind === "alchemy") {
     const cls = { oath: "crusader", wager: "ranger", alchemy: "wizard" }[q.kind], name = { oath: "Crusader", wager: "Ranger", alchemy: "Wizard" }[q.kind];

@@ -517,3 +517,19 @@ the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
   Aegis, Shield Bash. Monk: Resurrection, Sanctuary, Palm, Mend. Ranger: Focus Shot, Swift Dash, a trap springing.
   Wizard: Eruption, Fireball, Blink.
 - Dev: start options `alt: 1`, `at: "collector"`; commands `scrolls`, `rite`.
+
+## As built, 25 December 2026 (5): headwear, the question at the lift, island music, the guide rewritten
+
+- **Headwear** (`Slot` "helm", `HELM` in loot.ts). Only ever Legendary or Mythic. 22 Legendaries moved to it from
+  the other three slots, all with powers that stand on their own (none names an ability or the basic attack), so a
+  helm cannot clash with what is worn elsewhere. A Legendary made for another slot comes as headwear 22% of the time
+  (`HELM.share`), unless the caller needs that very slot (`plain`). Each has a picture (`HELM.shape`, `HELM_ICON`).
+  The gear page lays what you wear out as headwear on top, armour under it, offhand and weapon at its sides.
+- **Drop rates, a little lower.** Legendary odds from chests 3/5/6/8% to 2.6/4.4/5.3/7%; bosses 55% to 50%
+  (herald 85% to 80%); boss Mythic 25% to 22% (herald 50% to 45%); `MYTHIC_CHANCE` 0.15 to 0.13.
+- **The transmigrate question** is put when everyone stands on the lift of the first level's last floor, not when the
+  boss dies. The lift waits for the answer. Stepping off withdraws it; a "no" is final for the floor (`riteDone`).
+- **Island music:** `island_1..3` for floors 4 to 6 and `island_boss` for a boss fight there.
+- **Words.** The how-to-play guide is rewritten for the game as it is. Quest lines, the herald key's lines and two
+  Legendaries no longer speak of rooms. Last Stand Helm works once a floor; the Crown of Momentum gains a step for
+  every 8 kills by the party without its wearer being hit (`MOMENTUM_KILLS`) on the open floors.

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
 import { COLLECTOR, GIANT, TASK, ENEMY_TYPES, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W, ARENA, inArena, touches } from "../src/tower/floor";
-import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
+import { rng32 } from "../src/tower/rng";
+import { HELM, WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor, openFloor, collectorFloor, mapHash, walkFrom } from "../src/tower/maps";
 
 type Cls = "crusader" | "monk" | "ranger" | "wizard";
@@ -840,30 +841,64 @@ describe("the Wandering Collector, Transmigrate Scrolls and the islands", () => 
       for (const f of [1, 3, 7, 9]) expect(mapHash(openFloor(seed, f, true))).toBe(mapHash(openFloor(seed, f)));
     }
   });
-  it("Each player buys their own scroll for 80 gold; when the first boss dies with a scroll in every hand all are asked, and only if all agree do the islands come", () => {
+  it("Each player buys their own scroll for 80 gold; with a scroll in every hand all are asked once they stand on the first level's last lift, and only if all agree do the islands come", () => {
     const make = () => {
       const w: any = new World(5, 3, 0, true); let ms = 0;
       const ps = [w.addPlayer("p0", "A", "crusader"), w.addPlayer("p1", "B", "monk")];
       for (let i = 0; i < 3; i++) w.step((ms += 50));
       for (const p of ps) { p.conn = true; p.gold = 100; }
       w.floor.open.collector = { x: ps[0].x, y: ps[0].y, room: { x: 0, y: 0, w: 1, h: 1 } }; ps[1].x = ps[0].x; ps[1].y = ps[0].y;
-      const boss = () => { const e = w.spawnEnemy("ogre", ps[0].x + 2, ps[0].y, w.floor.boss.room); w.killEnemy(e, ps[0]); };
-      return { w, ps, boss };
+      // The boss is dead and the way out is open: everyone stands on the lift.
+      w.roomState[w.floor.boss.room] = 2; w.liftFound = true; if (w.goal) for (const g of w.goal.spots) g.state = 2;
+      const lift = (secs = 0.2) => { for (const p of ps) { p.x = w.floor.elevator.x; p.y = w.floor.elevator.y; } for (let i = 0; i < secs / TICK; i++) w.step((ms += 50)); };
+      return { w, ps, lift };
     };
     let t = make();
     t.w.buy("p0", "scroll"); expect(t.ps[0].scroll).toBe(true); expect(t.ps[0].gold).toBe(100 - COLLECTOR.gold);
     t.w.buy("p0", "scroll"); expect(t.ps[0].gold).toBe(100 - COLLECTOR.gold);
-    // One scroll between two: nobody is asked.
-    t.boss(); expect(t.w.rite).toBeNull();
-    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); t.boss(); expect(t.w.rite).not.toBeNull();
+    // One scroll between two: nobody is asked, and the lift leaves as it always does.
+    t.lift(); expect(t.w.rite).toBeNull(); t.lift(6); expect(t.w.floorNo).toBe(4); expect(t.w.floor.open.theme).toBe("maze");
+    // A scroll each: asked only once they all stand on the lift, and the lift waits for the answer.
+    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); for (let i = 0; i < 4; i++) t.w.step(1e6 + i * 50); expect(t.w.rite).toBeNull();
+    t.lift(); expect(t.w.rite).not.toBeNull(); t.lift(6); expect(t.w.floorNo).toBe(3);
+    // Stepping off withdraws it; stepping back on asks again.
+    t.ps[1].x += 8; for (let i = 0; i < 3; i++) t.w.step(2e6 + i * 50); expect(t.w.rite).toBeNull(); t.lift(); expect(t.w.rite).not.toBeNull();
     t.w.riteVote("p0", true); expect(t.w.alt).toBe(false); t.w.riteVote("p1", false); expect(t.w.rite).toBeNull(); expect(t.w.alt).toBe(false); expect(t.ps[0].scroll).toBe(true);
-    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); t.boss();
+    // A no is final for the floor: the lift goes, to the labyrinth.
+    t.lift(6); expect(t.w.floorNo).toBe(4); expect(t.w.floor.open.theme).toBe("maze");
+    t = make(); t.w.buy("p0", "scroll"); t.w.buy("p1", "scroll"); t.lift();
     t.w.riteVote("p0", true); t.w.riteVote("p1", true); expect(t.w.alt).toBe(true); expect(t.ps[0].scroll).toBe(false);
     expect(t.w.full().alt).toBe(1);
-    const again: any = World.load(JSON.parse(JSON.stringify({ ...t.w.save(), floor: 4 })));
+    t.lift(6); expect(t.w.floorNo).toBe(4); expect(t.w.floor.open.theme).toBe("island");
+    const again: any = World.load(JSON.parse(JSON.stringify(t.w.save())));
     expect(again.alt).toBe(true); expect(again.floor.open.theme).toBe("island"); expect(again.dark).toBe(false);
     const plain: any = new World(5, 4, 0, true); expect(plain.floor.open.theme).toBe("maze");
     // Enemies are set down on the islands as on any floor.
     expect(again.packs.length).toBeGreaterThan(10);
+  });
+});
+
+describe("headwear", () => {
+  it("Headwear is its own slot, comes only as a Legendary in place of another, and holds only powers that stand on their own", () => {
+    const helms = LEGENDS.filter((l) => l.slot === "helm");
+    expect(helms.length).toBeGreaterThanOrEqual(20);
+    for (const l of helms) {
+      expect(l.cls, l.id).toBeUndefined(); expect(HELM.shape[l.id], l.id).toBeTruthy();
+      expect(WILD_DECEMBER.includes(l.id) || WILD_ABILITY.includes(l.id), l.id).toBe(false);
+      // Nothing that names an ability or the basic attack.
+      expect(/Smite|Aegis|Bash|Avatar|Sanctuary|Mend|Palm|Resurrect|Arrow|Trap|Dash|Focus|Icicle|Flame|Zap|Blink|Eruption|swing|sword|staff|bow|basic attack/i.test(l.text ?? ""), l.id).toBe(false);
+    }
+    for (const slot of ["weapon", "offhand", "armour"]) expect(LEGENDS.filter((l) => l.slot === slot).length).toBeGreaterThanOrEqual(35);
+    const r = rng32(99); let helm = 0, n = 0;
+    for (let i = 0; i < 900; i++) { const it = makeItem(r, (["crusader", "monk", "ranger", "wizard"] as const)[i % 4], (["weapon", "offhand", "armour"] as const)[i % 3], 3, 2); n++; if (it.slot === "helm") { helm++; expect(LEGENDS.find((l) => l.id === it.legend)!.slot).toBe("helm"); } else expect(LEGENDS.find((l) => l.id === it.legend)!.slot).toBe(it.slot); }
+    expect(helm / n).toBeGreaterThan(0.15); expect(helm / n).toBeLessThan(0.3);
+    for (let i = 0; i < 300; i++) expect(makeItem(r, "ranger", "armour", (i % 3) as 0 | 1 | 2, 2).slot).toBe("armour");
+  });
+  it("A helm is worn beside the other three pieces and its power counts", () => {
+    const t = one("monk"); const r = rng32(7);
+    let helm = makeItem(r, "monk", "weapon", 3, 2); while (helm.slot !== "helm" || helm.legend !== "oak") helm = makeItem(r, "monk", "weapon", 3, 2);
+    const hp = t.p.maxHp; t.p.maxHp = t.p.hp = 0; t.w.recalc(t.p); const base = t.p.maxHp;
+    t.p.gear.helm = helm; t.w.recalc(t.p); expect(t.p.maxHp).toBeGreaterThan(base); void hp;
+    const again: any = World.load(JSON.parse(JSON.stringify(t.w.save()))); expect(again.players.get("p0").gear.helm.legend).toBe("oak");
   });
 });
