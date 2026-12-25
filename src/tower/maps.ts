@@ -477,7 +477,7 @@ const far = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 /** `near`: how far from the way out it may stand. `cut`: how many floor tiles building it may leave stranded (they are filled in). */
 export const ARENA = { w: 28, h: 20, rock: 2, tunnel: 30, near: 70, fromStart: 45, cut: 400 };
 /** How far the special places of a floor keep from the way in, the way out and each other. */
-export const PLACES = { royal: 0.35, fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55, vein: 0.5, pools: 0.3, merchant: 0.5 };
+export const PLACES = { tasker: 0.4, royal: 0.3, fromStart: 22, fromExit: 14, apart: 16, shrine: 0.6, slots: 0.4, vault: 0.5, event: 0.65, quest: 0.6, well: 0.3, corner: 24, cornerReach: 55, vein: 0.5, pools: 0.3, merchant: 0.5 };
 /** Is this the last floor of its level, where the boss waits? */
 export const isBossFloor = (floorNo: number) => floorNo % FLOORS_PER_LEVEL === 0;
 
@@ -665,7 +665,15 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
     conjAt = got ? { x: got.x, y: got.y } : null;
   }
   // Some slot machines are the royal kind. Decided last of all, so nothing above moves because of it.
-  const royal = !!slots && r() < PLACES.royal;
+  // A royal slot machine is a machine of its own: a floor can have one, an ordinary one, both or neither.
+  const lastSpot = (salt: number, chance: number) => {
+    const d = rng32(mix(seed, salt, floorNo));
+    if (d() >= chance) return null;
+    let ss = pool.filter((s) => free(s) && dry(s));
+    if (!ss.length) ss = pool.filter((s) => bare(s) && dry(s) && steps[s.x + s.y * m.w] >= 8 && taken.every((t) => far(t.x - s.x, t.y - s.y) >= 6));
+    const got = take(ss.length ? ss[int(d, 0, ss.length - 1)] : undefined);
+    return got ? { x: got.x, y: got.y } : null;
+  };
   // The Giant's Shrine: on the second floor of each level. Its own dice, and chosen last, so nothing above moves.
   let giantAt: { x: number; y: number } | null = null;
   if (floorNo % FLOORS_PER_LEVEL === 2) {
@@ -675,6 +683,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
     const got = take(gs.length ? gs[int(gr, 0, gs.length - 1)] : undefined);
     giantAt = got ? { x: got.x, y: got.y } : null;
   }
+  const royalAt = lastSpot(7227, PLACES.royal), taskerAt = lastSpot(6336, PLACES.tasker);
   const region = new Int16Array(tiles).fill(-1), door = new Int16Array(tiles).fill(-1);
   const rooms: Floor["rooms"] = [{ id: 0, gx: 0, gy: 0, x: 0, y: 0, w: m.w, h: m.h, kind: "entrance", focus: { ...spawn }, links: [], depth: 0, doors: [] }];
   let elevator = { x: m.exit.x + 0.5, y: m.exit.y + 0.5, room: 0 }, gate = { x: elevator.x, y: elevator.y };
@@ -695,7 +704,7 @@ export function openAsFloor(seed: number, floorNo: number): Floor {
   }
   return {
     seed, no: floorNo, solid, door, region, rooms, corridors: [], pillars: [],
-    spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots: slots ? { ...slots, royal } : null, fork: null, quest, hidden: null,
-    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, giant: giantAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
+    spawn, elevator, chest: null, shop, boss, bossChest, shrine, slots, fork: null, quest, hidden: null,
+    open: { theme: m.theme, areas: m.areas, path: m.path, goals, gate, vault: vaultAt ? { x: vaultAt.x, y: vaultAt.y } : null, wells, jumps, pools, veins, merchant: merchantAt ? { x: merchantAt.x, y: merchantAt.y } : null, mystic: mysticAt ? { x: mysticAt.x, y: mysticAt.y } : null, conjurer: conjAt, giant: giantAt, royal: royalAt, tasker: taskerAt, event: eventAt ? { x: eventAt.x, y: eventAt.y, kind: eventKind } : null },
   };
 }

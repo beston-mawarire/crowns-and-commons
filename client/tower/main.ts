@@ -4,7 +4,7 @@
 
 import { ARENA, inArena, blocked, doorsInto, makeFloor, MAP_H, MAP_W, moveCircle, roomAt, touches, type Floor } from "../../src/tower/floor";
 import { ROYAL, sellGold, REFORGES, type ReforgeId, type Forges, ARTS, artOf, type ArtId, ELITE_TRAITS, styleOf, lookOf, LEGENDS, scrapGold, tagLine, POWER, CARRY, BLESSINGS, LEVEL_MAX, REELS, slotPrice, UP_STEP, UPS, type BlessId, type Offer, type UpId, CHEST_COLOUR, DARK_SIGHT, HOLD_ZONE, MOD_NAME, ringRadius, spikePlates, itemLines, RARITY, REWARD_NAME, SIGIL_MAX, SIGILS, statLine, type Item, type Pending, type RewardKind, type RoomMod, type Slot, type Stats } from "../../src/tower/loot";
-import { GIANT, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
+import { GIANT, TASK, CHARMS, CHARM, SUMMONER, AID, OPEN, HAP, MERCHANT, MYSTIC, mysticPrice, leapOf, FORKS, RANK, RANK_UTILITY, howOf, manaCost, drainOf, rerollPrice, type Ranks, type Forked, SERVICES, servicePrice, type ServiceId, LEAP, ENEMY_TYPES, BAG_SLOTS, HIDDEN, ABILITY, CLASSES, CLASS_IDS, ERUPTION, FLAME, FOCUS, LEVEL_NAMES, POTION, ROLL, SHOP, SHRINE, SLOTS, type AbilityId, type ClassId } from "../../src/tower/sim";
 import { openAsFloor } from "../../src/tower/maps";
 import { ESCORTS, noQuestRun, QUEST, questSay, questWho, type QuestRun, type QuestView } from "../../src/tower/quests";
 import { glowSprite, spriteTint, weaponStyle, weaponTurned, spriteHtml, atlasReady, frame, frameOne, paintFloor, sprite, spriteTurned, T, VOID, rockSprite } from "./draw";
@@ -80,9 +80,23 @@ const ENEMY_ART: { sprite: string; r: number; zoom: number; two: boolean; tint?:
   { sprite: "goblin", r: 0.4, zoom: 1.0, two: true, tint: "#ff3a1a" },
   // The Giant of the colosseum: an ogre twice the size of the Ogre King, the colour of old bronze.
   { sprite: "ogre", r: 1.2, zoom: 2.1, two: true, tint: "#c98a3a" },
+  // A player's stand-in in a Test of Skill is never sent to a browser; this line only keeps the list in step with the server's.
+  { sprite: "", r: 0.4, zoom: 1, two: false },
 ];
-const NAPPER_TYPE = ENEMY_ART.length - 3;
-const BOMBER_TYPE = ENEMY_ART.length - 2;
+const NAPPER_TYPE = ENEMY_TYPES.indexOf("napper");
+const BOMBER_TYPE = ENEMY_TYPES.indexOf("bomber");
+/** The Task Master's test as the server last told it: whether he has set one on this floor, which kind runs, its state, the wave on the sand, waves beaten, and who is out. */
+let taskNow: { done: number; kind: string; s: number; wave: number; cleared: number; out: string[] } = { done: 0, kind: "", s: -1, wave: 0, cleared: 0, out: [] };
+function nearTasker() {
+  const at = taskNow.done ? null : S.floor?.open?.tasker;
+  return !!at && !inArena(S.x) && Math.hypot(S.x - at.x, S.y - at.y) < TASK.reach && myRow()?.[6] === 0;
+}
+/** The slot machine you stand at, if any: the floor's ordinary one or its royal one. */
+function slotsHere(): { x: number; y: number; royal: boolean } | null {
+  const f = S.floor;
+  if (!f || myRow()?.[6] !== 0) return null;
+  return [f.slots ? { x: f.slots.x, y: f.slots.y, royal: !!f.slots.royal } : null, f.open?.royal ? { x: f.open.royal.x, y: f.open.royal.y, royal: true } : null].find((o) => !!o && Math.hypot(S.x - o.x, S.y - o.y) < SLOTS.reach) ?? null;
+}
 /** The Giant's Shrine as the server last told it: 0 waiting, 1 the fight is on, 2 won; whether it is paid for; hearts on the sand as [id, x, y]. */
 let giantNow: { s: number; paid: number; hearts: number[][] } = { s: 0, paid: 0, hearts: [] };
 /** Standing at the Giant's Shrine on the floor. */
@@ -91,7 +105,7 @@ function nearGiantShrine() {
   return !!at && !inArena(S.x) && (giantNow.s !== 2 || giantNow.hearts.length > 0) && Math.hypot(S.x - at.x, S.y - at.y) < GIANT.reach && myRow()?.[6] === 0;
 }
 /** Standing at the portal in the colosseum, once the Giant is dead. */
-function nearGiantPortal() { return giantNow.s === 2 && inArena(S.x) && Math.hypot(S.x - ARENA.x, S.y - ARENA.y) < GIANT.portal && myRow()?.[6] === 0; }
+function nearGiantPortal() { return giantNow.s === 2 && taskNow.s < 0 && inArena(S.x) && Math.hypot(S.x - ARENA.x, S.y - ARENA.y) < GIANT.portal && myRow()?.[6] === 0; }
 /** Mana the Spell Charm takes off an ability's cost for you. */
 const charmLess = (k: AbilityId) => (S.you?.charm !== undefined && k === "eruption" ? CHARM.eruptionMana : 0);
 /** Whether the Summoner still waits on this floor. Warriors of light, as the last snapshot had them. Rings of light that go about with a player. */
@@ -487,6 +501,7 @@ function loadFloor(m: any) {
   chart = S.floor.open ? newChart(S.floor) : null;
   S.goal = m.goal ?? { kind: "", st: [] }; S.liftFound = !!m.lf; S.tier = m.tier ?? m.no; S.vaultDone = !!m.vd; S.dark = !!m.dark; S.bolts = []; S.veinsDone = m.veins ?? []; S.mining = null;
   summonerHere = !!m.conj; auras.clear();
+  if (m.task) taskNow = { done: m.task.done, kind: m.task.kind, s: m.task.s, wave: m.task.wave, cleared: m.task.cleared, out: m.task.out ?? [] }; else taskNow = { done: 0, kind: "", s: -1, wave: 0, cleared: 0, out: [] };
   giantNow = m.giant ? { s: m.giant.s, paid: m.giant.paid, hearts: m.giant.hearts ?? [] } : { s: 0, paid: 0, hearts: [] };
   warden = m.warden ? { x: m.warden[0], y: m.warden[1], secs: m.warden[2] } : null;
   if (m.warden) setTimeout(() => banner("Something old walks this floor", 5), 3200);
@@ -701,7 +716,21 @@ function onSnapshot(m: any) {
       jolt(12, Math.random() * 6.28); foe("rush", 0.8);
     } else if (ev.k === "hap") {
       const who = (id: string) => S.seats.find((o) => o.id === id)?.name ?? "A friend";
-      if (ev.t === "giant") {
+      if (ev.t === "task") taskNow = { done: ev.done, kind: ev.kind, s: ev.s, wave: ev.wave, cleared: ev.cleared, out: ev.out ?? [] };
+      else if (ev.t === "taskGo") {
+        S.flash = { t0: performance.now(), colour: "#e8c070" }; synth("boom", 0.8); sfx("door", 0.8, 0.6); openShop(false);
+        banner(ev.kind === "might" ? "Test of Might" : "Test of Skill", 3.5); toast(ev.kind === "might" ? "Beat every wave. Fall and you are out." : "Every player for themselves. Wait for the word.");
+      }
+      else if (ev.t === "fight") { banner("Fight!", 1.8); synth("boom", 0.6); jolt(6); }
+      else if (ev.t === "wave") { banner(`Wave ${ev.n}`, 2); sfx("warn", 0.8, 0.8); if (ev.fresh) toast("Something new comes with this wave."); }
+      else if (ev.t === "waveDone") { sfx("loot", 0.8, 1.1); toast(`Wave ${ev.n} beaten: ${ev.gold} gold each so far.`); }
+      else if (ev.t === "out") { if (ev.id === S.me) { banner("You are out", 3); S.flash = { t0: performance.now(), colour: "#3a0a0a" }; } else toast(`${who(ev.id)} is out.`); synth("boom", 0.4); }
+      else if (ev.t === "champion") { if (ev.id) { banner(ev.id === S.me ? "You win the crown" : `${who(ev.id)} wins the crown`, 4); fanfare?.(); } }
+      else if (ev.t === "taskEnd") {
+        S.flash = { t0: performance.now(), colour: "#e6dcff" }; sfx("aegis", 0.7, 1.4);
+        if (ev.kind === "might") { banner(ev.waves === 1 ? "1 wave beaten" : `${ev.waves} waves beaten`, 4); toast(ev.gold ? `The Task Master pays ${ev.gold} gold each.` : "The Task Master pays nothing for that."); }
+      }
+      else if (ev.t === "giant") {
         const was = giantNow.s; giantNow = { s: ev.s, paid: ev.paid, hearts: ev.hearts ?? [] };
         if (ev.s === 1 && was === 0) { S.flash = { t0: performance.now(), colour: "#e8c070" }; synth("boom", 0.8); sfx("door", 0.8, 0.6); banner("The Colosseum", 4); }
         else if (ev.s === 2 && was === 1) { fanfare?.(); toast("Walk over a heart to eat it. The portal in the middle leads back."); }
@@ -1426,13 +1455,10 @@ function nearShrine() {
 
 let blessHtml = "", carryHtml = "";
 
-function nearSlots() {
-  const at = S.floor?.slots;
-  return !!at && Math.hypot(S.x - at.x, S.y - at.y) < SLOTS.reach && myRow()?.[6] === 0;
-}
+function nearSlots() { return !!slotsHere(); }
 
 function openShop(open: boolean) {
-  S.shop = open && (nearShop() || nearShrine() || nearMerchant() || nearMystic());
+  S.shop = open && (nearShop() || nearShrine() || nearMerchant() || nearMystic() || nearTasker());
   $("#shop").hidden = !S.shop;
   if (S.shop) renderShop();
 }
@@ -1440,6 +1466,19 @@ function openShop(open: boolean) {
 let shopHtml = "";
 function renderShop() {
   const shop = S.floor?.shop, you = S.you;
+  if (you && !nearShop() && !nearMerchant() && !nearMystic() && nearTasker()) {
+    // The Task Master: one fee for the party, and a choice of two tests.
+    const price = TASK.gold * S.seats.length, purse = S.seats.length > 1 ? "from the party's purses" : "";
+    const swords = "M5 4l12 12 M17 4L5 16 M4 19l3-3 M18 19l-3-3", fist = "M7 11V7a2 2 0 014 0v3 M11 10V6a2 2 0 014 0v5 M15 11V8a2 2 0 014 0v6a6 6 0 01-6 6h-1a6 6 0 01-5-3l-3-5a2 2 0 013-2l2 2";
+    const html = `<h2>The Task Master</h2><p class="note">Pay ${price} gold ${purse} and choose a test. You go to the colosseum at once. You have <b>${you.gold} gold</b>.</p>` +
+      `<button class="btn buy" data-item="task:might"><span class="rune"><svg viewBox="0 0 24 24"><path d="${fist}"/></svg></span><span><b>Test of Might</b><small>Fight wave after wave together. Every wave beaten is ${TASK.prize} more gold each. It ends when you all fall.</small></span><em>${price}</em></button>` +
+      `<button class="btn buy" data-item="task:skill" ${S.seats.length < 2 ? "disabled" : ""}><span class="rune"><svg viewBox="0 0 24 24"><path d="${swords}"/></svg></span><span><b>Test of Skill</b><small>${S.seats.length < 2 ? "Needs two or more players." : "Every player for themselves. The last one standing wears a crown for the rest of the run."}</small></span><em>${price}</em></button>` +
+      `<p class="note">Nobody dies in a test. Walk away or press F to close.</p>`;
+    if (html === shopHtml) return;
+    $("#shop").innerHTML = shopHtml = html;
+    for (const b of document.querySelectorAll<HTMLElement>("#shop .buy")) b.onclick = () => { send({ t: "buy", item: b.dataset.item }); sfx("page", 0.7); openShop(false); };
+    return;
+  }
   if (you && !nearShop() && !nearMerchant() && nearMystic()) {
     // The Mystic: wider, quicker or longer abilities, as often as you can pay. Each one costs more than the last.
     const have = S.ups.area + S.ups.cd + S.ups.dur, price = mysticPrice(S.tier, have);
@@ -1544,7 +1583,7 @@ function interact() {
   if (nearQuest() && !fighting()) return openQuest(true);
   // Gear a friend put down comes first, even beside a shop.
   if (nearDrop() && !fighting()) return void send({ t: "act" });
-  if (nearShop() || nearShrine() || nearMerchant() || nearMystic()) return openShop(true);
+  if (nearShop() || nearShrine() || nearMerchant() || nearMystic() || nearTasker()) return openShop(true);
   if (nearSlots()) return void send({ t: "buy", item: "spin" });
   if (nearSummoner()) return void send({ t: "buy", item: "conjure" });
   if (nearGiantShrine() || nearGiantPortal()) return void send({ t: "buy", item: "giant" });
@@ -1962,7 +2001,7 @@ function tryCast(k: AbilityId) {
   const basic = k === kit()[0];
   // Stunned: nothing works. Silenced: only the basic attack.
   const ails = myRow()?.[7] ?? 0;
-  if (ails & 256 || (ails & 1024 && !basic)) return;
+  if (ails & 256 || ails & 8192 || (ails & 1024 && !basic)) return;
   if (basic) {
     if (S.chan || now - S.lastBasic < (S.you.bcd || def.cd) * 1000 + 20) return;
     S.lastBasic = now;
@@ -2076,7 +2115,7 @@ function loop(now: number) {
     if (S.held.has(0) && howOf(kit()[0], S.forks) === "press") tryCast(kit()[0]);
     // The server ends a held spell when the mana is gone.
     if (S.chan && S.you && S.you.mana <= 0) { const slot = kit().indexOf(S.chan); S.held.add(slot); release(slot); }
-    if (S.shop && !nearShop() && !nearShrine() && !nearMerchant() && !nearMystic()) openShop(false);
+    if (S.shop && !nearShop() && !nearShrine() && !nearMerchant() && !nearMystic() && !nearTasker()) openShop(false);
     if (S.picking && fighting()) openPick(false);
   }
   if (now - lastInput > 1000 / INPUT_HZ && S.epoch) {
@@ -3034,6 +3073,7 @@ function drawSlots(x: number, y: number, now: number, royal = false) {
 function drawProps(f: Floor, now: number) {
   const px = tilePx();
   if (f.slots && S.seen.has(f.slots.room)) { const [x, y] = toScreen(f.slots.x, f.slots.y); drawSlots(x, y, now, !!f.slots.royal); }
+  if (f.open?.royal) { const [x, y] = toScreen(f.open.royal.x, f.open.royal.y); if (x > -200 && y > -200 && x < canvas.width + 200 && y < canvas.height + 200) drawSlots(x, y, now, true); }
   if (f.shrine && S.seen.has(f.shrine.room)) {
     // The shrine: a winged statue on a column, glowing until you have made your offering.
     const [x, y] = toScreen(f.shrine.x, f.shrine.y);
@@ -3145,6 +3185,30 @@ function drawProps(f: Floor, now: number) {
       glow(caller.x, caller.y - 0.3, 2.2, "#c85aff", 0.26 + 0.08 * Math.sin(now / 300));
     }
   }
+  const master = taskNow.done ? null : f.open?.tasker;
+  if (master) {
+    // The Task Master: a big masked fighter on a red mat, arms folded, a rack of weapons behind him and his banner beside it.
+    const [mx, my] = toScreen(master.x, master.y + 0.4);
+    if (mx > -px * 5 && my > -px * 5 && mx < canvas.width + px * 5 && my < canvas.height + px * 5) {
+      ctx.save(); ctx.translate(mx, my - px * 0.05); ctx.scale(1, 0.5);
+      ctx.beginPath(); ctx.arc(0, 0, px * 1.6, 0, 7); ctx.fillStyle = "#8a2a2a"; ctx.fill(); ctx.lineWidth = scale * 2; ctx.strokeStyle = "#f2b33d"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, px * 1.15, 0, 7); ctx.lineWidth = scale; ctx.strokeStyle = "rgba(242, 179, 61, 0.6)"; ctx.stroke();
+      ctx.restore();
+      // The rack: a bar on two posts, with a sword, an axe and a mace hung on it.
+      const rx = mx - px * 1.15, ry = my - px * 1.5;
+      ctx.fillStyle = "#5a3a24"; ctx.fillRect(rx, ry, scale * 2, px * 1.3); ctx.fillRect(rx + px * 0.9, ry, scale * 2, px * 1.3); ctx.fillRect(rx - scale, ry + scale * 2, px * 0.9 + scale * 4, scale * 2);
+      ctx.fillStyle = "#cfd6e0"; ctx.fillRect(rx + px * 0.2, ry + scale * 4, scale * 2, px * 0.7); ctx.fillRect(rx + px * 0.45, ry + scale * 4, scale * 1.5, px * 0.6); ctx.fillRect(rx + px * 0.7, ry + scale * 4, scale * 1.5, px * 0.55);
+      ctx.fillStyle = "#8a93a3"; ctx.fillRect(rx + px * 0.38, ry + scale * 4, scale * 5, scale * 4); ctx.fillRect(rx + px * 0.64, ry + px * 0.55, scale * 4.5, scale * 4.5);
+      // His banner: crossed blades on red.
+      const bx = mx + px * 1.2, by = my - px * 2.1;
+      ctx.fillStyle = "#5a3a24"; ctx.fillRect(bx, by, scale * 2, px * 2);
+      ctx.fillStyle = "#c0392b"; ctx.fillRect(bx + scale * 2, by + scale, px * 0.7, px * 0.9 + Math.sin(now / 350) * scale);
+      ctx.strokeStyle = "#f2e6c8"; ctx.lineWidth = Math.max(1, scale * 1.2); ctx.beginPath(); ctx.moveTo(bx + scale * 4, by + scale * 4); ctx.lineTo(bx + px * 0.62, by + px * 0.75); ctx.moveTo(bx + px * 0.62, by + scale * 4); ctx.lineTo(bx + scale * 4, by + px * 0.75); ctx.stroke();
+      shadow(mx, my, px * 0.5);
+      sprite(ctx, frame("masked_orc", "idle", now), mx, my, scale * 1.55);
+      label("Task Master", mx, my - px * 2.55, "#ffcf7a", 0.8);
+    }
+  }
   const altar = f.open?.giant;
   if (altar) {
     // The Giant's Shrine: a block of stone with a great red heart of glass over it, between two fires.
@@ -3177,7 +3241,7 @@ function drawProps(f: Floor, now: number) {
       glow(h[1], h[2] - 0.2, 1.3, "#ff3a5a", 0.35 + 0.15 * Math.sin(now / 170 + h[0]));
       heartShape(hx, hy - px * 0.25 + Math.sin(now / 400 + h[0]) * px * 0.08, px * 0.36 * beat, "#e8334f", "#ff8fa0");
     }
-    if (giantNow.s === 2) {
+    if (giantNow.s === 2 && taskNow.s < 0) {
       const [gx, gy] = toScreen(ARENA.x, ARENA.y);
       ctx.save(); ctx.translate(gx, gy); ctx.scale(1, 0.5);
       for (let i = 0; i < 4; i++) { const rr = px * (1.5 - i * 0.33) * (1 + 0.05 * Math.sin(now / 240 + i)); ctx.beginPath(); ctx.arc(0, 0, rr, 0, 7); ctx.fillStyle = ["rgba(60, 20, 110, 0.85)", "rgba(110, 60, 200, 0.85)", "rgba(170, 130, 255, 0.9)", "rgba(240, 230, 255, 0.95)"][i]; ctx.fill(); }
@@ -3795,6 +3859,16 @@ function drawPlayer(p: Drawn, now: number) {
     ctx.strokeStyle = "#5dbb63"; ctx.lineWidth = scale * 2; ctx.stroke();
     label(String(p.row[9]), sx, feet - px * 1.5, "#ff6b5a", 1.3);
   }
+  if (flags & 4096 && !downed) {
+    // The crown won in a Test of Skill: gold, three points, a red stone, bobbing a little over the head.
+    const cw = px * 0.72, cy = feet - px * (p.mine ? 1.8 : 2.6) + Math.sin(now / 420) * scale, cx = sx - cw / 2, u = Math.max(1, Math.round(cw / 10));
+    ctx.fillStyle = "#3b2a4a"; ctx.fillRect(Math.round(cx - u), Math.round(cy - u * 4), Math.round(cw + 2 * u), u * 7);
+    ctx.fillStyle = "#f2b33d"; ctx.fillRect(Math.round(cx), Math.round(cy), Math.round(cw), u * 2);
+    for (let i = 0; i < 3; i++) ctx.fillRect(Math.round(cx + (i * (cw - u * 2)) / 2), Math.round(cy - u * 3), u * 2, u * 3);
+    ctx.fillStyle = "#ffe58a"; ctx.fillRect(Math.round(cx), Math.round(cy), Math.round(cw), u);
+    ctx.fillStyle = "#e8334f"; ctx.fillRect(Math.round(sx - u), Math.round(cy - u), u * 2, u * 2);
+  }
+  if (flags & 8192) label("Out", sx, feet - px * 1.5, "#d8d2e0", 0.8);
   if (!p.mine) {
     label(S.seats[seatIndex(p.id)]?.name ?? "", sx, feet - px * 2.05, colour, 0.8);
     bar(sx, feet - px * 1.85, px * 0.9, p.row[4] / p.row[5], "#5dbb63");
@@ -4231,6 +4305,8 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   if (f.open!.mystic && known(f.open!.mystic.x, f.open!.mystic.y)) mark(f.open!.mystic.x, f.open!.mystic.y, "✦", "#7fe3ff");
   if (f.shrine && known(f.shrine.x, f.shrine.y)) mark(f.shrine.x, f.shrine.y, "+", "#c58bff");
   if (f.slots && known(f.slots.x, f.slots.y)) mark(f.slots.x, f.slots.y, "7", "#e24a8d");
+  if (f.open!.royal && known(f.open!.royal.x, f.open!.royal.y)) mark(f.open!.royal.x, f.open!.royal.y, "7", "#b98cff");
+  if (!taskNow.done && f.open!.tasker && known(f.open!.tasker.x, f.open!.tasker.y)) mark(f.open!.tasker.x, f.open!.tasker.y, "⚔", "#ffb04a");
   for (const [id, c] of S.chests) if (!S.opened.has(id)) mark(c.x, c.y, "◆", CHEST_COLOUR[c.kd] ?? "#3a6fd8");
   // The Haunt, wherever it is.
   for (const r of S.snaps.at(-1)?.e.values() ?? []) if ((r[8] ?? 0) & 32) mark(r[2], r[3], "☠", "#c58bff");
@@ -4482,7 +4558,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
   else if ((you.orbs ?? 0) > 0 && orbTarget()) text = "Press F to open the chest, or G to use a chaos orb on it first";
   else if ((you.hkeys ?? 0) > 0 && heraldSpot()) text = "Press G to use your herald key: a harder boss, a better reward room";
   else if (nearShrine()) text = you.shr ? "The shrine is quiet now" : "Press F to make an offering";
-  else if (nearSlots()) text = S.floor?.slots?.royal ? `Press F to spin the royal machine for ${slotPrice(S.tier) * ROYAL.price} gold. Three skulls pay Legendary gear.` : `Press F to spin for ${slotPrice(S.tier)} gold`;
+  else if (nearSlots()) text = slotsHere()?.royal ? `Press F to spin the royal machine for ${slotPrice(S.tier) * ROYAL.price} gold. Three skulls pay Legendary gear.` : `Press F to spin for ${slotPrice(S.tier)} gold`;
   else if (f.fork && f.fork.every((id) => S.rooms[id] === 0) && roomAt(f, S.x, S.y) === f.rooms[f.fork[0]].links[0]) text = "Two doors, two chests. Walk into one and the other seals.";
   else if ((() => { const c = nearChest(); return !!c && (!S.opened.has(c.id) || S.pending.some((x) => x.chest === c.id)); })()) text = "Press F to open the chest";
   else if (near(f.chest) && !you.chest) text = "Press F to open the chest";
@@ -4503,6 +4579,7 @@ function updateHud(now: number, me: PRow | undefined, players: Drawn[], snap: Sn
     else if (f.open.jumps.some((j) => !!j && Math.hypot(j.x - S.x, j.y - S.y) <= 2.2)) text = "Press F to jump to the far corner of the map";
     else if (nearMerchant()) text = "Press F to see the merchant's wares";
     else if (nearMystic()) text = "Press F to see what the Mystic offers";
+    else if (nearTasker()) text = "Press F to see what the Task Master sets";
     else if (nearGiantShrine()) text = giantNow.s === 1 ? "Press F to follow your party into the colosseum" : giantNow.s === 2 ? "Press F to go back for your heart" : giantNow.paid ? "Press F to enter the colosseum" : `Press F to pay the Giant's tribute: ${GIANT.gold * S.seats.length} gold from the party's purses. You will be taken to its colosseum.`;
     else if (nearSummoner()) text = `Press F to pay the Summoner ${SUMMONER.gold * S.seats.length} gold from the party's purses. He will call something up.`;
     else if (!S.mining && f.open.veins.some((v, n) => !S.veinsDone.includes(n) && Math.hypot(v.x - S.x, v.y - S.y) <= 2.4)) text = (S.you as any)?.pick ? "Press F to mine" : "A vein of ore. You have nothing to mine it with.";

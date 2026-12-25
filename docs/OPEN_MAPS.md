@@ -468,3 +468,23 @@ the server when a Focus Shot is being drawn (`draw`), for Arrow Dance.
 - A run picked up again after a server restart mid-fight goes in again free (`giantPaid`).
 - The Haunt's hit is 45 (was 30). The Voidnapper is drawn almost black.
 - Dev: start option `at: "giant"`, command `giant` (skips the payment).
+
+## As built, 25 December 2026 (2): harder Giant, royal machines of their own, the Task Master
+
+- **The Giant** has +50% health and damage for each level of the tower after the first (`GIANT.harder`; `Enemy.hard`).
+  Killing it also pays every player 100 gold (`GIANT.prize`), and anyone who has eaten a heart moves 50% faster for
+  the rest of the run (`GIANT.speed`; once, it does not add up with more hearts).
+- **Royal slot machine.** No longer a kind of the ordinary machine: its own machine at its own spot
+  (`Floor.open.royal`, 30% of floors, own dice). A floor can have either, both or neither.
+- **The Task Master** (`Floor.open.tasker`, 40% of floors, any floor; `TASK`). 60 gold a player, shared out as with
+  the Summoner, once a floor. Two tests, both in the colosseum, and nobody dies in either: a player who falls is "out"
+  (cannot act or be hit) until it ends.
+  - **Test of Might:** waves without end. Wave n has 3 + 1.5n enemies for one player (more for a party), each 6%
+    hardier than the wave before; a new kind joins every third wave (`mightKinds`). Its enemies give no gold or XP.
+    When everyone is out, each player is paid 50 gold for every wave beaten and goes back with at least half health.
+  - **Test of Skill** (two or more players): every player for themselves, at full health, after a 3 second wait. Each
+    fighter has an unseen stand-in enemy (`Enemy.rival`) that follows them; whatever hits it hits the player for 45%
+    (`TASK.pvp`), and nobody's own shots, traps or blows touch their own. Stuns last half as long. The last one standing
+    wears a crown for the rest of the run (`Player.crown`); everyone goes back whole.
+- The colosseum holds one thing at a time: no test while the Giant's fight is on or anyone is on the sand.
+- Dev: start options `at: "royal"`, `at: "tasker"`; command `task might|skill`.

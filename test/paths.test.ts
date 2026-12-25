@@ -1,7 +1,7 @@
 // Tower Raid: the paths of every ability (FORKS), the Mystic, the long quake and the boss's stagger. One test per rule.
 import { describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 60000 });
-import { GIANT, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
+import { GIANT, TASK, ENEMY_TYPES, ABILITY, CHARMS, CHARM, SUMMONER, SYNERGY, BOSS_STUN, BOSS_SHOTS, ENEMIES, CLASSES, CLASS_IDS, FORKS, FORK, HAP, MYSTIC, World, TICK, howOf, leapOf, manaCost, mysticPrice } from "../src/tower/sim";
 import { MAP_W, ARENA, inArena, touches } from "../src/tower/floor";
 import { WILD_ABILITY, WILD_DECEMBER, LEGENDS, legendLevel, BOSS_LOOT, lootCards, makeItem, VOID_WEAPON, LEGEND_AFFIX, sellGold, scrapGold, ROYAL, ROYAL_WINS, slotPrice } from "../src/tower/loot";
 import { openAsFloor } from "../src/tower/maps";
@@ -716,4 +716,95 @@ describe("the Giant's Shrine, the colosseum and the Giant's Heart", () => {
     expect(again.players.get("p0").hearts).toBe(1); expect(again.players.get("p0").maxHp).toBe(p.maxHp); expect(again.giantState).toBe(2);
   });
   it("The Haunt hits half as hard again as it did", () => { expect(ENEMIES.haunt.dmg).toBe(45); });
+});
+
+describe("a harder Giant, royal machines of their own, and the Task Master's tests", () => {
+  const party = (n: number, floor = 2, seed = 5, cls: any = "crusader") => {
+    const w: any = new World(seed, floor, 0, true); let ms = 0;
+    const ps = Array.from({ length: n }, (_, i) => w.addPlayer("p" + i, "P" + i, i ? "ranger" : cls));
+    const step = (secs: number) => { for (let i = 0; i < secs / TICK; i++) w.step((ms += 50)); }; step(0.1);
+    w.enemies.splice(0); w.packs.forEach((x: any) => (x.met = true));
+    w.floor.open.tasker ??= { x: ps[0].x + 1, y: ps[0].y };
+    const at = w.floor.open.tasker;
+    for (const p of ps) { p.conn = true; p.x = at.x; p.y = at.y + 1; p.gold = 60; }
+    const sand = () => w.enemies.filter((e: any) => e.room === ARENA.room && !e.rival);
+    return { w, ps, step, at, sand };
+  };
+  it("The Giant has half as much health again on each level, hits that much harder, and pays 100 gold; a heart makes you half as fast again, once", () => {
+    const hp = [2, 5, 8].map((f) => { const t = party(1, f); t.w.floor.open.giant ??= { x: t.ps[0].x, y: t.ps[0].y }; t.ps[0].x = t.w.floor.open.giant.x; t.ps[0].y = t.w.floor.open.giant.y; t.w.giantPaid = true; t.w.buy("p0", "giant"); const g = t.w.enemies.find((e: any) => e.type === "giant"); return [g.maxHp / t.w.scaleHp("giant"), g.hard, t, g] as const; });
+    expect(hp[0][0]).toBeCloseTo(1, 2); expect(hp[1][0]).toBeCloseTo(1.5, 2); expect(hp[2][0]).toBeCloseTo(2, 2);
+    expect(hp.map((h) => h[1])).toEqual([1, 1.5, 2]);
+    const [, , t, g] = hp[1], p = t.ps[0], gold = p.gold, fast = t.w.fastOf(p);
+    t.w.killEnemy(g, p); expect(p.gold).toBeGreaterThanOrEqual(gold + GIANT.prize);
+    p.hearts = 1; expect(t.w.fastOf(p)).toBeCloseTo(fast * 1.5); p.hearts = 3; expect(t.w.fastOf(p)).toBeCloseTo(fast * 1.5);
+  });
+  it("A royal machine is its own machine: some floors have one without an ordinary one, some have both, and the ordinary one is never royal", () => {
+    let alone = 0, both = 0, plain = 0;
+    for (let seed = 1; seed <= 40; seed++) for (const f of [1, 2, 4, 5]) {
+      const fl = openAsFloor(seed, f); expect((fl.slots as any)?.royal).toBeFalsy();
+      if (fl.open!.royal && fl.slots) { both++; expect(Math.hypot(fl.open!.royal.x - fl.slots.x, fl.open!.royal.y - fl.slots.y)).toBeGreaterThan(3); }
+      else if (fl.open!.royal) alone++; else if (fl.slots) plain++;
+    }
+    expect(alone).toBeGreaterThan(0); expect(both).toBeGreaterThan(0); expect(plain).toBeGreaterThan(0);
+    const t = party(1); t.w.floor.slots = { x: t.ps[0].x + 30, y: t.ps[0].y, room: 0 }; t.w.floor.open.royal = { x: t.ps[0].x + 1, y: t.ps[0].y };
+    t.ps[0].gold = 10000; t.w.buy("p0", "spin"); expect(10000 - t.ps[0].gold).toBe(slotPrice(t.w.tier) * ROYAL.price);
+  });
+  it("The Task Master stands on some floors, and takes 60 gold a player", () => {
+    let n = 0; for (let seed = 1; seed <= 30; seed++) for (let f = 1; f <= 9; f++) if (openAsFloor(seed, f).open!.tasker) n++;
+    expect(n).toBeGreaterThan(50); expect(n).toBeLessThan(170);
+    const t = party(2); t.ps[0].gold = 0; t.ps[1].gold = 100;
+    t.w.buy("p0", "task:might"); expect(t.w.task).toBeNull();
+    t.ps[1].gold = 130; t.w.buy("p0", "task:might"); expect(t.w.task.kind).toBe("might"); expect(t.ps[0].gold + t.ps[1].gold).toBe(10);
+    for (const p of t.ps) expect(inArena(p.x)).toBe(true);
+    // Once a floor.
+    t.w.task = null; for (const p of t.ps) { p.x = t.at.x; p.y = t.at.y; p.gold = 500; } t.w.buy("p0", "task:skill"); expect(t.w.task).toBeNull();
+  });
+  it("Test of Might: waves grow, a new kind joins every third wave, whoever falls is out, and when all are out each player is paid 50 gold a wave", () => {
+    const t = party(2); t.w.buy("p0", "task:might"); for (const p of t.ps) { p.maxHp = p.hp = 1e6; p.gold = 0; }
+    const sizes: number[] = [], kinds: number[] = [];
+    for (let wave = 1; wave <= 7; wave++) {
+      t.step(TASK.rest + TASK.warn + 0.3);
+      expect(t.w.task.wave).toBe(wave);
+      const foes = t.sand(); sizes.push(foes.length); kinds.push(t.w.task.seen.length);
+      for (const e of foes) { expect(e.poor).toBe(true); expect(e.xp).toBe(0); expect(Math.hypot(e.x - ARENA.x, e.y - ARENA.y)).toBeLessThan(ARENA.r); }
+      for (const e of foes) t.w.killEnemy(e, t.ps[0]);
+      for (const e of t.sand()) t.w.killEnemy(e, t.ps[0]);
+      t.step(0.1); expect(t.w.task.cleared).toBe(wave);
+    }
+    for (let i = 1; i < sizes.length; i++) expect(sizes[i]).toBeGreaterThan(sizes[i - 1]);
+    expect(kinds).toEqual([1, 1, 2, 2, 2, 3, 3]);
+    expect(t.ps[0].gold).toBe(0);
+    // One falls: out, not down. The other fights on.
+    t.ps[0].hp = 5; t.w.hurt(t.ps[0], 9999, 0, 0); expect(t.ps[0].state).toBe("alive"); expect(t.ps[0].taskOut).toBe(true); expect(t.w.task).not.toBeNull();
+    t.ps[1].hp = 5; t.w.hurt(t.ps[1], 9999, 0, 0); t.step(2);
+    expect(t.w.task).toBeNull(); expect(t.w.over).toBeFalsy();
+    for (const p of t.ps) { expect(inArena(p.x)).toBe(false); expect(p.gold).toBe(7 * TASK.prize); expect(p.taskOut).toBe(false); expect(p.state).toBe("alive"); expect(p.hp).toBeGreaterThanOrEqual(p.maxHp * TASK.backHp - 1); }
+    expect(t.sand().length).toBe(0);
+  });
+  it("Test of Skill: every player for themselves, nobody hits themselves, and the last one standing wears the crown", () => {
+    const solo = party(1); solo.w.buy("p0", "task:skill"); expect(solo.w.task).toBeNull(); expect(solo.ps[0].gold).toBe(60);
+    const t = party(2); t.ps[0].hp = 10; t.w.buy("p1", "task:skill");
+    const [a, b] = t.ps; expect(a.hp).toBe(a.maxHp);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(10);
+    const ra = t.w.enemies.find((e: any) => e.rival === "p0"), rb = t.w.enemies.find((e: any) => e.rival === "p1");
+    // Nothing lands before the word is given.
+    t.w.hitEnemy(rb, 40, a); expect(b.hp).toBe(b.maxHp);
+    t.step(TASK.ready + 0.2); expect(t.w.task.state).toBe(1);
+    expect(Math.hypot(rb.x - b.x, rb.y - b.y)).toBeLessThan(0.01);
+    t.w.rng = () => 0.99;
+    t.w.hitEnemy(ra, 40, a); expect(a.hp).toBe(a.maxHp);
+    t.w.hitEnemy(rb, 40, a); expect(b.maxHp - b.hp).toBeGreaterThan(0); expect(b.maxHp - b.hp).toBeLessThanOrEqual(40 * TASK.pvp + 1);
+    // The ranger's arrow flies past its owner and hits the other.
+    b.x = ARENA.x - 4; b.y = ARENA.y; a.x = ARENA.x; a.y = ARENA.y; t.step(0.1); const hp = a.hp;
+    b.ready = {}; t.w.cast("p1", "shot", 0, a.x, a.y, 0); t.step(1.2); expect(a.hp).toBeLessThan(hp); expect(b.state).toBe("alive");
+    expect(t.w.common(0).e.some((r: any) => r[1] === ENEMY_TYPES.indexOf("rival"))).toBe(false);
+    for (let i = 0; i < 40 && !a.taskOut; i++) { a.invulnUntil = 0; a.rollUntil = 0; t.w.hitEnemy(ra, 400, b); }
+    expect(a.taskOut).toBe(true); expect(a.state).toBe("alive");
+    t.step(0.2); expect(t.w.task.state).toBe(2); expect(b.crown).toBe(true); expect(a.crown).toBeFalsy();
+    t.step(TASK.after + 0.3);
+    expect(t.w.task).toBeNull(); for (const p of t.ps) { expect(inArena(p.x)).toBe(false); expect(p.hp).toBe(p.maxHp); expect(p.taskOut).toBe(false); }
+    expect(t.w.enemies.some((e: any) => e.rival)).toBe(false);
+    expect(t.w.common(0).p.find((r: any) => r[0] === "p1")[7] & 4096).toBe(4096);
+    expect((World.load(JSON.parse(JSON.stringify(t.w.save()))) as any).players.get("p1").crown).toBe(true);
+  });
 });

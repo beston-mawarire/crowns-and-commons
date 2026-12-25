@@ -106,6 +106,10 @@ export interface Floor {
     merchant: { x: number; y: number } | null;
     /** Where the Summoner waits, on the one floor of a run that has him (floor 1 or 3). The fight decides whether he is still there. */
     conjurer?: { x: number; y: number } | null;
+    /** A royal slot machine: its own machine, on some floors, whether or not the floor has an ordinary one. */
+    royal?: { x: number; y: number } | null;
+    /** The Task Master, on some floors: for gold he sets the party a test in the colosseum (TASK in sim.ts). */
+    tasker?: { x: number; y: number } | null;
     /** The Giant's Shrine, on the second floor of each level of the tower: a tribute there takes the party to the colosseum. */
     giant?: { x: number; y: number } | null;
     /** The Mystic, on every floor: sells wider, quicker and longer abilities for gold. Absent on floors saved before there was one. */
