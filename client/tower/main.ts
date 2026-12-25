@@ -3733,6 +3733,13 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const t = st & 16 ? 0 : now;
   const name = art.two ? frame(art.sprite, moving ? "run" : "idle", t, rb[0]) : frameOne(art.sprite, t, rb[0]);
   const flip = Math.cos(rb[6]) < 0;
+  if (role & 16) {
+    // The Tower Guardian's wings, behind it: pale and half there, like a ghost's, beating slowly and trailing wisps.
+    const beat = 0.72 + 0.28 * Math.sin(now / 520), fade = 0.3 + 0.12 * Math.sin(now / 340 + 1);
+    drawWings(sx, feet - tall * 0.62, tall * 1.35, beat, fade * 0.55, "200, 225, 255");
+    drawWings(sx, feet - tall * 0.62, tall * 1.1, beat, fade, "240, 248, 255");
+    if (Math.random() < 0.35) emit(SPARK, x + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.9), y - 0.9 - Math.random() * 0.6, 1, "#eef6ff", { up: -0.5, speed: 0.3, life: 0.9, z: 1 });
+  }
   sprite(ctx, name, sx, feet, scale * art.zoom, flip, squash);
   // The kinds that jump and shoot wear their own colour.
   if (base.tint) spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, base.tint, 0.5);
@@ -3771,7 +3778,8 @@ function drawEnemy(rb: ERow, ra: ERow | undefined, x: number, y: number, now: nu
   const pips = [[1, "#8fe07a"], [2, "#ff6b7d"], [4, "#ffb04a"], [8, "#a9e4ff"], [32, "#d9c2ff"]].filter(([bit]) => st & (bit as number));
   pips.forEach(([, colour], i) => { ctx.fillStyle = "#2b1d3a"; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 - scale / 2, feet - tall - scale * 6.5, scale * 4, scale * 4); ctx.fillStyle = colour as string; ctx.fillRect(sx + (i - pips.length / 2) * scale * 4 + scale / 2, feet - tall - scale * 5.5, scale * 2, scale * 2); });
   // The floor's guardian shines gold. The Haunt is a black shape with a skull over its name.
-  if (role & 16) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffd23a", 0.4); glow(x, y - 0.6, 2.2, "#ffd23a", 0.35 + 0.1 * Math.sin(now / 250)); }
+  // The Tower Guardian: washed white, in a cold pale light.
+  if (role & 16) { spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#ffffff", 0.66); glow(x, y - 0.6, 2.4, "#dfeaff", 0.2 + 0.08 * Math.sin(now / 250)); }
   if (role & 64) {
     // The Mad Sorcerer: awash in violet, sparks flying off him, his name over his head.
     spriteTint(ctx, name, sx, feet, scale * art.zoom, flip, squash, "#c85aff", 0.45);
@@ -4445,7 +4453,7 @@ function drawOpenMinimap(f: Floor, players: Drawn[]) {
   // The Haunt, wherever it is.
   for (const r of S.snaps.at(-1)?.e.values() ?? []) if ((r[8] ?? 0) & 32) mark(r[2], r[3], "☠", "#c58bff");
   // The guardian: a gold crown where it is, or where it waits if nobody has woken it yet.
-  if (warden) { const awake = [...(S.snaps.at(-1)?.e.values() ?? [])].find((r) => (r[8] ?? 0) & 16); mark(awake ? awake[2] : warden.x, awake ? awake[3] : warden.y, "♛", "#ffd23a"); }
+  if (warden) { const awake = [...(S.snaps.at(-1)?.e.values() ?? [])].find((r) => (r[8] ?? 0) & 16); mark(awake ? awake[2] : warden.x, awake ? awake[3] : warden.y, "♛", "#f2f6ff"); }
   for (const p of players) {
     if (p.row[6] === 2 || !inView(p.x, p.y)) continue;
     ctx.beginPath(); ctx.arc(ox + p.x * u, oy + p.y * u, Math.max(4 * dpr, Math.min(6 * dpr, 1.8 * u)), 0, 7);
